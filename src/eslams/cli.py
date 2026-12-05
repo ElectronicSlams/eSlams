@@ -74,7 +74,7 @@ from eslams.public_replay import (
 from eslams.publication_export import export_publication_bundle, validate_publication_bundle
 from eslams.rendering import renderer_vocabulary_rows
 from eslams.replay import render_replay_html
-from eslams.runner import FAILURE_POLICIES, RunConfig, Runner
+from eslams.runner import FAILURE_POLICIES, RunConfig, Runner, RunResult
 from eslams.runner_health import current_runner_health
 from eslams.runner_result import runner_job_result_from_artifact
 
@@ -743,7 +743,7 @@ def _main(argv: list[str] | None = None) -> int:
         default="invalid-match",
         help=(
             "Failure policy (default: invalid-match); fallback applies a "
-            "legal action but keeps the run invalid."
+            "legal action, keeps the run invalid, and warns on stderr."
         ),
     )
     run.add_argument(
@@ -1017,6 +1017,7 @@ def _main(argv: list[str] | None = None) -> int:
                 shard_count=args.shard_count,
             )
         )
+        _warn_if_fallback_result(result)
         if args.runner_result_json:
             job_result = runner_job_result_from_artifact(
                 artifact_path=result.artifact_path,
@@ -1774,6 +1775,27 @@ def _action_arg(value: str) -> Any:
         return json.loads(value)
     except json.JSONDecodeError:
         return value
+
+
+def _warn_if_fallback_result(result: RunResult) -> None:
+    """Warn when opt-in fallback substituted the actions that decided the run.
+
+    The process still exits 0. ``--require-scoring-valid`` is how automation
+    turns an unscoreable fallback result into exit status 1. Default
+    invalid-match and forfeit runs, and a fallback policy that never
+    substitutes an action, do not take this path.
+    """
+    counts = result.score.fallback_action_count_by_player
+    if result.score.match_valid_for_scoring or not any(count > 0 for count in counts.values()):
+        return
+    reason = result.score.invalid_reason
+    detail = f" ({reason})" if isinstance(reason, str) and reason else ""
+    print(
+        "warning: this result came from the fallback failure policy and is not "
+        f"valid for scoring{detail}. Pass --require-scoring-valid to fail "
+        "automation when a run is not valid for scoring.",
+        file=sys.stderr,
+    )
 
 
 def _print_run_preflight(

@@ -284,6 +284,9 @@ A completed diagnostic run exits 0 even if `summary.match_valid_for_scoring`
 is false. For scoring automation, add `--require-scoring-valid`: it preserves
 the diagnostic artifact and exits 1 on an invalid match. Input/execution errors
 also exit nonzero. `--runner-result-json` continues to report validation status.
+When fallback actions decide the result, that exit 0 run also prints a stderr
+warning that the result came from fallback and is not valid for scoring. The
+warning points at `--require-scoring-valid`.
 
 Table arenas require explicit agents for seats beyond player_2. For example:
 
@@ -322,9 +325,19 @@ Failure policies:
 
 | Policy | Effect |
 | --- | --- |
-| `fallback` | Use the arena's deterministic failure action, record `fallback_action`, and make the run unscoreable. The board result over substituted moves is never published as a win: the public summary and CLI print no winner and no score (`scoring_status: excluded_invalid_run`). |
+| `fallback` | Use the arena's deterministic failure action, record `fallback_action`, and make the run unscoreable. The board result over substituted moves is never published as a win: the public summary and CLI print no winner and no score (`scoring_status: excluded_invalid_run`). `eslams run` exits 0 and warns on stderr that the result came from fallback and is not valid for scoring. `--require-scoring-valid` exits 1. |
 | `invalid-match` | Stop and mark `match_valid_for_scoring=false`. The public summary publishes no winner and no score. |
-| `forfeit` | End the match as a forfeit and mark `match_valid_for_scoring=false`. |
+| `forfeit` | End the match as a forfeit and mark `match_valid_for_scoring=false`. Public and official summaries publish no winner. The raw board result stays under `outcome.board_winner` and in the top-level `score.json` fields. |
+
+`scores/score.json` keeps the raw board result in its top-level `winner`,
+`primary_score`, and `scores_by_player` fields when a run is not valid for
+scoring. Readers must check `match_valid_for_scoring` and
+`metrics.scoring_status` (`excluded_invalid_run` when the run is excluded)
+before using those fields as a score. Public and official summaries leave the
+published winner unset. An invalid forfeit follows the same publication rule:
+no public or official winner, with the raw result under `outcome.board_winner`.
+These rules, and the fallback stderr warning above, are the founder decision
+of 2026-12-05.
 
 Execution profiles are `interactive`, `smoke`, and `official_eval`.
 `official_eval` rejects fallback policies and provider-local retries; the
@@ -361,7 +374,10 @@ Invalid-run public summaries, CLI and replay do not present a competitive winner
 or score. Raw top-level diagnostic board fields in `score.json` remain labelled by
 scoring validity. 0.7.0 deliberately retains these diagnostic fields and the
 existing error-forfeit/fallback-exit behaviour; no nullable top-level score schema
-is introduced. Compatibility and remaining integration gates are recorded in the
+is introduced. The founder decision of 2026-12-05 confirms those raw fields and
+the forfeit exclusion, and adds the fallback stderr warning described with the
+failure policies above. Compatibility and remaining integration gates are recorded
+in the
 [release checklist](https://github.com/ElectronicSlams/eSlams/blob/main/docs/internal/release-0.7.0.md).
 Package publication does not deploy the new Core into Arena/Battlefield.
 
