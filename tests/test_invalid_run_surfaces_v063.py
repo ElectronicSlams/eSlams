@@ -5,11 +5,12 @@ the published winner. CLI output, the replay viewer, publication bundle rows and
 merged official rows must never show a winner or a win score the summary does
 not publish, and must label excluded runs.
 
-Scope note: forfeit-specific behaviour is frozen pending a founder decision (see
-the PR body). These tests deliberately do not pin forfeit semantics; they assert
-"surface == public summary", so they keep passing whichever way forfeit is
-decided. ``score.json`` top-level ``winner``/``primary_score``/``scores_by_player``
-are also held and intentionally not asserted here.
+Scope note: founder decision 2026-12-05 keeps an invalid forfeit without a
+public or official winner, with the raw board result under ``outcome.board_winner``
+(see ``docs/PROTOCOL.md``). These tests still assert "surface == public summary"
+and do not re-specify forfeit. ``score.json`` top-level
+``winner``/``primary_score``/``scores_by_player`` keep the raw board result and
+are intentionally not asserted here.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from eslams.publication_export import export_publication_bundle
 from eslams.replay import render_replay_html
 from eslams.runner import RunConfig, Runner
 
-# Forfeit is intentionally absent: frozen pending founder decision (#226 body).
+# Forfeit publication is covered by test_invalid_run_public_summary_v063.py.
 NON_FORFEIT_POLICIES = ["fallback", "invalid-match"]
 FAILURES = ["no_move", "illegal_move"]
 

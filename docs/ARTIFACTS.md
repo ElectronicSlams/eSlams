@@ -251,23 +251,28 @@ recorded but excluded from scoring. `public/public_result_summary.json` and
   per-player fallback, agent-error and illegal-action counts.
 
 For a fallback run (the engine substituted the failed seat's moves), an
-`invalid-match` stop and a truncated run, `winner` and `outcome.winner` are
-`null`: a seat that never made a legal move is never published as the winner.
+`invalid-match` stop, a truncated run, and an invalid forfeit, `winner` and
+`outcome.winner` are `null`. An invalid forfeit has no public or official
+winner. The raw board result stays under `outcome.board_winner`.
 
 `scores/score.json` `metrics` for an invalid run report `best_score: null`,
 `confidence_interval: null`, `sample_size: 0` and `scoring_status`;
 `raw_best_score` keeps the board value for audit. `best_score` and
 `raw_best_score` are the evaluated player's score (`metrics.evaluated_player`),
 not the best score at the table. The top-level `winner`, `primary_score` and
-`scores_by_player` in `score.json` are the private audit view of the board
-result and are unchanged; their contract for invalid runs is under review.
+`scores_by_player` in `score.json` keep the raw board result. Readers must
+check `match_valid_for_scoring` and `metrics.scoring_status` before treating
+those fields as a score. Founder decision 2026-12-05 (#225, #226).
 
 The CLI `summary.winner` and the replay viewer's Winner row show the winner
-published in the public result summary, never the board result. For an
-excluded run the CLI adds `summary.scoring_status` and `summary.board_winner`,
-and the viewer labels the Winner and Scores rows "excluded from scoring" with
-the board result alongside. Bundle `leaderboard_rows.jsonl` and merged official
-rows copy the public summary's `winner`.
+published in the public result summary, never the board result. When fallback
+actions decide the run, `eslams run` still exits 0 and warns on stderr that
+the result came from fallback and is not valid for scoring, pointing at
+`--require-scoring-valid` (exit 1). For an excluded run the CLI adds
+`summary.scoring_status` and `summary.board_winner`, and the viewer labels the
+Winner and Scores rows "excluded from scoring" with the board result
+alongside. Bundle `leaderboard_rows.jsonl` and merged official rows copy the
+public summary's `winner`.
 
 Provider raw request/response bodies and credentials are not public receipt
 fields. Failed HTTP 200 wire parsing preserves sanitized request ID, status,

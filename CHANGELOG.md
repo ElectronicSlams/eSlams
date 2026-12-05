@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Warn on stderr when `eslams run` finishes on a result decided by the opt-in
+  fallback failure policy. The process still exits 0. The warning says the
+  result came from fallback and is not valid for scoring, and points at
+  `--require-scoring-valid` (exit 1). Stdout and JSON outputs are unchanged.
+- Record the founder decision of 2026-12-05 for invalid runs (#225, #226).
+  Top-level `score.json` `winner`, `primary_score`, and `scores_by_player`
+  keep the raw board result; readers check `match_valid_for_scoring` and
+  `metrics.scoring_status`. An invalid forfeit run has no public or official
+  winner; the raw result stays under `outcome.board_winner`.
+
 ## v1.0.0
 
 - Add trusted local UCI engines for standard chess through Python Core. Use
