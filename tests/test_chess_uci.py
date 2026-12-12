@@ -108,6 +108,48 @@ def test_uci_protocol_and_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_timeout_also_stops_the_engine_a_wrapper_started(tmp_path: Path) -> None:
+    # A wrapper that runs the engine without exec keeps the real engine in a
+    # grandchild process, which a transport close alone does not reach (#324).
+    engine = tmp_path / "fake-hang"
+    engine.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('engine-pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    engine.chmod(0o700)
+    wrapper = tmp_path / "wrap-hang"
+    # The trailing command stops the shell from exec-ing the engine in place,
+    # so the engine really runs as a grandchild.
+    wrapper.write_text(f"#!/bin/sh\n'{engine}'\n: done\n", encoding="utf-8")
+    wrapper.chmod(0o700)
+
+    with pytest.raises(TimeoutError, match="action deadline"):
+        UciChessAgent(wrapper, depth=4).act(_request(budget=750))
+
+    pid = int((tmp_path / "engine-pid").read_text())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
 @pytest.mark.parametrize("failure", ["operator_cancelled", "provider_timeout"])
 def test_runner_waits_for_interrupted_uci_cleanup(tmp_path: Path, failure: str) -> None:
     executable = tmp_path / "engine"
