@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+import signal
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -17,6 +19,34 @@ from eslams.agents import AgentError
 from eslams.arenas.chess import board_from_fen_and_history
 from eslams.deadlines import action_deadline, current_deadline, remaining_seconds
 from eslams.protocol import ActRequest, ActResponse
+
+
+def _kill_engine_process_group(transport: asyncio.SubprocessTransport) -> None:
+    """Kill the engine and anything it started, not only the direct child (#324).
+
+    The engine is launched with ``setpgrp=True``, so it leads its own process
+    group. A wrapper script that runs the engine without ``exec`` therefore
+    keeps the real engine in the same group, and closing the transport alone
+    would leave that engine running.
+    """
+    process = transport.get_extra_info("subprocess")
+    pid = getattr(process, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(pid)],
+            capture_output=True, check=False,
+        )
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        # A group whose leader has already exited can refuse the group signal.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
 
 
 @dataclass(frozen=True)
@@ -85,7 +115,7 @@ class UciChessAgent:
         transport, engine = await asyncio.wait_for(
             chess.engine.UciProtocol.popen(
                 [str(self.executable)], env=env, cwd=self.executable.parent,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, setpgrp=True,
             ),
             timeout=remaining_seconds(deadline),
         )
@@ -101,8 +131,10 @@ class UciChessAgent:
                     return result
         finally:
             search.cancel()
-            # Closing a subprocess transport kills a running process. Await its exit
-            # so a timed-out search cannot leave a child running after cleanup.
+            # Closing a subprocess transport kills the direct child only, so kill
+            # the whole engine group first: a wrapper script would otherwise leave
+            # the real engine running. Then await the transport's exit.
+            _kill_engine_process_group(transport)
             transport.close()
             await engine.returncode
             await asyncio.gather(search, return_exceptions=True)
