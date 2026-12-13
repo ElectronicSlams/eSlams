@@ -14,9 +14,9 @@ from eslams.agent import AgentServer
 from eslams.arenas import registry
 from eslams.deadlines import ExecutionCancelled, cancellation_scope
 from eslams.decision_agent import DecisionAgent
+from eslams.decision_bench import fixture, measure, synthetic
 from eslams.decisions import Answer, Capabilities, Choice, DecisionError, Question, Usage, select
 from eslams.providers.decisions import API, NativeChoices, WireResponse
-from scripts.decision_load import fixture, measure, synthetic
 
 Q = Question("example", "Select one.", (Choice("a", "Left"), Choice("b", "Right")), "local")
 ENDPOINTS = {
@@ -426,3 +426,14 @@ def test_no_verified_identity_or_official_label(tmp_path, overrides):
                 **overrides,
             )
         )
+
+
+def test_packaged_decision_benchmark_entrypoint(capsys):
+    from eslams.bench import main
+
+    assert main(["decision-load", "--iterations", "2", "--concurrency", "1"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert len(rows) == 6
+    assert all(r["accepted"] == 2 and r["mode"] == "offline_synthetic" for r in rows)
+    with pytest.raises(SystemExit):
+        main(["decision-load", "--concurrency", "0"])

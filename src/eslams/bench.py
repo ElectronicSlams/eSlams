@@ -38,7 +38,16 @@ def main(argv: list[str] | None = None) -> int:
     arena_step.add_argument("--positions", default="fixture")
     arena_step.add_argument("--iterations", type=int, default=1000)
     arena_step.add_argument("--json", type=Path, required=True)
+    decision = sub.add_parser("decision-load", help="Offline native decision wire and game steps")
+    decision.add_argument("--iterations", type=int, default=100)
+    decision.add_argument("--concurrency", type=int, default=4)
+    decision.add_argument("--fault-every", type=int, default=0)
     args = parser.parse_args(argv)
+
+    if args.command == "decision-load":
+        from eslams.decision_bench import decision_load
+
+        return decision_load(parser, args)
 
     if args.command == "arena-step":
         games = ["all"] if args.games == "all" else [item for item in args.games.split(",") if item]

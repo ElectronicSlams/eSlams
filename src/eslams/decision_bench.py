@@ -71,12 +71,12 @@ def measure(api: API, game: str, iterations: int, concurrency: int, faults: int)
     state = arena.initial_state(1)
 
     def turn(i: int) -> tuple[str, float]:
-        def exchange(wire: WireRequest, *, timeout: float) -> WireResponse:
+        def exchange(request: WireRequest, *, timeout: float) -> WireResponse:
             if faults and i % faults == 0:
                 if (i // faults) % 2:
                     raise TimeoutError
                 return WireResponse(200, b"{}")
-            return synthetic(wire, timeout=timeout)
+            return synthetic(request, timeout=timeout)
 
         agent = DecisionAgent(NativeChoices(api, exchange))
         start = perf_counter()
@@ -118,12 +118,7 @@ def measure(api: API, game: str, iterations: int, concurrency: int, faults: int)
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--iterations", type=int, default=100)
-    parser.add_argument("--concurrency", type=int, default=4)
-    parser.add_argument("--fault-every", type=int, default=0)
-    args = parser.parse_args()
+def decision_load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if (
         not 1 <= args.concurrency <= 32
         or not 1 <= args.iterations <= 10000
@@ -138,7 +133,3 @@ def main() -> int:
             failures = args.iterations // args.fault_every if args.fault_every else 0
             ok &= row["timeouts"] == (failures + 1) // 2 and row["errors"] == failures // 2
     return 0 if ok else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
