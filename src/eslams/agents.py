@@ -753,7 +753,7 @@ class ModelProviderAgent:
             retry_index = 0
             while True:
                 provider_attempt += 1
-                prepare_attempt(provider_attempt, credentials)
+                prepare_attempt(provider_attempt, credentials, repair=bool(parse_attempt))
                 try:
                     text, receipt = self._call_provider(api_key, prompt)
                     if receipt.get("status_code") == httpx.codes.ACCEPTED:
@@ -1630,7 +1630,10 @@ def _post_json(
         try:
             request_headers = header_factory(payload) if header_factory is not None else headers
             timeout = _httpx_timeout(runtime_config, deadline=deadline)
-            observation = observe_post(payload, request_headers, runtime_config)
+            observation = observe_post(
+                payload, request_headers, runtime_config, provider=provider, model=model,
+                endpoint_kind=_endpoint_kind(provider),
+            )
             try:
                 response = bounded_post(url, headers=request_headers, json=payload, timeout=timeout)
             except Exception as exc:

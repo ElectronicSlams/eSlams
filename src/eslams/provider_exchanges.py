@@ -22,6 +22,7 @@ from eslams.provider_credentials import credential_setting
 MEMBER = "private/provider_exchanges.jsonl"
 VERSION = "eslams.provider.exchange.v1"
 MAX_LOG_BYTES = 16 * 1024 * 1024
+MAX_PENDING_ATTEMPTS = 8192
 _USAGE_FIELDS = (
     "input_tokens",
     "cached_input_tokens",
@@ -37,15 +38,15 @@ _USAGE_FIELDS = (
 _PRIVATE_KEY = re.compile(
     r"authorization|headers?|cookie|credentials?|password|secret|signature|encrypted|"
     r"redacted|ciphertext|privatekey|privatethought|hiddenthought|apikey|accesskey|"
-    r"sessionid|projectid|workspaceid|organizationid|accountid|passphrase|authtoken|"
-    r"^(?:auth|key|token|bearer|jwt|blob|passwordhash|passwd)$|token$"
+    r"sessionid|projectid|workspaceid|organizationid|accountid|passphrase|passwd|authkey|"
+    r"^(?:auth|key|token|bearer|jwt|sig|blob|logprobs|toplogprobs)$|token$"
 )
 _SECRET_TEXT = re.compile(
     r"(?i)\b(?:bearer|basic)\s+\S+|\b(?:sk-|gh[pousr]_|AIza|AKIA)[\w-]{6,}|"
     r"-----BEGIN [ A-Z]{0,64}PRIVATE KEY|"
     r"(?:[?&]|\b)(?:auth|key|passwd|jwt|sig|x-amz-signature|access[_-]?key)=[^\s]+|"
     r"(?:authorization|cookie|api[_ -]?key|password|secret|credential|token|signature|"
-    r"encrypted[_ -]?content|headers?)['\"]?\s*[:=]"
+    r"auth[_ -]?key|passphrase|passwd|encrypted[_ -]?content|headers?)['\"]?\s*[:=]"
 )
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}")
 
@@ -88,6 +89,7 @@ def _reasoning(body: dict[str, Any]) -> dict[str, Any] | None:
         "reasoning_enabled",
         "reasoning_budget",
         "EnableThinking",
+        "thinkingConfig",
     )
     result = {k: body[k] for k in keys if k in body}
     groups = (
@@ -96,10 +98,11 @@ def _reasoning(body: dict[str, Any]) -> dict[str, Any] | None:
         "extra_body",
         "parameters",
         "vision_config",
+        "additionalModelRequestFields",
     )
     for group in groups:
         options = _object(body.get(group))
-        for key in (*keys, "thinkingConfig"):
+        for key in keys:
             if key in options:
                 result.setdefault(group, {})[key] = options[key]
     return result or None
@@ -110,6 +113,7 @@ class _Attempt:
     index: int
     credentials: set[str]
     request: bytes | None
+    dispatch: dict[str, Any]
     started: float = field(default_factory=time.perf_counter)
     response: bytes | None = None
     status: int | None = None
@@ -190,7 +194,7 @@ class _Attempt:
             # A credential may be split across consecutive text blocks. Discard
             # the whole envelope when we cannot attribute it to a single field.
             text = "".join(_text_parts(clean))
-            if any(k in text for k in self.credentials):
+            if normalized_text_matches(text, lambda s: any(k in s for k in self.credentials)):
                 self.flags.add("redacted")
                 return None
             return clean
@@ -273,9 +277,13 @@ class _Attempt:
             "provider": self._identifier(receipt.get("provider")),
             "requested_model": self._identifier(receipt.get("model")),
             "resolved_model": self._identifier(receipt.get("locked_model_id")),
-            "returned_provider": self._identifier(body.get("provider")),
+            "returned_provider": self._identifier(
+                body.get("provider") or body.get("provider_name")
+            ),
             "provider_endpoint": self._identifier(receipt.get("endpoint_kind")),
-            "returned_endpoint": self._identifier(body.get("endpoint")),
+            "returned_endpoint": self._identifier(
+                body.get("endpoint") or body.get("endpoint_kind")
+            ),
             "requested_reasoning": _reasoning(request or {}),
             "status_code": self.status if self.status is not None else receipt.get("status_code"),
             "finish_reason": self._identifier(finish),
@@ -294,6 +302,7 @@ class _Action:
     attempts: list[_Attempt] = field(default_factory=list)
     credentials: set[str] = field(default_factory=set)
     index: int = 0
+    repair: bool = False
     remaining: int = MAX_LOG_BYTES
 
 
@@ -310,10 +319,11 @@ def observe_action(enabled: bool) -> Iterator[list[_Attempt]]:
         _action.reset(token)
 
 
-def prepare_attempt(index: int, credentials: set[str]) -> None:
+def prepare_attempt(index: int, credentials: set[str], *, repair: bool) -> None:
     action = _action.get()
     if action is not None:
         action.index = index
+        action.repair = repair
         # Include configured secondary provider keys before transport, even if
         # an adapter rotates credentials before returning its response.
         if index == 1:
@@ -329,9 +339,13 @@ def observe_post(
     payload: dict[str, Any],
     headers: dict[str, str],
     runtime: ProviderRuntimeConfig | None,
+    *,
+    provider: str,
+    model: str,
+    endpoint_kind: str,
 ) -> _Attempt | None:
     action = _action.get()
-    if action is None or not action.index:
+    if action is None or not action.index or len(action.attempts) >= MAX_PENDING_ATTEMPTS:
         return None
     # Header values are used only to reject credential echoes (including IAM tokens).
     secrets = set(action.credentials)
@@ -339,6 +353,8 @@ def observe_post(
         if _PRIVATE_KEY.search(name.lower().replace("-", "")):
             secrets.update((value, value.split(" ")[-1]))
     flags: set[str] = set()
+    if len(action.attempts) == MAX_PENDING_ATTEMPTS - 1:
+        flags.add("capture_limit")
     if runtime and runtime.gateway_base_url:
         flags.add("upstream_unobserved")
         # Reject echoes of configured URL credentials, never retain a URL in the log.
@@ -361,7 +377,14 @@ def observe_post(
             flags.add("capture_limit")
     except (ValueError, TypeError, RecursionError, OverflowError):
         flags.add("request_invalid")
-    attempt = _Attempt(action.index, secrets, request, flags=flags)
+    dispatch = {
+        "provider": provider,
+        "model": model,
+        "endpoint_kind": endpoint_kind,
+        "gateway_mode": runtime.gateway_mode if runtime else "disabled",
+        "attempt_kind": "action_repair" if action.repair else "primary",
+    }
+    attempt = _Attempt(action.index, secrets, request, dispatch, flags=flags)
     action.attempts.append(attempt)
     return attempt
 
@@ -377,6 +400,7 @@ def append_exchanges(
     seat_id: str,
     case_id: str | None,
     case_attempt_index: int,
+    markers: list[str],
 ) -> None:
     """Join after the action deadline. Never feed research observations into accounting."""
     by_index = {r["attempt_index"]: r for r in receipts}
@@ -386,6 +410,10 @@ def append_exchanges(
             # A deadline can interrupt an in-flight attempt before receipt publication.
             attempt.flags.add("receipt_missing")
             receipt = {
+                **attempt.dispatch,
+                "outcome": next(
+                    (m for m in markers if m in {"operator_cancelled", "provider_timeout"}), None
+                ),
                 "run_id": run_id,
                 "logical_action_id": logical_action_id,
                 "turn_id": turn_id,
@@ -399,6 +427,8 @@ def append_exchanges(
                     attempt_index=attempt.index,
                 ),
             }
+            if case_attempt_index > 1 and attempt.index == 1:
+                receipt["attempt_kind"] = "case_retry"
         row = attempt.row(receipt)
         line = (canonical_json(row) + "\n").encode()
         # Keep space for a terminal loss marker even if the next full body

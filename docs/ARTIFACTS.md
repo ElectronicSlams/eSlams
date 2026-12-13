@@ -269,8 +269,9 @@ attempt ID and unknown evidence stays null.
   nesting, invalid UTF-8 and bodies over 1 MiB. A transport rejection can
   leave only status and `response_unavailable`. Core accepts non-streaming
   JSON only. `stream_events` is null and recognized SSE is marked
-  `stream_unsupported`. A 16 MiB per-action body budget and a 16 MiB log cap
-  bound capture. `capture_limit` indicates omitted bodies. Once metadata no
+  `stream_unsupported`. Each action permits up to 8,192 pending attempts
+  and 16 MiB of bodies. The entire log is capped at 16 MiB.
+  `capture_limit` indicates omitted bodies. Once metadata no
   longer fits, later attempts may have only their ordinary receipts.
 
 Core observes calls through its native model transport. A configured gateway

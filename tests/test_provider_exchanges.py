@@ -11,6 +11,7 @@ from eslams.agents import HttpAgent, ModelProviderAgent
 from eslams.artifacts import ArtifactValidator, read_member
 from eslams.cli import main
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.deadlines import ExecutionCancelled
 from eslams.hashing import canonical_json, sha256_file
 from eslams.provider_exchanges import MEMBER, VERSION
 from eslams.public_replay import export_public_replay
@@ -83,6 +84,9 @@ def test_cli_real_http_path_private_only(tmp_path, monkeypatch, capsys):
     data["extensions"] = {
         "headers": {"X-Unusual": "header-canary"},
         "apiKey": "key-canary",
+        "auth_key": "auth-canary",
+        "sig": "sig-canary",
+        "logprobs": [{"bytes": [52, 53, 54], "token": "probability-canary"}],
         "url": "https://example.invalid/?auth=url-canary",
         "credentials": "other-canary",
         "echo": CREDENTIAL,
@@ -327,7 +331,8 @@ def test_failed_attempt_unverified_usage_and_gateway(tmp_path, monkeypatch):
             "metadata": {"usage": {"input_tokens": 4, "output_tokens": 1}},
         },
         "diagnostic": "sensitive-route-value",
-        "provider": "test-route",
+        "provider_name": "test-route",
+        "endpoint_kind": "chat_completions",
     }
     path = _run(
         tmp_path,
@@ -344,6 +349,7 @@ def test_failed_attempt_unverified_usage_and_gateway(tmp_path, monkeypatch):
     assert {"upstream_unobserved", "redacted", "usage_unverified"} <= set(row["flags"])
     assert row["status_code"] == 400 and row["outcome"] == "provider_request_rejected"
     assert row["returned_provider"] == "test-route"
+    assert row["returned_endpoint"] == "chat_completions"
     assert row["resolved_model"] is None
 
 
@@ -418,3 +424,16 @@ def test_nested_reasoning_control(tmp_path, monkeypatch):
     (row,) = _rows(path)
     assert row["finish_reason"] == "stop"
     assert row["requested_reasoning"] == {"parameters": {"enable_thinking": True}}
+
+
+def test_cancelled_before_receipt_retains_dispatch_identity(tmp_path, monkeypatch):
+    path = _run(tmp_path, monkeypatch, ExecutionCancelled("cancelled"))
+    (row,) = _rows(path)
+    assert not _rows(path, RECEIPTS)
+    assert "receipt_missing" in row["flags"]
+    assert row["outcome"] == "operator_cancelled"
+    assert row["provider"] == "openai"
+    assert row["provider_endpoint"] == "openai_responses"
+    assert row["requested_model"] == "gpt-5-mini"
+    assert row["resolved_model"] is None and row["response_body"] is None
+    assert row["event_id"] == _fixture("provider_exchange_v1.jsonl")["event_id"]

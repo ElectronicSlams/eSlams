@@ -429,7 +429,7 @@ class Runner:
                 provider_status[player_id] = "provider_receipt_missing"
             if exchanges:
                 append_exchanges(
-                    provider_exchanges, exchanges, enriched_receipts,
+                    provider_exchanges, exchanges, enriched_receipts, markers=markers,
                     run_id=run_id, logical_action_id=logical_action_id, turn_id=state.turn,
                     seat_id=player_id, case_id=config.case_id,
                     case_attempt_index=config.case_attempt_index,
