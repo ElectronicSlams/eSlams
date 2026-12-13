@@ -1,88 +1,70 @@
 name: Publish verified server distributions
 
-# Explicit publisher-only dispatch of exact reviewed 0.9.0 package bytes.
+# The reviewed workflow runs on main. The package remains bound to its original tag.
 on:
   workflow_dispatch:
     inputs:
-      release_id:
-        description: "Draft GitHub release ID containing the verified bundle"
+      wheel_sha256:
+        description: "Verified GitHub wheel SHA-256 for eslams-core 1.0.1"
         required: true
-      asset_id:
-        description: "ID of eslams-core-0.9.0-publish.zip on that draft release"
-        required: true
-      bundle_sha256:
-        description: "Independently verified SHA256 of the complete handoff bundle"
-        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: pypi-eslams-core-0.9.0
+  group: pypi-eslams-core-1.0.1
   cancel-in-progress: false
 
 jobs:
   pypi:
-    name: Publish previously verified 0.9.0 files
-    if: github.repository == 'ElectronicSlams/eSlams' && github.ref == 'refs/tags/v0.9.0'
+    name: Publish the verified 1.0.1 wheel
+    if: github.repository == 'ElectronicSlams/eSlams' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi
     permissions:
-      # Retain existing draft-asset access; no repository writes are performed.
-      contents: write
+      contents: read
       id-token: write
     steps:
-      - name: Read the exact reviewed verifier
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Fetch and verify server artifacts without executing package code
+      - name: Verify immutable source, release and wheel before publication
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ inputs.release_id }}
-          ASSET_ID: ${{ inputs.asset_id }}
-          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          EXPECTED_SHA256: ${{ inputs.wheel_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == ElectronicSlams/eSlams ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$GITHUB_REF" == refs/tags/v0.9.0 ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$ASSET_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "Publisher identity/input gate failed" >&2; exit 1; }
-          echo "Verified artifact-source commit: $GITHUB_SHA"
-          metadata="$RUNNER_TEMP/eslams-release.json"
-          bundle="$RUNNER_TEMP/eslams-server-bundle.zip"
-          echo "Resolve immutable package tag"
-          remote_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v0.9.0" --jq .sha)"
-          echo "Read selected draft release metadata"
-          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$metadata"
-          common=(--release-json "$metadata" --release-id "$RELEASE_ID" --asset-id "$ASSET_ID"
-                  --tag v0.9.0 --commit "$GITHUB_SHA" --remote-commit "$remote_commit")
-          python3 -I scripts/verify_publish_bundle.py "${common[@]}"
-          echo "Download selected verified server bundle"
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
-            --header 'Accept: application/octet-stream' > "$bundle"
-          python3 -I scripts/verify_publish_bundle.py "${common[@]}" \
-            --bundle "$bundle" --bundle-sha256 "$BUNDLE_SHA256" \
-            --out "$GITHUB_WORKSPACE/.publish-verified-dist"
+          readonly source_commit=44e2d7b70e1fedb40744a7431a486b65029dc6fe
+          readonly wheel=eslams_core-1.0.1-py3-none-any.whl
+          readonly digest=421c95972ea9d11db56c91a3f11171feb28cd31f2f469b3c49e4e069bf991bb1
+          readonly repo=repos/ElectronicSlams/eSlams
+          [[ "$EXPECTED_SHA256" == "$digest" ]]
+          [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$repo/commits/v1.0.1" --jq .sha)" == "$source_commit" ]]
+          gh api "$repo/releases/tags/v1.0.1" | jq -e \
+            --arg source "$source_commit" --arg name "$wheel" --arg digest "sha256:$digest" '
+              .id == 480268466 and .tag_name == "v1.0.1" and .target_commitish == $source
+              and .draft == false and .prerelease == false
+              and ([.assets[] | select(.name == $name)] |
+                length == 1 and .[0].id == 873996589 and .[0].state == "uploaded"
+                and .[0].size == 751550 and .[0].digest == $digest)'
+          echo "Publisher commit: $GITHUB_SHA"
+          echo "Verified artifact-source commit: $source_commit"
+          mkdir dist
+          gh api "$repo/releases/assets/873996589" --header 'Accept: application/octet-stream' \
+            > "dist/$wheel"
+          printf '%s  %s\n' "$digest" "dist/$wheel" | sha256sum --check
           status="$(curl --silent --show-error --max-time 30 \
             --output "$RUNNER_TEMP/eslams-pypi-before.json" --write-out '%{http_code}' \
-            https://pypi.org/pypi/eslams-core/0.9.0/json)"
+            https://pypi.org/pypi/eslams-core/1.0.1/json)"
           [[ "$status" == 404 ]] || {
-            echo 'PyPI version is present or its absence is unverified; stop for reconciliation.'
+            echo 'PyPI version is present or its absence is unverified. Stop for reconciliation.'
             exit 1
           }
 
-      # No dependency install, package build, package import or test execution here.
-      # The pinned publisher authenticates through the existing PyPI OIDC trust.
-      - name: Publish exactly the verified distributions
+      # No checkout, package build, dependency install or execution of package code.
+      - name: Publish only the verified GitHub wheel using the existing PyPI trust
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
         with:
-          packages-dir: .publish-verified-dist/
+          packages-dir: dist/
           skip-existing: false
