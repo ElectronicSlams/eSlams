@@ -25,7 +25,7 @@ billable inference:
 ```bash
 eslams providers models --provider reka-ai --live
 eslams providers preflight --provider reka-ai --model reka-flash-3 --arena tic-tac-toe --live
-eslams run --game tic-tac-toe --agent reka-ai:reka-flash-3 --opponent first-legal
+eslams run --arena tic-tac-toe --agent reka-ai:reka-flash-3 --opponent first-legal
 ```
 
 No live call or real provider credential was used to develop this adapter.
