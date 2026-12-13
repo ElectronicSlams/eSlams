@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0
+## v1.0.1
 
 - Add offline decision adapters for local Tic-Tac-Toe and standard chess,
   three request and response codecs, and a synthetic load harness. The

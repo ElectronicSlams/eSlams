@@ -20,9 +20,9 @@ secret seeds, private scenario sets, and hidden eval variants so agents cannot
 overfit to the public package. Core supports the full public 50-game
 catalogue listed below.
 
-Core 1.1.0 adds [offline decision adapters and cookbooks](https://github.com/ElectronicSlams/eSlams/blob/v1.1.0/docs/DECISIONS.md)
+Core 1.0.1 adds [offline decision adapters and cookbooks](https://github.com/ElectronicSlams/eSlams/blob/v1.0.1/docs/DECISIONS.md)
 for Tic-Tac-Toe and standard chess. For authorized private research runs,
-`eslams run --capture-provider-exchanges` adds [redacted provider exchange records](https://github.com/ElectronicSlams/eSlams/blob/v1.1.0/docs/ARTIFACTS.md#private-provider-exchanges).
+`eslams run --capture-provider-exchanges` adds [redacted provider exchange records](https://github.com/ElectronicSlams/eSlams/blob/v1.0.1/docs/ARTIFACTS.md#private-provider-exchanges).
 Capture is off by default. Both the archive and expanded directory can contain
 sensitive data. Share only the public replay export.
 
@@ -104,7 +104,7 @@ human, validated by a machine, and uploaded as a portable proof package.
 
 ## Install
 
-For Core 1.1.0 use the [GitHub release wheel](https://github.com/ElectronicSlams/eSlams/releases/tag/v1.1.0).
+For Core 1.0.1 use the [GitHub release wheel](https://github.com/ElectronicSlams/eSlams/releases/tag/v1.0.1).
 The PyPI package may contain an earlier version.
 
 On Linux/macOS (including systems with an externally managed Python):
@@ -112,14 +112,14 @@ On Linux/macOS (including systems with an externally managed Python):
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install "https://github.com/ElectronicSlams/eSlams/releases/download/v1.1.0/eslams_core-1.1.0-py3-none-any.whl"
+python -m pip install "https://github.com/ElectronicSlams/eSlams/releases/download/v1.0.1/eslams_core-1.0.1-py3-none-any.whl"
 ```
 
 On Windows PowerShell:
 
 ```powershell
 py -3 -m venv .venv
-.venv\Scripts\python.exe -m pip install "https://github.com/ElectronicSlams/eSlams/releases/download/v1.1.0/eslams_core-1.1.0-py3-none-any.whl"
+.venv\Scripts\python.exe -m pip install "https://github.com/ElectronicSlams/eSlams/releases/download/v1.0.1/eslams_core-1.0.1-py3-none-any.whl"
 .venv\Scripts\eslams.exe --version
 ```
 
@@ -133,7 +133,7 @@ python3 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Core 1.1.0 requires Python 3.10+. Supported-version release checks must accompany
+Core 1.0.1 requires Python 3.10+. Supported-version release checks must accompany
 the final package; local candidate results are not a promise that every OS was tested.
 Published Core 0.6.1 retains its historical Python 3.9 support. The value-free `.env.example` documents
 configuration names; Core does not load `.env` automatically. Export selected
