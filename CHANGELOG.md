@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v1.1.0
+
+- Add offline decision adapters for local Tic-Tac-Toe and standard chess,
+  three request and response codecs, and a synthetic load harness. The
+  [cookbooks](docs/DECISIONS.md) require no provider accounts or keys.
 
 - Add opt-in private provider exchange logging for research runs. The optional
   manifest-hashed JSONL member records redacted attempts and usage alongside
