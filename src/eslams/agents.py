@@ -1630,7 +1630,7 @@ def _post_json(
         try:
             request_headers = header_factory(payload) if header_factory is not None else headers
             timeout = _httpx_timeout(runtime_config, deadline=deadline)
-            observation = observe_post(payload, request_headers)
+            observation = observe_post(payload, request_headers, runtime_config)
             try:
                 response = bounded_post(url, headers=request_headers, json=payload, timeout=timeout)
             except Exception as exc:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in private provider exchange logging for research runs. The optional
+  manifest-hashed JSONL member records redacted attempts and usage alongside
+  existing receipts. See [coverage and limitations](docs/ARTIFACTS.md#private-provider-exchanges).
+
 ## v1.0.0
 
 - Add trusted local UCI engines for standard chess through Python Core. Use

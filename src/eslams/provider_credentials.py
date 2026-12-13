@@ -3,11 +3,34 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
 _ACTIVE_CREDENTIALS: ContextVar[tuple[str, ...]] = ContextVar("provider_credentials", default=())
+
+
+def credential_setting(name: str) -> bool:
+    normalized = name.upper()
+    if normalized in {"AWS_ACCESS_KEY_ID", "AWS_BEARER_TOKEN_BEDROCK"}:
+        return True
+    # Feature flags and token limits are not secrets. Treating values such as
+    # '1'/'false' as credentials would corrupt legitimate action JSON.
+    parts = set(normalized.split("_"))
+    if parts & {"ALLOW", "DISABLE", "ENABLE", "REQUIRE", "MODE", "PATH", "FILE",
+                "ENV", "NAME", "ID"}:
+        return False
+    if re.search(
+        r"(?:^|_)(?:API_?KEY|PASSWORD|CREDENTIALS?|PRIVATE_KEY|SIGNING_KEY|SECRET_ACCESS_KEY)"
+        r"(?:_(?:PRIMARY|SECONDARY|BACKUP))?$", normalized,
+    ):
+        return True
+    if parts & {"LIMIT", "BUDGET", "COUNT", "MAX", "MIN"}:
+        return False
+    return re.search(
+        r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?|KEY)$", normalized,
+    ) is not None
 
 
 @contextmanager

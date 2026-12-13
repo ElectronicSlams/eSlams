@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from collections.abc import Iterator
@@ -10,28 +11,39 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
-from eslams.contracts.provider import provider_attempt_event_id
+from eslams.contracts.provider import ProviderRuntimeConfig, provider_attempt_event_id
 from eslams.hashing import canonical_json
 from eslams.model_actions import normalized_text_matches
 from eslams.protocol import MAX_RESPONSE_BYTES, validate_json_payload
+from eslams.provider_credentials import credential_setting
 
 MEMBER = "private/provider_exchanges.jsonl"
 VERSION = "eslams.provider.exchange.v1"
 MAX_LOG_BYTES = 16 * 1024 * 1024
 _USAGE_FIELDS = (
-    "input_tokens", "cached_input_tokens", "cache_read_input_tokens", "cache_write_input_tokens",
-    "output_tokens", "reasoning_tokens", "total_tokens", "reasoning_included_in_output",
-    "cached_input_is_subset", "total_tokens_source",
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_read_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+    "reasoning_included_in_output",
+    "cached_input_is_subset",
+    "total_tokens_source",
 )
 _PRIVATE_KEY = re.compile(
     r"authorization|headers?|cookie|credentials?|password|secret|signature|encrypted|"
-    r"redacted|ciphertext|privatekey|apikey|accesskey|sessionid|projectid|workspaceid|"
-    r"^(?:auth|key|token|tokens|bearer|jwt|data|blob)$|token$"
+    r"redacted|ciphertext|privatekey|privatethought|hiddenthought|apikey|accesskey|"
+    r"sessionid|projectid|workspaceid|organizationid|accountid|passphrase|authtoken|"
+    r"^(?:auth|key|token|bearer|jwt|blob|passwordhash|passwd)$|token$"
 )
 _SECRET_TEXT = re.compile(
     r"(?i)\b(?:bearer|basic)\s+\S+|\b(?:sk-|gh[pousr]_|AIza|AKIA)[\w-]{6,}|"
-    r"-----BEGIN [^\n]*PRIVATE KEY|https?://[^\s\"<>]*[?@#]|"
+    r"-----BEGIN [ A-Z]{0,64}PRIVATE KEY|"
+    r"(?:[?&]|\b)(?:auth|key|passwd|jwt|sig|x-amz-signature|access[_-]?key)=[^\s]+|"
     r"(?:authorization|cookie|api[_ -]?key|password|secret|credential|token|signature|"
     r"encrypted[_ -]?content|headers?)['\"]?\s*[:=]"
 )
@@ -53,11 +65,39 @@ def _first(value: Any) -> dict[str, Any]:
     return _object(value[0]) if isinstance(value, list) and value else {}
 
 
+def _text_parts(value: Any) -> Iterator[str]:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(child, str) or key != "type":
+                yield from _text_parts(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _text_parts(child)
+    elif isinstance(value, str):
+        yield value
+
+
 def _reasoning(body: dict[str, Any]) -> dict[str, Any] | None:
-    keys = ("reasoning", "reasoning_effort", "thinking", "enable_thinking",
-            "thinking_budget", "include_reasoning", "reasoning_enabled")
+    keys = (
+        "reasoning",
+        "reasoning_effort",
+        "thinking",
+        "enable_thinking",
+        "thinking_budget",
+        "include_reasoning",
+        "reasoning_enabled",
+        "reasoning_budget",
+        "EnableThinking",
+    )
     result = {k: body[k] for k in keys if k in body}
-    for group in ("generationConfig", "chat_template_kwargs", "extra_body"):
+    groups = (
+        "generationConfig",
+        "chat_template_kwargs",
+        "extra_body",
+        "parameters",
+        "vision_config",
+    )
+    for group in groups:
         options = _object(body.get(group))
         for key in (*keys, "thinkingConfig"):
             if key in options:
@@ -69,7 +109,7 @@ def _reasoning(body: dict[str, Any]) -> dict[str, Any] | None:
 class _Attempt:
     index: int
     credentials: set[str]
-    request: dict[str, Any]
+    request: bytes | None
     started: float = field(default_factory=time.perf_counter)
     response: bytes | None = None
     status: int | None = None
@@ -79,25 +119,45 @@ class _Attempt:
     def finish(self, status: int | None, body: bytes | None) -> None:
         self.latency = int((time.perf_counter() - self.started) * 1000)
         self.status = status
-        self.response = body
+        action = _action.get()
+        if body is None:
+            if status is not None:
+                self.flags.add("partial")
+        elif len(body) > MAX_RESPONSE_BYTES:
+            self.flags.add("response_oversized")
+        elif action is None or action.remaining < len(body):
+            self.flags.add("capture_limit")
+        else:
+            action.remaining -= len(body)
+            self.response = body
 
     def _sensitive(self, value: str) -> bool:
-        return normalized_text_matches(
-            value, lambda s: bool(_SECRET_TEXT.search(s)) or any(k in s for k in self.credentials),
-        )
+        def unsafe(text: str) -> bool:
+            return (
+                bool(_SECRET_TEXT.search(text))
+                or ("://" in text and any(mark in text for mark in ("?", "#", "@")))
+                or any(k in text for k in self.credentials)
+            )
+
+        return normalized_text_matches(value, unsafe)
 
     def _clean(self, value: Any, depth: int = 0) -> Any:
         if depth > 48:
             raise ValueError("excessive nesting")
         if isinstance(value, dict):
-            kind = str(value.get("type", "")).lower()
+            kind = value.get("type")
+            kind = kind.lower() if isinstance(kind, str) else ""
             if "encrypted" in kind or "redacted" in kind:
                 self.flags.add("redacted")
                 return None
             result = {}
             for key, child in value.items():
                 compact = re.sub("[^a-z0-9]", "", key.casefold())
-                if _PRIVATE_KEY.search(compact) or self._sensitive(key):
+                if (
+                    _PRIVATE_KEY.search(compact)
+                    or self._sensitive(key)
+                    or (compact in {"data", "tokens"} and not isinstance(child, dict))
+                ):
                     self.flags.add("redacted")
                     continue
                 result[key] = self._clean(child, depth + 1)
@@ -109,23 +169,31 @@ class _Attempt:
             return None
         return value
 
-    def _body(self, raw: bytes | dict[str, Any] | None, side: str) -> dict[str, Any] | None:
+    def _body(self, raw: bytes | None, side: str) -> dict[str, Any] | None:
         if raw is None:
             self.flags.add(f"{side}_unavailable")
             return None
         try:
-            if isinstance(raw, bytes):
-                if len(raw) > MAX_RESPONSE_BYTES:
-                    self.flags.add(f"{side}_oversized")
-                    return None
-                if raw.lstrip().startswith((b"data:", b"event:")):
-                    self.flags.add("stream_unsupported")
-                    return None
-                raw = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-            if not isinstance(raw, dict):
+            if len(raw) > MAX_RESPONSE_BYTES:
+                self.flags.add(f"{side}_oversized")
+                return None
+            if raw.lstrip().startswith((b"data:", b"event:")):
+                self.flags.add("stream_unsupported")
+                return None
+            value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+            if not isinstance(value, dict):
                 raise ValueError("unsupported envelope")
-            validate_json_payload(raw)
-            return self._clean(raw)  # type: ignore[no-any-return]
+            validate_json_payload(value)
+            clean = self._clean(value)
+            if not isinstance(clean, dict):
+                return None
+            # A credential may be split across consecutive text blocks. Discard
+            # the whole envelope when we cannot attribute it to a single field.
+            text = "".join(_text_parts(clean))
+            if any(k in text for k in self.credentials):
+                self.flags.add("redacted")
+                return None
+            return clean
         except (ValueError, TypeError, RecursionError, OverflowError):
             self.flags.add(f"{side}_invalid")
             return None
@@ -133,8 +201,12 @@ class _Attempt:
     def _identifier(self, value: Any) -> str | None:
         if value is None:
             return None
-        if (isinstance(value, str) and _IDENTIFIER.fullmatch(value)
-                and "://" not in value and not self._sensitive(value)):
+        if (
+            isinstance(value, str)
+            and _IDENTIFIER.fullmatch(value)
+            and "://" not in value
+            and not self._sensitive(value)
+        ):
             return value
         self.flags.add("redacted")
         return None
@@ -143,21 +215,40 @@ class _Attempt:
         request = self._body(self.request, "request")
         response = self._body(self.response, "response")
         body = response or {}
-        finish = (body.get("stop_reason") or body.get("stopReason")
-                  or _first(body.get("choices")).get("finish_reason")
-                  or _first(body.get("candidates")).get("finishReason")
-                  or _object(body.get("incomplete_details")).get("reason")
-                  or body.get("finish_reason"))
-        raw_usage = next((node[key] for node in (
-            body, _object(body.get("result")), _object(body.get("error")),
-            _object(_object(body.get("error")).get("metadata")),
-        ) for key in ("usage", "usageMetadata") if isinstance(node.get(key), dict)), None)
+        finish = (
+            body.get("stop_reason")
+            or body.get("stopReason")
+            or _first(body.get("choices")).get("finish_reason")
+            or _first(body.get("candidates")).get("finishReason")
+            or _object(body.get("incomplete_details")).get("reason")
+            or _first(_object(body.get("output")).get("choices")).get("finish_reason")
+            or _first(_object(body.get("Response")).get("Choices")).get("FinishReason")
+            or _object(body.get("result")).get("stopReason")
+            or body.get("finish_reason")
+        )
+        raw_usage = next(
+            (
+                node[key]
+                for node in (
+                    body,
+                    _object(body.get("result")),
+                    _object(body.get("error")),
+                    _object(body.get("Response")),
+                    _object(_object(body.get("error")).get("metadata")),
+                )
+                for key in ("usage", "usageMetadata", "Usage")
+                if isinstance(node.get(key), dict)
+            ),
+            None,
+        )
         usage = _object(receipt.get("usage"))
         if not usage:
             self.flags.add("usage_unavailable")
         if usage.get("usage_validation_errors"):
             self.flags.add("usage_invalid")
-        if self.status is not None and self.status >= 400 and raw_usage is not None:
+        if raw_usage is not None and (
+            (self.status is not None and self.status >= 400) or "error" in body
+        ):
             self.flags.add("usage_unverified")
         if receipt.get("outcome") in ("provider_output_truncated", "provider_interrupted"):
             self.flags.add("partial")
@@ -165,10 +256,20 @@ class _Attempt:
             self.flags.add("upstream_unobserved")
         return {
             "schema_version": VERSION,
-            **{key: receipt.get(key) for key in (
-                "run_id", "event_id", "logical_action_id", "turn_id", "seat_id",
-                "attempt_index", "attempt_kind", "outcome", "gateway_mode",
-            )},
+            **{
+                key: receipt.get(key)
+                for key in (
+                    "run_id",
+                    "event_id",
+                    "logical_action_id",
+                    "turn_id",
+                    "seat_id",
+                    "attempt_index",
+                    "attempt_kind",
+                    "outcome",
+                    "gateway_mode",
+                )
+            },
             "provider": self._identifier(receipt.get("provider")),
             "requested_model": self._identifier(receipt.get("model")),
             "resolved_model": self._identifier(receipt.get("locked_model_id")),
@@ -179,7 +280,9 @@ class _Attempt:
             "status_code": self.status if self.status is not None else receipt.get("status_code"),
             "finish_reason": self._identifier(finish),
             "latency_ms": self.latency,
-            "request_body": request, "response_body": response, "stream_events": None,
+            "request_body": request,
+            "response_body": response,
+            "stream_events": None,
             "raw_usage": raw_usage,
             "usage": {k: usage.get(k) for k in _USAGE_FIELDS},
             "flags": sorted(self.flags),
@@ -191,6 +294,7 @@ class _Action:
     attempts: list[_Attempt] = field(default_factory=list)
     credentials: set[str] = field(default_factory=set)
     index: int = 0
+    remaining: int = MAX_LOG_BYTES
 
 
 _action: ContextVar[_Action | None] = ContextVar("provider_exchange_action", default=None)
@@ -210,10 +314,22 @@ def prepare_attempt(index: int, credentials: set[str]) -> None:
     action = _action.get()
     if action is not None:
         action.index = index
-        action.credentials = credentials
+        # Include configured secondary provider keys before transport, even if
+        # an adapter rotates credentials before returning its response.
+        if index == 1:
+            action.credentials.update(
+                value.strip()
+                for name, value in os.environ.items()
+                if credential_setting(name) and value.strip()
+            )
+        action.credentials.update(credentials)
 
 
-def observe_post(payload: dict[str, Any], headers: dict[str, str]) -> _Attempt | None:
+def observe_post(
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    runtime: ProviderRuntimeConfig | None,
+) -> _Attempt | None:
     action = _action.get()
     if action is None or not action.index:
         return None
@@ -222,16 +338,45 @@ def observe_post(payload: dict[str, Any], headers: dict[str, str]) -> _Attempt |
     for name, value in headers.items():
         if _PRIVATE_KEY.search(name.lower().replace("-", "")):
             secrets.update((value, value.split(" ")[-1]))
+    flags: set[str] = set()
+    if runtime and runtime.gateway_base_url:
+        flags.add("upstream_unobserved")
+        # Reject echoes of configured URL credentials, never retain a URL in the log.
+        try:
+            parsed = urlsplit(runtime.gateway_base_url)
+            secrets.update((parsed.username or "", parsed.password or ""))
+            secrets.update(v for _, v in parse_qsl(parsed.query))
+        except ValueError:
+            flags.add("route_invalid")
     secrets.discard("")
-    attempt = _Attempt(action.index, secrets, payload)
+    request = None
+    try:
+        encoded = canonical_json(payload).encode()
+        if len(encoded) > MAX_RESPONSE_BYTES:
+            flags.add("request_oversized")
+        elif action.remaining >= len(encoded):
+            request = encoded
+            action.remaining -= len(encoded)
+        else:
+            flags.add("capture_limit")
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        flags.add("request_invalid")
+    attempt = _Attempt(action.index, secrets, request, flags=flags)
     action.attempts.append(attempt)
     return attempt
 
 
 def append_exchanges(
-    log: bytearray, attempts: list[_Attempt], receipts: list[dict[str, Any]], *,
-    run_id: str, logical_action_id: str, turn_id: int, seat_id: str,
-    case_id: str | None, case_attempt_index: int,
+    log: bytearray,
+    attempts: list[_Attempt],
+    receipts: list[dict[str, Any]],
+    *,
+    run_id: str,
+    logical_action_id: str,
+    turn_id: int,
+    seat_id: str,
+    case_id: str | None,
+    case_attempt_index: int,
 ) -> None:
     """Join after the action deadline. Never feed research observations into accounting."""
     by_index = {r["attempt_index"]: r for r in receipts}
@@ -241,18 +386,31 @@ def append_exchanges(
             # A deadline can interrupt an in-flight attempt before receipt publication.
             attempt.flags.add("receipt_missing")
             receipt = {
-                "run_id": run_id, "logical_action_id": logical_action_id,
-                "turn_id": turn_id, "seat_id": seat_id, "attempt_index": attempt.index,
+                "run_id": run_id,
+                "logical_action_id": logical_action_id,
+                "turn_id": turn_id,
+                "seat_id": seat_id,
+                "attempt_index": attempt.index,
                 "event_id": provider_attempt_event_id(
-                    physical_run_id=run_id, case_id=case_id, case_attempt_index=case_attempt_index,
-                    logical_action_id=logical_action_id, attempt_index=attempt.index,
+                    physical_run_id=run_id,
+                    case_id=case_id,
+                    case_attempt_index=case_attempt_index,
+                    logical_action_id=logical_action_id,
+                    attempt_index=attempt.index,
                 ),
             }
         row = attempt.row(receipt)
         line = (canonical_json(row) + "\n").encode()
-        if len(log) + len(line) > MAX_LOG_BYTES:
-            row.update(request_body=None, response_body=None, raw_usage=None,
-                       requested_reasoning=None, flags=[*row["flags"], "capture_limit"])
+        # Keep space for a terminal loss marker even if the next full body
+        # would land exactly on the byte ceiling.
+        if len(log) + len(line) > MAX_LOG_BYTES - 4096:
+            row.update(
+                request_body=None,
+                response_body=None,
+                raw_usage=None,
+                requested_reasoning=None,
+                flags=sorted({*row["flags"], "capture_limit"}),
+            )
             line = (canonical_json(row) + "\n").encode()
         if len(log) + len(line) > MAX_LOG_BYTES:
             return
