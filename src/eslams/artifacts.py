@@ -45,6 +45,7 @@ from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
+from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
 from eslams.zip_extract import extract_archive, portable_member_path
@@ -246,6 +247,7 @@ class ArtifactBuildInput:
     scoring_policy_version: str = "standard-score:1.0.0"
     runner_version: str = RUNNER_VERSION
     verification_level: str = "Local Artifact"
+    provider_exchanges: bytes = field(default=b"", repr=False)
 
 
 @dataclass(frozen=True)
@@ -384,6 +386,8 @@ def write_artifact(
         if archive:
             staged_archive = staged / "payload.eslams"
             _write_archive(artifact_dir, staged_archive)
+            if build.provider_exchanges:
+                staged_archive.chmod(0o600)
             outputs.append((staged_archive, destinations[1].resolve()))
         _install_artifact_outputs(outputs, overwrite=overwrite)
     return destinations[-1].resolve()
@@ -447,6 +451,11 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         artifact_dir / "receipts/provider_receipts.jsonl",
         (_canonical_hashed_payload(row) for row in build.provider_receipts),
     )
+    if build.provider_exchanges:
+        private_log = artifact_dir / PROVIDER_EXCHANGES
+        private_log.parent.mkdir(mode=0o700)
+        private_log.write_bytes(build.provider_exchanges)
+        private_log.chmod(0o600)
     for relative, content in build.continuation_files.items():
         if relative not in {
             "continuation/lineage.json", "continuation/source_prefix.json",
@@ -1114,6 +1123,8 @@ def _profile_specific_errors(
     if profile == "official_case":
         errors.extend(_official_case_integrity_errors(artifact_dir, manifest))
     if profile == "public_replay_package":
+        if (artifact_dir / PROVIDER_EXCHANGES).exists():
+            errors.append("public replay package contains private provider exchanges")
         artifact_profile = manifest.get("artifact_profile")
         if artifact_profile not in {None, "public_replay_package", "uploaded_replay"}:
             errors.append("public replay package has incompatible artifact_profile")

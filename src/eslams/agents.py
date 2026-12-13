@@ -45,6 +45,7 @@ from eslams.model_actions import (
 )
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, validate_json_payload
 from eslams.provider_credentials import contains_credentials, provider_key, redact_credentials
+from eslams.provider_exchanges import observe_post, prepare_attempt
 from eslams.providers import (
     ModelCapabilities,
     ai21,
@@ -752,6 +753,7 @@ class ModelProviderAgent:
             retry_index = 0
             while True:
                 provider_attempt += 1
+                prepare_attempt(provider_attempt, credentials)
                 try:
                     text, receipt = self._call_provider(api_key, prompt)
                     if receipt.get("status_code") == httpx.codes.ACCEPTED:
@@ -1626,12 +1628,18 @@ def _post_json(
         deadline = min(deadline, action) if deadline is not None else action
     with _provider_runtime_guard(runtime_config, control_key, deadline=deadline):
         try:
-            response = bounded_post(
-                url,
-                headers=header_factory(payload) if header_factory is not None else headers,
-                json=payload,
-                timeout=_httpx_timeout(runtime_config, deadline=deadline),
-            )
+            request_headers = header_factory(payload) if header_factory is not None else headers
+            timeout = _httpx_timeout(runtime_config, deadline=deadline)
+            observation = observe_post(payload, request_headers)
+            try:
+                response = bounded_post(url, headers=request_headers, json=payload, timeout=timeout)
+            except Exception as exc:
+                if observation is not None:
+                    observed = response_observation(exc)
+                    observation.finish(observed.status_code if observed else None, None)
+                raise
+            if observation is not None:
+                observation.finish(response.status_code, response.content)
         except ExecutionCancelled:
             raise
         except ProtocolError as exc:

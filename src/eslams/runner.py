@@ -74,6 +74,7 @@ from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
+from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
 
 FAILURE_POLICIES = {"invalid-match", "forfeit", "fallback"}
@@ -125,8 +126,11 @@ class RunConfig:
     overwrite: bool = False
     continuation: ChessContinuation | None = None
     recovered_position: RecoveredPosition | None = None
+    capture_provider_exchanges: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.capture_provider_exchanges, bool):
+            raise ValueError("capture_provider_exchanges must be boolean")
         if self.cancellation is not None and not isinstance(self.cancellation, threading.Event):
             raise ValueError("cancellation must be a thread-safe threading.Event or null")
         if self.max_turns is not None and (
@@ -310,6 +314,7 @@ class Runner:
         agent_io: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
         provider_receipts: list[dict[str, Any]] = []
+        provider_exchanges = bytearray()
         history: list[dict[str, Any]] = []
         agent_error_count = dict.fromkeys(arena.players, 0)
         illegal_action_count = dict.fromkeys(arena.players, 0)
@@ -379,12 +384,14 @@ class Runner:
                 shard_index=config.shard_index,
                 logical_action_id=logical_action_id,
             )
-            response, markers, latency_ms = _call_agent(
-                agent,
-                request,
-                time_budget_ms=effective_time_budget_ms,
-                cancellation=config.cancellation,
-            )
+            with observe_action(config.capture_provider_exchanges) as exchanges:
+                response, markers, latency_ms = _call_agent(
+                    agent,
+                    request,
+                    time_budget_ms=effective_time_budget_ms,
+                    cancellation=config.cancellation,
+                )
+            enriched_receipts: list[dict[str, Any]] = []
             receipt = None
             if response is not None and "_deadline_receipts" in response.metadata:
                 attempt_receipts = response.metadata.pop("_deadline_receipts")
@@ -420,6 +427,13 @@ class Runner:
                     ]
             elif _is_provider_backed_agent(agent):
                 provider_status[player_id] = "provider_receipt_missing"
+            if exchanges:
+                append_exchanges(
+                    provider_exchanges, exchanges, enriched_receipts,
+                    run_id=run_id, logical_action_id=logical_action_id, turn_id=state.turn,
+                    seat_id=player_id, case_id=config.case_id,
+                    case_attempt_index=config.case_attempt_index,
+                )
             if continuation is not None and not _has_agent_error(markers):
                 player_pin = next(pin for pin in continuation.descriptor["execution"]["players"]
                                   if pin["seat"] == player_id)
@@ -802,6 +816,7 @@ class Runner:
             agent_io=agent_io,
             errors=errors,
             provider_receipts=provider_receipts,
+            provider_exchanges=bytes(provider_exchanges),
             continuation_files=continuation_files,
             recovery_files=recovery_files,
             run_metadata={
