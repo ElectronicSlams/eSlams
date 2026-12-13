@@ -23,19 +23,27 @@ def test_package_metadata_and_legacy_sealed_publisher_are_independent():
     assert verifier["SDIST"] == "eslams_core-0.9.0.tar.gz"
 
 
-def test_legacy_publisher_is_bound_to_090_only():
-    workflow = (ROOT / ".github/workflows/publish.yml").read_text()
-    assert "github.ref == 'refs/tags/v0.9.0'" in workflow
-    assert '[[ "$GITHUB_REF" == refs/tags/v0.9.0 ]]' in workflow
-    assert '[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]' in workflow
-    assert '--tag v0.9.0 --commit "$GITHUB_SHA" --remote-commit "$remote_commit"' in workflow
+def test_publisher_is_bound_to_the_verified_101_wheel_only():
+    workflow = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert "github.repository == 'ElectronicSlams/eSlams'" in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "environment: pypi" in workflow
+    assert "id-token: write" in workflow
+    assert "contents: write" not in workflow
+    assert "actions/checkout" not in workflow
+    assert "source_commit=44e2d7b70e1fedb40744a7431a486b65029dc6fe" in workflow
+    assert "commits/v1.0.1" in workflow and "releases/tags/v1.0.1" in workflow
+    assert ".id == 480268466" in workflow and ".id == 873996589" in workflow
+    assert "wheel=eslams_core-1.0.1-py3-none-any.whl" in workflow
+    assert "digest=421c95972ea9d11db56c91a3f11171feb28cd31f2f469b3c49e4e069bf991bb1" in workflow
+    assert '[[ "$EXPECTED_SHA256" == "$digest" ]]' in workflow
+    assert "sha256sum --check" in workflow
+    assert "https://pypi.org/pypi/eslams-core/1.0.1/json" in workflow
     assert '[[ "$status" == 404 ]]' in workflow
-    assert "skip-existing: false" in workflow
-    assert "persist-credentials: false" in workflow
-    assert "refs/heads/main" not in workflow
-    assert "v0.9.1" not in workflow
-    assert "433491656" not in workflow  # Retired 0.7.0 draft asset identity.
-    assert "708125397" not in workflow
+    assert "packages-dir: dist/" in workflow and "skip-existing: false" in workflow
+    assert workflow.count("uses:") == 1 and "uses: pypa/gh-action-pypi-publish@" in workflow
+    assert "0.9.0" not in workflow and "0.9.1" not in workflow
 
 
 def test_generated_core_lite_versions_match_python_authority():

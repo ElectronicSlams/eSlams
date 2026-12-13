@@ -1,3 +1,26 @@
+# Python 1.0.1 GitHub wheel to PyPI
+
+The approved distribution is the single public wheel in
+[release 480268466](https://github.com/ElectronicSlams/eSlams/releases/tag/v1.0.1).
+The immutable source commit is `44e2d7b70e1fedb40744a7431a486b65029dc6fe`.
+Check the release receipt and the downloaded wheel against `SHA256SUMS`.
+The wheel SHA-256 is
+`421c95972ea9d11db56c91a3f11171feb28cd31f2f469b3c49e4e069bf991bb1`.
+
+For this publication only, dispatch `publish.yml` on the reviewed main commit
+with the verified digest as `wheel_sha256`. The existing GitHub environment
+`pypi` and Trusted Publisher authenticate the upload. The workflow verifies
+the source tag, release, asset ID, size, digest and PyPI version absence.
+It downloads only the approved wheel. No rebuild, source distribution,
+backfill, tag change or Platform rollout is part of this handoff.
+
+If any check fails, reconcile GitHub and PyPI before considering a retry.
+Confirm the public PyPI digest, install `eslams-core==1.0.1` in a fresh
+environment and verify its embedded source commit and offline CLI behavior.
+
+The instructions below describe past releases only. The sealed 0.9.0
+verifier is retained for historical bundles.
+
 # GitHub-first 0.9.1 handoff
 
 Run release checks from the exact clean 0.9.1 source commit with declared
