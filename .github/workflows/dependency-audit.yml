@@ -71,6 +71,6 @@ jobs:
           test -d "$target_site"
           python -m venv "$RUNNER_TEMP/eslams-auditor"
           audit_python="$RUNNER_TEMP/eslams-auditor/bin/python"
-          "$audit_python" -m pip install "pip==26.3" "pip-audit==2.10.1" "filelock==4.2.1"
+          "$audit_python" -m pip install "pip==26.3" "pip-audit==2.10.1" "filelock==4.5.3"
           "$audit_python" -m pip_audit --path "$target_site"
           "$audit_python" -m pip_audit --local
