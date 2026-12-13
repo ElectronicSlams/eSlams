@@ -52,8 +52,45 @@ def parse_model_action(text: str, legal_actions: list[Any]) -> ParsedModelAction
 
     if not text.strip():
         raise InvalidModelAction("empty_output", "model output was empty")
+    return _parse_action_payload(extract_json(text), legal_actions)
+
+
+def parse_provider_move(text: str, legal_actions: list[Any]) -> ParsedModelAction:
+    """Admit a complete assistant answer, never a streaming preview or embedded example."""
+    source = text.strip()
+    if not source:
+        raise InvalidModelAction("empty_output", "model output was empty")
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", source, re.DOTALL)
+    if fenced:
+        source = fenced.group(1)
+    try:
+        payload = json.loads(source, object_pairs_hook=_unique_json_fields)
+    except (ValueError, RecursionError) as exc:
+        raise InvalidModelAction("invalid_json", "expected one unambiguous JSON object") from exc
+    if isinstance(payload, dict):
+        aliases = {"action", "action_id", "actionId"}
+        if payload.keys() - aliases - {"confidence", "public_explanation", "metadata"}:
+            raise InvalidModelAction("schema_mismatch", "unexpected action field")
+        if len(aliases.intersection(payload)) > 1:
+            raise InvalidModelAction("schema_mismatch", "conflicting action selectors")
+        inner = payload.get("action")
+        if (isinstance(inner, dict) and len(inner) != 1
+                and {"action_id", "actionId", "payload"}.intersection(inner)):
+            raise InvalidModelAction("schema_mismatch", "ambiguous action wrapper")
+        selector = _action_value(payload)
+        for obj in (payload, inner):
+            if (isinstance(obj, dict) and {"action_id", "actionId"}.intersection(obj)
+                    and not isinstance(selector, str)):
+                raise InvalidModelAction("schema_mismatch", "action id must be a string")
+        if isinstance(selector, str) and sum(
+            action_token(action) == selector for action in legal_actions
+        ) > 1:
+            raise InvalidModelAction("schema_mismatch", "ambiguous legal action id")
+    return _parse_action_payload(payload, legal_actions)
+
+
+def _parse_action_payload(payload: Any, legal_actions: list[Any]) -> ParsedModelAction:
     token_to_action = {action_token(action): action for action in legal_actions}
-    payload = extract_json(text)
     if not isinstance(payload, dict):
         raise InvalidModelAction(
             "invalid_json",

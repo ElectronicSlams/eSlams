@@ -242,6 +242,8 @@ def response_text(data: dict[str, Any], *, model: str) -> str:
     output = data.get("output")
     if not isinstance(output, list) or not output:
         raise malformed()
+    if sum(isinstance(item, dict) and item.get("type") == "message" for item in output) != 1:
+        raise malformed()
     text: list[str] = []
     for item in output:
         if not isinstance(item, dict):

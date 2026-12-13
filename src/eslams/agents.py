@@ -42,6 +42,7 @@ from eslams.model_actions import (
     invalid_action_retry_prompt,
     normalized_text_matches,
     parse_model_action,
+    parse_provider_move,
 )
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, validate_json_payload
 from eslams.provider_credentials import contains_credentials, provider_key, redact_credentials
@@ -863,7 +864,19 @@ class ModelProviderAgent:
                 )
                 break
             try:
-                action, confidence, explanation = _parse_model_action(text, request.legal_actions)
+                # These direct wire families return one complete text answer. Other
+                # adapters retain their own normalization and compatibility contracts.
+                if self.provider in {
+                    "openai", "xai", "anthropic", "openrouter", "google", "gemini", "bedrock",
+                }:
+                    parsed = parse_provider_move(text, request.legal_actions)
+                    action = parsed.action
+                    confidence = parsed.confidence
+                    explanation = parsed.public_explanation
+                else:
+                    action, confidence, explanation = _parse_model_action(
+                        text, request.legal_actions,
+                    )
                 if self.provider == "krutrim":
                     from eslams.providers.krutrim import validate_action
 
@@ -3173,6 +3186,14 @@ def _optional_int(value: Any) -> int | None:
     return value if isinstance(value, int) and value >= 0 else None
 
 
+def _invalid_answer(provider: str) -> ProviderCallError:
+    return ProviderCallError(
+        "expected one complete assistant answer",
+        error_kind="provider_response_schema_mismatch",
+        provider=provider,
+    )
+
+
 def _openai_text(data: dict[str, Any]) -> str:
     """Extract text from the raw Responses REST envelope.
 
@@ -3189,19 +3210,27 @@ def _openai_text(data: dict[str, Any]) -> str:
             error_kind="provider_response_schema_mismatch",
             provider="openai",
         )
+    if data.get("status", "completed") != "completed" or data.get("incomplete_details") is not None:
+        raise _invalid_answer("openai")
+    seen_message = False
     for item in output:
         if not isinstance(item, dict):
+            raise _invalid_answer("openai")
+        if item.get("type") == "reasoning":
             continue
-        if item.get("type") != "message":
-            continue
+        if (seen_message or item.get("type") != "message"
+                or item.get("role", "assistant") != "assistant"
+                or item.get("status", "completed") != "completed"):
+            raise _invalid_answer("openai")
+        seen_message = True
         content_items = item.get("content")
         if not isinstance(content_items, list):
-            continue
+            raise _invalid_answer("openai")
         for content in content_items:
-            if not isinstance(content, dict):
-                continue
-            if content.get("type") == "output_text" and isinstance(content.get("text"), str):
-                chunks.append(content["text"])
+            if (not isinstance(content, dict) or content.get("type") != "output_text"
+                    or not isinstance(content.get("text"), str)):
+                raise _invalid_answer("openai")
+            chunks.append(content["text"])
     if not chunks:
         raise ProviderCallError(
             "OpenAI Responses body has no output_text content parts",
@@ -3399,17 +3428,28 @@ def _openrouter_text(data: dict[str, Any]) -> str:
             provider="openrouter",
         )
     message = choices[0].get("message")
-    content = message.get("content") if isinstance(message, dict) else None
+    if (len(choices) != 1 or choices[0].get("finish_reason", "stop") != "stop"
+            or "delta" in choices[0] or not isinstance(message, dict)
+            or message.get("role", "assistant") != "assistant"
+            or message.get("tool_calls") not in (None, [])
+            or message.get("function_call") is not None
+            or message.get("refusal") is not None):
+        raise _invalid_answer("openrouter")
+    content = message.get("content")
     if isinstance(content, str) and content:
         return content
     if isinstance(content, list):
-        chunks = [
-            part["text"]
-            for part in content
-            if isinstance(part, dict)
-            and part.get("type") in {None, "text"}
-            and isinstance(part.get("text"), str)
-        ]
+        chunks: list[str] = []
+        for part in content:
+            if not isinstance(part, dict):
+                raise _invalid_answer("openrouter")
+            if part.get("type") in ("reasoning", "thinking") or part.get("thought") is True:
+                continue
+            if (part.get("type") not in (None, "text")
+                    or part.get("thought", False) is not False
+                    or not isinstance(part.get("text"), str)):
+                raise _invalid_answer("openrouter")
+            chunks.append(part["text"])
         if chunks:
             return "".join(chunks)
     raise ProviderCallError(
@@ -3420,6 +3460,9 @@ def _openrouter_text(data: dict[str, Any]) -> str:
 
 
 def _anthropic_text(data: dict[str, Any]) -> str:
+    if (data.get("role", "assistant") != "assistant"
+            or data.get("stop_reason", "end_turn") not in ("end_turn", "stop_sequence")):
+        raise _invalid_answer("anthropic")
     content = data.get("content")
     if not isinstance(content, list):
         raise ProviderCallError(
@@ -3427,13 +3470,15 @@ def _anthropic_text(data: dict[str, Any]) -> str:
             error_kind="provider_response_schema_mismatch",
             provider="anthropic",
         )
-    chunks = [
-        block["text"]
-        for block in content
-        if isinstance(block, dict)
-        and block.get("type") == "text"
-        and isinstance(block.get("text"), str)
-    ]
+    chunks: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            raise _invalid_answer("anthropic")
+        if block.get("type") in ("thinking", "redacted_thinking"):
+            continue
+        if block.get("type") != "text" or not isinstance(block.get("text"), str):
+            raise _invalid_answer("anthropic")
+        chunks.append(block["text"])
     if not chunks:
         raise ProviderCallError(
             "Anthropic Messages response contains no text block",
@@ -3451,19 +3496,24 @@ def _gemini_text(data: dict[str, Any], *, provider: str) -> str:
             error_kind="provider_response_schema_mismatch",
             provider=provider,
         )
+    if len(candidates) != 1 or not isinstance(candidates[0], dict):
+        raise _invalid_answer(provider)
+    candidate = candidates[0]
+    content = candidate.get("content")
+    if (candidate.get("finishReason", "STOP") != "STOP" or not isinstance(content, dict)
+            or content.get("role", "model") != "model"
+            or not isinstance(content.get("parts"), list)):
+        raise _invalid_answer(provider)
     chunks: list[str] = []
-    for candidate in candidates:
-        if not isinstance(candidate, dict):
+    for part in content["parts"]:
+        if not isinstance(part, dict):
+            raise _invalid_answer(provider)
+        if part.get("thought") is True:
             continue
-        content = candidate.get("content")
-        parts = content.get("parts") if isinstance(content, dict) else None
-        if not isinstance(parts, list):
-            continue
-        chunks.extend(
-            part["text"]
-            for part in parts
-            if isinstance(part, dict) and isinstance(part.get("text"), str)
-        )
+        if (part.get("thought", False) is not False or "functionCall" in part
+                or "functionResponse" in part or not isinstance(part.get("text"), str)):
+            raise _invalid_answer(provider)
+        chunks.append(part["text"])
     if not chunks:
         raise ProviderCallError(
             "Gemini response contains no text part",
@@ -3477,17 +3527,24 @@ def _bedrock_text(data: dict[str, Any]) -> str:
     output = data.get("output")
     message = output.get("message") if isinstance(output, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
+    if (data.get("stopReason", "end_turn") not in ("end_turn", "stop_sequence")
+            or (isinstance(message, dict) and message.get("role", "assistant") != "assistant")):
+        raise _invalid_answer("bedrock")
     if not isinstance(content, list):
         raise ProviderCallError(
             "Bedrock Converse response is missing output.message.content",
             error_kind="provider_response_schema_mismatch",
             provider="bedrock",
         )
-    chunks = [
-        part["text"]
-        for part in content
-        if isinstance(part, dict) and isinstance(part.get("text"), str)
-    ]
+    chunks: list[str] = []
+    for part in content:
+        if not isinstance(part, dict) or len(part) != 1:
+            raise _invalid_answer("bedrock")
+        if "reasoningContent" in part:
+            continue
+        if not isinstance(part.get("text"), str):
+            raise _invalid_answer("bedrock")
+        chunks.append(part["text"])
     if not chunks:
         raise ProviderCallError(
             "Bedrock Converse response contains no text block",
