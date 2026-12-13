@@ -26,7 +26,7 @@ CANARY = "synthetic private reasoning sample"
 
 
 def _fixture(name):
-    return json.loads((FIXTURES / name).read_text())
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
 def _rows(path, member=MEMBER):
@@ -169,7 +169,7 @@ def test_cli_real_http_path_private_only(tmp_path, monkeypatch, capsys):
             assert "unrelated-header" not in content
             if name != MEMBER:
                 assert CANARY not in content
-    assert CANARY not in render_replay_html(path).read_text()
+    assert CANARY not in render_replay_html(path).read_text(encoding="utf-8")
     replay = export_public_replay(path, tmp_path / "public")
     bundle = export_publication_bundle(
         kind="battlefield-sample",
@@ -185,7 +185,7 @@ def test_cli_real_http_path_private_only(tmp_path, monkeypatch, capsys):
     (replay / MEMBER).write_bytes(log.read_bytes())
     errors = ArtifactValidator().validate(replay, profile="public_replay_package")
     assert any("private provider exchanges" in e for e in errors)
-    log.write_text("{}\n")
+    log.write_text("{}\n", encoding="utf-8")
     assert f"hash mismatch for {MEMBER}" in ArtifactValidator().validate(expanded)
 
 
