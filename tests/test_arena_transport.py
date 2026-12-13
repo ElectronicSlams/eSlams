@@ -1,3 +1,4 @@
+import gc
 import json
 from pathlib import Path
 
@@ -66,6 +67,9 @@ def test_deserialize_state_strict_hash_fails_and_trusted_repair_diagnoses():
 
 
 def test_arena_session_start_and_one_step_all_games_are_public_safe(capsys):
+    # Collect garbage left by earlier tests before measuring the 50 arenas.
+    # Automatic collection stays enabled throughout the timed calls.
+    gc.collect()
     for game_id in registry.list():
         arena = registry.create(game_id)
         players = _players_for(arena.players)
@@ -77,7 +81,7 @@ def test_arena_session_start_and_one_step_all_games_are_public_safe(capsys):
         assert start["session_state"]["schema_version"] == "eslams.arena.session_state.v1"
         assert "private_state_by_player" not in start["session_state"]
         assert start["display_frame"]["schema_version"] == "eslams.replay.display_frame.v1"
-        assert start["timing"]["total_core_ms"] <= 50
+        assert start["timing"]["total_core_ms"] <= 50, (game_id, start["timing"])
         assert _public_issues(start) == []
 
         descriptors = _all_descriptor_rows(start["session_state"], start["active_player"])
@@ -99,7 +103,7 @@ def test_arena_session_start_and_one_step_all_games_are_public_safe(capsys):
             assert stepped["schema_version"] == "eslams.arena.step_result.v1"
             assert stepped["state_hash_status"] == "verified"
             assert stepped["display_frame"]["schema_version"] == "eslams.replay.display_frame.v1"
-            assert stepped["timing"]["total_core_ms"] <= 50
+            assert stepped["timing"]["total_core_ms"] <= 50, (game_id, stepped["timing"])
             assert state_hash(stepped["session_state"]) == stepped["state_hash"]
             assert "private_state_by_player" not in stepped["session_state"]
             assert _public_issues(stepped) == []
