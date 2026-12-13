@@ -70,6 +70,7 @@ from eslams.deadlines import (
     receipt_snapshot,
     remaining_seconds,
 )
+from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
@@ -915,6 +916,15 @@ def _agents_for_arena(arena: Arena, config: RunConfig) -> dict[str, Any]:
                 f"Arena {arena.id} requires an explicit agent for {player_id}; "
                 "use --seat-agent PLAYER=AGENT or RunConfig.agents for table arenas."
             )
+        if isinstance(value, DecisionAgent) and (
+            config.environment != "local" or config.execution_profile == "official_eval"
+            or config.continuation is not None or config.recovered_position is not None
+            or config.official_run_id is not None or config.verification_level != "Local Artifact"
+            or config.model_id_by_player is not None or config.model_lane_id is not None
+            or config.on_agent_error == "fallback" or config.on_illegal_action == "fallback"
+            or arena.id not in {"tic-tac-toe", "chess"}
+        ):
+            raise ValueError("Decision agents require local public fixtures without fallback")
         if isinstance(value, UciChessAgent) and (
             arena.id != "chess" or config.environment != "local"
             or config.execution_profile == "official_eval"
