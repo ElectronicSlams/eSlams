@@ -70,10 +70,12 @@ from eslams.deadlines import (
     receipt_snapshot,
     remaining_seconds,
 )
+from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
+from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
 
 FAILURE_POLICIES = {"invalid-match", "forfeit", "fallback"}
@@ -125,8 +127,11 @@ class RunConfig:
     overwrite: bool = False
     continuation: ChessContinuation | None = None
     recovered_position: RecoveredPosition | None = None
+    capture_provider_exchanges: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.capture_provider_exchanges, bool):
+            raise ValueError("capture_provider_exchanges must be boolean")
         if self.cancellation is not None and not isinstance(self.cancellation, threading.Event):
             raise ValueError("cancellation must be a thread-safe threading.Event or null")
         if self.max_turns is not None and (
@@ -310,6 +315,7 @@ class Runner:
         agent_io: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
         provider_receipts: list[dict[str, Any]] = []
+        provider_exchanges = bytearray()
         history: list[dict[str, Any]] = []
         agent_error_count = dict.fromkeys(arena.players, 0)
         illegal_action_count = dict.fromkeys(arena.players, 0)
@@ -379,12 +385,14 @@ class Runner:
                 shard_index=config.shard_index,
                 logical_action_id=logical_action_id,
             )
-            response, markers, latency_ms = _call_agent(
-                agent,
-                request,
-                time_budget_ms=effective_time_budget_ms,
-                cancellation=config.cancellation,
-            )
+            with observe_action(config.capture_provider_exchanges) as exchanges:
+                response, markers, latency_ms = _call_agent(
+                    agent,
+                    request,
+                    time_budget_ms=effective_time_budget_ms,
+                    cancellation=config.cancellation,
+                )
+            enriched_receipts: list[dict[str, Any]] = []
             receipt = None
             if response is not None and "_deadline_receipts" in response.metadata:
                 attempt_receipts = response.metadata.pop("_deadline_receipts")
@@ -420,6 +428,13 @@ class Runner:
                     ]
             elif _is_provider_backed_agent(agent):
                 provider_status[player_id] = "provider_receipt_missing"
+            if exchanges:
+                append_exchanges(
+                    provider_exchanges, exchanges, enriched_receipts, markers=markers,
+                    run_id=run_id, logical_action_id=logical_action_id, turn_id=state.turn,
+                    seat_id=player_id, case_id=config.case_id,
+                    case_attempt_index=config.case_attempt_index,
+                )
             if continuation is not None and not _has_agent_error(markers):
                 player_pin = next(pin for pin in continuation.descriptor["execution"]["players"]
                                   if pin["seat"] == player_id)
@@ -802,6 +817,7 @@ class Runner:
             agent_io=agent_io,
             errors=errors,
             provider_receipts=provider_receipts,
+            provider_exchanges=bytes(provider_exchanges),
             continuation_files=continuation_files,
             recovery_files=recovery_files,
             run_metadata={
@@ -900,6 +916,15 @@ def _agents_for_arena(arena: Arena, config: RunConfig) -> dict[str, Any]:
                 f"Arena {arena.id} requires an explicit agent for {player_id}; "
                 "use --seat-agent PLAYER=AGENT or RunConfig.agents for table arenas."
             )
+        if isinstance(value, DecisionAgent) and (
+            config.environment != "local" or config.execution_profile == "official_eval"
+            or config.continuation is not None or config.recovered_position is not None
+            or config.official_run_id is not None or config.verification_level != "Local Artifact"
+            or config.model_id_by_player is not None or config.model_lane_id is not None
+            or config.on_agent_error == "fallback" or config.on_illegal_action == "fallback"
+            or arena.id not in {"tic-tac-toe", "chess"}
+        ):
+            raise ValueError("Decision agents require local public fixtures without fallback")
         if isinstance(value, UciChessAgent) and (
             arena.id != "chess" or config.environment != "local"
             or config.execution_profile == "official_eval"

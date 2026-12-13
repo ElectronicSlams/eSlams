@@ -725,6 +725,11 @@ def _main(argv: list[str] | None = None) -> int:
         help="Artifact output directory (default: runs).",
     )
     run.add_argument(
+        "--capture-provider-exchanges",
+        action="store_true",
+        help="Store sensitive provider requests and responses for private research only.",
+    )
+    run.add_argument(
         "--archive",
         dest="archive",
         action="store_true",
@@ -1001,6 +1006,7 @@ def _main(argv: list[str] | None = None) -> int:
                 time_budget_ms=args.time_budget_ms,
                 output_dir=args.output_dir,
                 archive=args.archive,
+                capture_provider_exchanges=args.capture_provider_exchanges,
                 on_agent_error=args.on_agent_error,
                 on_illegal_action=args.on_illegal_action,
                 execution_profile=args.execution_profile,

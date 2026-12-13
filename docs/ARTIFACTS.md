@@ -71,6 +71,7 @@ run.eslams.d/
   logs/agent_io.jsonl
   logs/errors.jsonl
   receipts/provider_receipts.jsonl
+  private/provider_exchanges.jsonl  (optional, sensitive)
   environment/lockfile.json
   environment/container_digest.txt
   environment/package_versions.json
@@ -211,6 +212,73 @@ This catches semantic tampering even when the manifest file table is refreshed
 after editing trace or replay files. Older artifacts without state snapshots are
 reported as `deterministic_replay.status = "not_recorded"` rather than being
 mistaken for fully audited replay packages.
+
+## Private provider exchanges
+
+For a private research run, append `--capture-provider-exchanges` to
+`eslams run` or set `RunConfig(capture_provider_exchanges=True)`. The default
+is off. This setting makes no change to model controls, retry policy, action
+parsing or billing. Use only with authorized research data. Treat **both**
+the archive and the expanded directory as confidential. Keep them in restricted
+storage with a retention policy. Core does not encrypt them. Redaction cannot
+identify arbitrary private prose or every possible encoding of a secret.
+
+When Core observes a model POST, it writes one UTF-8 line per physical attempt
+to `private/provider_exchanges.jsonl`. Its `manifest.files` entry has the usual
+`path`, `bytes` and `sha256`. Latency and provider-generated values participate
+in this member's hash, so an opted-in artifact ID can vary across runs.
+The public exporter copies only its explicit allowlist. The private member is
+absent from public replay, HTML, traces, event feeds, summaries and publication
+bundles. Public replay validation rejects the private member.
+
+### Reading v1
+
+See the [synthetic exchange](../tests/fixtures/provider/provider_exchange_v1.jsonl).
+Check the manifest and `schema_version` (`eslams.provider.exchange.v1`), then join
+`event_id` to `receipts/provider_receipts.jsonl`. Keep separate rows for retries
+and action repairs. `run_id`, `logical_action_id`, `turn_id`, `seat_id`, one-based
+`attempt_index` and `attempt_kind` follow the receipt. A deadline may interrupt
+receipt publication. In that case `receipt_missing` marks the deterministic
+attempt ID and unknown evidence stays null.
+
+* `provider`, `requested_model`, `provider_endpoint` (endpoint kind) and
+  `gateway_mode` describe the configured hop. `resolved_model` follows the
+  receipt's identity evidence, including pinned endpoints. `returned_provider`
+  and `returned_endpoint` require safe identifiers in the response.
+* `request_body` preserves the final JSON object sent after parameter filtering.
+  `requested_reasoning` projects recognized controls with their original nesting.
+  `response_body` retains ordered content blocks, tool calls, output text, visible
+  thinking, reasoning summaries, finish details and JSON errors. This is parsed
+  JSON. Key order, whitespace, HTTP headers and URL parameters are excluded.
+  `status_code`, `outcome`, `finish_reason` (first candidate) and `latency_ms`
+  describe this attempt. An HTTP success can still fail action parsing.
+* `raw_usage` copies the first recognized, redacted usage object. Inspect all
+  envelopes in `response_body` for ambiguous or provider-specific cases.
+  `usage` projects normalized receipt counts. Keep unknown values null. Check
+  `cached_input_is_subset` before using `cached_input_tokens` and its read/write
+  breakdown. Anthropic normalized input includes cache reads and writes.
+  `reasoning_included_in_output` is true for OpenAI and Anthropic, false for
+  Gemini. Never add an inclusive reasoning count to output. Use `total_tokens`
+  and `total_tokens_source` to distinguish reported and derived totals. The
+  existing receipt ledger remains the sole input to aggregate usage and cost.
+* `flags` records loss or uncertainty. Examples include `redacted`, `partial`,
+  `response_invalid`, `response_unavailable`, `usage_unavailable`, `usage_invalid`,
+  `usage_unverified` (error envelope) and `upstream_unobserved`. The collector
+  drops sensitive fields, signatures, encrypted and redacted thought blocks
+  without decoding them. It rejects duplicate keys, nonfinite values, deep
+  nesting, invalid UTF-8 and bodies over 1 MiB. A transport rejection can
+  leave only status and `response_unavailable`. Core accepts non-streaming
+  JSON only. `stream_events` is null and recognized SSE is marked
+  `stream_unsupported`. Each action permits up to 8,192 pending attempts
+  and 16 MiB of bodies. The entire log is capped at 16 MiB.
+  `capture_limit` indicates omitted bodies. Once metadata no
+  longer fits, later attempts may have only their ordinary receipts.
+
+Core observes calls through its native model transport. A configured gateway
+can transform requests upstream. External HTTP agents expose only the
+`/act` boundary to Core. No exchange is reconstructed from those callbacks,
+receipt-only token counts, mocks, preflight, missing credentials, continuation
+history or old archives. No private model state is requested or inferred.
 
 ## Provider Receipts and Action Provenance
 

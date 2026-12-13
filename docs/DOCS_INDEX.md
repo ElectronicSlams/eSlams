@@ -7,6 +7,7 @@
 | Sample checksums, classifications and expected validation | [SAMPLE_CLASSIFICATION.md](SAMPLE_CLASSIFICATION.md) |
 | Private/public custody and verification claims | [PUBLIC_CUSTODY.md](PUBLIC_CUSTODY.md), [SECURITY.md](../SECURITY.md) |
 | Platform Labs handoff | [LABS_PAGE_CONTRACT.md](LABS_PAGE_CONTRACT.md) |
+| Native decision contracts, local games and load cookbook | [DECISIONS.md](DECISIONS.md) |
 | Act protocol and failure/deadline behavior | [PROTOCOL.md](PROTOCOL.md) |
 | Unscored recovered board positions and historical uncertainty | [BOARD_RECOVERY.md](BOARD_RECOVERY.md) |
 | Chess continuation, lineage and accounting | [CHESS_CONTINUATION.md](CHESS_CONTINUATION.md) |
