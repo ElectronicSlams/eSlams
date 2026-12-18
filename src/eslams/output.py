@@ -11,6 +11,16 @@ from pathlib import Path
 from eslams.output_lock import output_lock
 
 
+def _resolve_path(path: Path) -> Path:
+    """Resolve *path*, turning a symlink loop into a user-facing ValueError."""
+    try:
+        return path.resolve()
+    except RuntimeError as exc:
+        if str(exc).startswith("Symlink loop from "):
+            raise ValueError(f"path contains a symlink loop: {path}") from exc
+        raise
+
+
 @contextmanager
 def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[Path]:
     """Commit a completed export to a new directory on the same filesystem.
@@ -21,14 +31,14 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     """
     if output.is_symlink():
         raise ValueError("output directory must not be a symlink")
-    destination = output.resolve()
-    cwd = Path.cwd().resolve()
+    destination = _resolve_path(output)
+    cwd = _resolve_path(Path.cwd())
     if cwd == destination or cwd.is_relative_to(destination):
         raise ValueError("output directory must not be the working directory or its ancestor")
     if (destination / ".git").exists():
         raise ValueError("output directory must not be a Git checkout")
     for source in sources:
-        resolved = source.resolve()
+        resolved = _resolve_path(source)
         if destination.is_relative_to(resolved) or resolved.is_relative_to(destination):
             raise ValueError("output directory must be separate from every input path")
     _require_new_destination(destination)
@@ -60,9 +70,9 @@ def staged_file(
     """Yield an owned temporary file and install it only after successful writing."""
     if output.is_symlink():
         raise ValueError("output file must not be a symlink")
-    destination = output.resolve()
+    destination = _resolve_path(output)
     for source in sources:
-        resolved = source.resolve()
+        resolved = _resolve_path(source)
         if destination == resolved or (resolved.is_dir() and destination.is_relative_to(resolved)):
             raise ValueError("output file must be separate from every input path")
         if destination.exists() and resolved.exists() and destination.samefile(resolved):
@@ -95,4 +105,4 @@ def write_text_file(
     with staged_file(output, overwrite=overwrite, sources=sources) as temporary, \
             temporary.open("w", encoding="utf-8", newline="\n") as stream:
         stream.write(text)
-    return output.resolve()
+    return _resolve_path(output)

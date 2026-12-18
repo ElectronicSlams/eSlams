@@ -111,6 +111,15 @@ def main(argv: list[str] | None = None) -> int:
             message = message.replace("overwrite=True", "--overwrite")
         print(f"error: {message}", file=sys.stderr)
         return 1
+    except RuntimeError as exc:
+        # pathlib resolves a symlink loop with RuntimeError on Python 3.12 and
+        # earlier. Report it as a user error instead of a traceback.
+        if os.getenv("ESLAMS_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}:
+            raise
+        if not str(exc).startswith("Symlink loop from "):
+            raise
+        print(f"error: symlink loop in path: {exc}", file=sys.stderr)
+        return 1
 
 
 def _main(argv: list[str] | None = None) -> int:
