@@ -21,7 +21,7 @@ from eslams.native_rounds_demo import (
     NativeEvent,
 )
 from eslams.native_scope_demo import NATIVE_SCOPE
-from eslams.output import staged_file, write_text_file
+from eslams.output import _resolve_path, staged_file, write_text_file
 
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 _MANIFEST = {
@@ -226,7 +226,7 @@ def write_native_replay(path: Path, data: bytes) -> Path:
     verify_native_replay(data)
     with staged_file(path) as temporary:
         temporary.write_bytes(data)
-    return path.resolve()
+    return _resolve_path(path)
 
 
 def render_native_replay(path: Path, output: Path) -> Path:
