@@ -42,6 +42,7 @@ from eslams.contracts.versions import (
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.output import _resolve_path
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
@@ -382,15 +383,15 @@ def write_artifact(
     with _staged_artifact_outputs(destinations, overwrite=overwrite) as staged:
         artifact_dir = staged / "payload.eslams.d"
         _write_artifact_directory(build, artifact_dir)
-        outputs = [(artifact_dir, destinations[0].resolve())]
+        outputs = [(artifact_dir, _resolve_path(destinations[0]))]
         if archive:
             staged_archive = staged / "payload.eslams"
             _write_archive(artifact_dir, staged_archive)
             if build.provider_exchanges:
                 staged_archive.chmod(0o600)
-            outputs.append((staged_archive, destinations[1].resolve()))
+            outputs.append((staged_archive, _resolve_path(destinations[1])))
         _install_artifact_outputs(outputs, overwrite=overwrite)
-    return destinations[-1].resolve()
+    return _resolve_path(destinations[-1])
 
 
 def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> None:
@@ -663,14 +664,14 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
     with ExitStack() as ownership:
         for raw in sorted(paths):
             _check_artifact_destination(raw, overwrite=overwrite)
-            path = raw.resolve()
+            path = _resolve_path(raw)
             path.parent.mkdir(parents=True, exist_ok=True)
             lock = path.with_name(f".{path.name}.eslams-output.lock")
             ownership.enter_context(output_lock(lock))
         for raw in paths:
             _check_artifact_destination(raw, overwrite=overwrite)
         with tempfile.TemporaryDirectory(
-            prefix=".eslams-artifact-", dir=paths[0].resolve().parent
+            prefix=".eslams-artifact-", dir=_resolve_path(paths[0]).parent
         ) as name:
             yield Path(name)
 

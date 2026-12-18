@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -12,12 +13,21 @@ from eslams.output_lock import output_lock
 
 
 def _resolve_path(path: Path) -> Path:
-    """Resolve *path*, turning a symlink loop into a user-facing ValueError."""
+    """Resolve *path*, turning a symlink loop into a user-facing ValueError.
+
+    Python 3.13+ no longer raises RuntimeError from non-strict ``resolve()`` for
+    a symlink loop, so detect the loop with ``os.stat`` before resolving.
+    """
+    try:
+        os.stat(path)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP or getattr(exc, "winerror", None) == 1921:
+            raise ValueError(f"symlink loop in path: {path}") from exc
     try:
         return path.resolve()
     except RuntimeError as exc:
         if str(exc).startswith("Symlink loop from "):
-            raise ValueError(f"path contains a symlink loop: {path}") from exc
+            raise ValueError(f"symlink loop in path: {path}") from exc
         raise
 
 

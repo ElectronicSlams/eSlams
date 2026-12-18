@@ -46,12 +46,12 @@ def test_cli_run_reports_symlink_loop_as_clean_error(tmp_path: Path, capsys) -> 
 
     assert main(_run_args(tmp_path / "ploop" / "runs")) == 1
     err = capsys.readouterr().err
-    assert "error: symlink loop in path: Symlink loop from" in err
+    assert "error: symlink loop in path: " in err
     assert "Traceback" not in err
 
     assert main(_run_args(tmp_path / "self")) == 1
     err = capsys.readouterr().err
-    assert "error: " in err
+    assert "error: symlink loop in path: " in err
     assert "Traceback" not in err
 
 
@@ -72,6 +72,40 @@ def test_cli_fixtures_reports_symlink_loop_as_clean_error(tmp_path: Path, capsys
         == 1
     )
     err = capsys.readouterr().err
-    assert err.startswith("error: ")
-    assert "symlink loop" in err
+    assert "error: symlink loop in path: " in err
+    assert "Traceback" not in err
+
+
+def test_staging_helpers_report_symlink_loop_when_resolve_does_not_raise(
+    tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.13+ non-strict Path.resolve() returns without raising on loops."""
+    (tmp_path / "ploop").symlink_to("ploop")
+    original_resolve = Path.resolve
+
+    def non_strict_resolve(self: Path, strict: bool = False) -> Path:
+        try:
+            return original_resolve(self, strict=strict)
+        except RuntimeError as exc:
+            if str(exc).startswith("Symlink loop from "):
+                return self
+            raise
+
+    monkeypatch.setattr(Path, "resolve", non_strict_resolve)
+
+    with (
+        pytest.raises(ValueError, match="symlink loop"),
+        staged_directory(tmp_path / "ploop" / "out"),
+    ):
+        pytest.fail("symlink loop reached the directory writer")
+
+    with (
+        pytest.raises(ValueError, match="symlink loop"),
+        staged_file(tmp_path / "ploop" / "file.txt"),
+    ):
+        pytest.fail("symlink loop reached the file writer")
+
+    assert main(_run_args(tmp_path / "ploop" / "runs")) == 1
+    err = capsys.readouterr().err
+    assert "error: symlink loop in path: " in err
     assert "Traceback" not in err

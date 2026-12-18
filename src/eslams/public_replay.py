@@ -14,7 +14,7 @@ from eslams.artifacts import (
 )
 from eslams.contracts.versions import ARTIFACT_MANIFEST_SCHEMA_VERSION
 from eslams.hashing import canonical_json, sha256_file, sha256_json
-from eslams.output import staged_directory
+from eslams.output import _resolve_path, staged_directory
 from eslams.replay_projection import display_frame_rows_from_dicts
 
 PUBLIC_EXPORT_MEMBERS: tuple[str, ...] = (
@@ -32,7 +32,7 @@ def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
 
     with staged_directory(output_dir, sources=[artifact_path]) as staged:
         _export_public_replay(artifact_path, staged)
-    return output_dir.resolve()
+    return _resolve_path(output_dir)
 
 
 def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
@@ -88,7 +88,7 @@ def create_uploaded_smoke_fixture(output_dir: Path) -> Path:
 
     with staged_directory(output_dir) as staged:
         _write_uploaded_smoke_fixture(staged)
-    return output_dir.resolve()
+    return _resolve_path(output_dir)
 
 
 def _write_uploaded_smoke_fixture(output_dir: Path) -> None:

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from eslams.output import staged_file
+from eslams.output import _resolve_path, staged_file
 from eslams.runner import RunConfig, Runner
 
 ARTIFACT_FIXTURE_KINDS: tuple[str, ...] = (
@@ -53,7 +53,7 @@ def create_artifact_fixture(kind: str, output_path: Path, *, overwrite: bool = F
             with _without_signing_env():
                 artifact = Runner().run(config).artifact_path
         shutil.copyfile(artifact, staged)
-    return output_path.resolve()
+    return _resolve_path(output_path)
 
 
 @contextmanager

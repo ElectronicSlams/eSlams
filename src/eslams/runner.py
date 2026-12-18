@@ -74,6 +74,7 @@ from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
+from eslams.output import _resolve_path
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
@@ -1271,7 +1272,7 @@ def _validate_run_id(run_id: str) -> None:
 
 def _artifact_output_path(*, output_dir: Path, run_id: str, archive: bool) -> Path:
     _validate_run_id(run_id)
-    output_root = output_dir.resolve()
+    output_root = _resolve_path(output_dir)
     output_name = f"{run_id}.eslams" if archive else f"{run_id}.eslams.d"
     candidate = output_root / output_name
     try:

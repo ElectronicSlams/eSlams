@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from eslams.output import write_text_file
+from eslams.output import _resolve_path, write_text_file
 
 
 def render_replay_html(
@@ -18,7 +18,7 @@ def render_replay_html(
     # Local import avoids the pre-manifest writer's circular dependency.
     from eslams.artifacts import ArtifactValidator, open_artifact
 
-    artifact_path = artifact_path.resolve()
+    artifact_path = _resolve_path(artifact_path)
     name = artifact_path.name.removesuffix(".eslams.d").removesuffix(".eslams")
     output = output_path or artifact_path.with_name(f"{name}.replay.html")
     with open_artifact(artifact_path) as root:

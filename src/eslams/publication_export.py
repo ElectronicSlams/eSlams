@@ -19,7 +19,7 @@ from eslams.contracts.versions import (
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_file, sha256_json
-from eslams.output import staged_directory
+from eslams.output import _resolve_path, staged_directory
 from eslams.policy import policy_key, publication_kind_label
 from eslams.public_replay import export_public_replay, validate_public_replay
 
@@ -54,7 +54,7 @@ def export_publication_bundle(
             artifact=artifact,
             plan_path=plan_path,
         )
-    return output_dir.resolve()
+    return _resolve_path(output_dir)
 
 
 def _export_publication_bundle(
@@ -190,7 +190,7 @@ def _export_publication_bundle(
 def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
     """Validate a deterministic publication bundle without storage credentials."""
 
-    bundle_dir = bundle_dir.resolve()
+    bundle_dir = _resolve_path(bundle_dir)
     errors: list[str] = []
     for required in REQUIRED_BUNDLE_FILES:
         if not (bundle_dir / required).is_file():
