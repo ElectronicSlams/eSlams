@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import os
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -12,23 +11,35 @@ from pathlib import Path
 from eslams.output_lock import output_lock
 
 
+def _has_symlink_component(path: Path) -> bool:
+    """Return whether any component of *path* is still a symbolic link."""
+    current = Path(path.anchor)
+    for part in path.parts:
+        if part == path.anchor:
+            continue
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def _resolve_path(path: Path) -> Path:
     """Resolve *path*, turning a symlink loop into a user-facing ValueError.
 
     Python 3.13+ no longer raises RuntimeError from non-strict ``resolve()`` for
-    a symlink loop, so detect the loop with ``os.stat`` before resolving.
+    a symlink loop; it leaves the loop unresolved. Check for a remaining symlink
+    component instead of calling ``os.stat`` on the original path, because a
+    valid chain of more than 40 symlinks can make ``os.stat`` report ELOOP.
     """
     try:
-        os.stat(path)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP or getattr(exc, "winerror", None) == 1921:
-            raise ValueError(f"symlink loop in path: {path}") from exc
-    try:
-        return path.resolve()
+        resolved = path.resolve()
     except RuntimeError as exc:
         if str(exc).startswith("Symlink loop from "):
             raise ValueError(f"symlink loop in path: {path}") from exc
         raise
+    if _has_symlink_component(resolved):
+        raise ValueError(f"symlink loop in path: {path}")
+    return resolved
 
 
 @contextmanager

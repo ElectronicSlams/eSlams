@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from eslams.cli import main
-from eslams.output import staged_directory, staged_file
+from eslams.output import staged_directory, staged_file, write_text_file
 
 
 def _run_args(output_dir: Path) -> list[str]:
@@ -109,3 +109,24 @@ def test_staging_helpers_report_symlink_loop_when_resolve_does_not_raise(
     err = capsys.readouterr().err
     assert "error: symlink loop in path: " in err
     assert "Traceback" not in err
+
+
+def test_staged_outputs_allow_long_acyclic_symlink_chain(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    previous = target
+    for index in range(45):
+        link = tmp_path / f"link{index}"
+        link.symlink_to(previous, target_is_directory=True)
+        previous = link
+
+    chain = tmp_path / "link44"
+    output_dir = chain / "out"
+    with staged_directory(output_dir) as staged:
+        (staged / "ok.txt").write_text("ok", encoding="utf-8")
+    assert (target / "out" / "ok.txt").read_text(encoding="utf-8") == "ok"
+
+    output_file = chain / "file.txt"
+    written = write_text_file(output_file, "hello")
+    assert written == target / "file.txt"
+    assert written.read_text(encoding="utf-8") == "hello"
