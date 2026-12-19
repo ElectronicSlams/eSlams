@@ -9,6 +9,7 @@ from urllib.parse import unquote_plus
 
 import httpx
 
+from eslams._redaction import marker_order
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.model_actions import extract_json
 from eslams.protocol import MAX_RESPONSE_BYTES, validate_json_payload
@@ -54,7 +55,7 @@ def validate_config(model: str, config: ProviderRuntimeConfig | None) -> None:
 def _credentials(api_key: str) -> tuple[str, ...]:
     # A custom primary environment does not make the canonical key safe to echo.
     values = {api_key, os.getenv(API_KEY_ENV, "").strip()} - {""}
-    return tuple(sorted(values, key=len, reverse=True))
+    return tuple(sorted(values, key=marker_order))
 
 
 def _contains_credential(value: str, credentials: tuple[str, ...]) -> bool:

@@ -10,6 +10,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from eslams._redaction import marker_order
 from eslams.contracts.provider import ProviderRuntimeConfig
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ def redaction_credentials(primary: str) -> tuple[str, ...]:
     for name, value in os.environ.items():
         if _CREDENTIAL_ENV_NAME.search(name.upper()) and value.strip():
             values.update((value, value.strip()))
-    return tuple(sorted((value for value in values if value), key=len, reverse=True))
+    return tuple(sorted((value for value in values if value), key=marker_order))
 
 
 def _without_credentials(value: Any, credentials: tuple[str, ...]) -> Any:

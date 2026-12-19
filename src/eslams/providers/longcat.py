@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from eslams._redaction import marker_order
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -58,7 +60,7 @@ def credential_values(primary: str, api_key_env: str) -> tuple[str, ...]:
                  and any(part in name.upper() for part in ("KEY", "TOKEN", "SECRET", "PASSWORD")))
     values = {primary}
     values.update(os.environ[name].strip() for name in names if os.environ.get(name, "").strip())
-    return tuple(sorted(values - {""}, key=len, reverse=True))
+    return tuple(sorted(values - {""}, key=marker_order))
 
 
 def credential_echo(value: Any, credentials: tuple[str, ...] | None = None) -> bool:

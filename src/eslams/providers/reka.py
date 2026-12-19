@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
+from eslams._redaction import marker_order, mask_values
 from eslams.providers.action_privacy import validate_provider_action_text
 
 if TYPE_CHECKING:
@@ -36,7 +37,7 @@ def _credentials(api_key: str = "", environment_name: str = API_KEY_ENV) -> tupl
             marker in upper for marker in ("API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
         ) or upper.endswith("_KEY")) and value.strip():
             values.add(value.strip())
-    return tuple(sorted(values, key=len, reverse=True))
+    return tuple(sorted(values, key=marker_order))
 
 
 def _contains_credential(value: str, credentials: tuple[str, ...]) -> bool:
@@ -53,9 +54,7 @@ def _private_receipt(receipt: dict[str, Any], credentials: tuple[str, ...]) -> d
         if isinstance(value, str):
             if _contains_credential(value, credentials) and field.endswith("_id"):
                 return None  # A redacted identifier cannot attest identity.
-            for secret in credentials:
-                value = value.replace(secret, "[REDACTED]")
-            return value
+            return mask_values(value, credentials)
         if isinstance(value, dict):
             return {key: scrub(item, key) for key, item in value.items()
                     if not _contains_credential(key, credentials)}

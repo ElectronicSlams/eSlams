@@ -8,6 +8,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from eslams._redaction import marker_order, mask_values
+
 _ACTIVE_CREDENTIALS: ContextVar[tuple[str, ...]] = ContextVar("provider_credentials", default=())
 
 
@@ -37,7 +39,7 @@ def credential_setting(name: str) -> bool:
 def credential_redaction(*values: str) -> Iterator[None]:
     """Keep exact credential values local to one provider invocation."""
     credentials = tuple(sorted({*_ACTIVE_CREDENTIALS.get(), *filter(None, values)},
-                               key=len, reverse=True))
+                               key=marker_order))
     token = _ACTIVE_CREDENTIALS.set(credentials)
     try:
         yield
@@ -50,9 +52,7 @@ def contains_credentials(value: str) -> bool:
 
 
 def redact_credentials(value: str) -> str:
-    for credential in _ACTIVE_CREDENTIALS.get():
-        value = value.replace(credential, "[REDACTED]")
-    return value
+    return mask_values(value, _ACTIVE_CREDENTIALS.get())
 
 
 def provider_key(environment_name: str) -> str | None:
