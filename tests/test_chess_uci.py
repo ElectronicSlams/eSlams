@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import sys
 import threading
 import time
@@ -15,6 +16,31 @@ from eslams import RunConfig, Runner, UciChessAgent
 from eslams.agents import AgentError, HttpAgent
 from eslams.protocol import ActRequest, AgentIdentity, ArenaIdentity
 from eslams.runner import RunResult
+
+
+def _process_is_live(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        if stat[stat.rindex(")") + 2] == "Z":
+            return False
+    except (OSError, ValueError, IndexError):
+        pass
+    return True
+
+
+def _wait_until_stopped(pid: int, seconds: float = 5) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _process_is_live(pid):
+            return True
+        time.sleep(0.05)
+    return not _process_is_live(pid)
 
 
 def _request(*, budget: int | None = None) -> ActRequest:
@@ -103,8 +129,7 @@ def test_uci_protocol_and_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         with pytest.raises(AgentError, match="UCI engine"):
             agent.act(_request())
     pid = int((tmp_path / "pid").read_text())
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert _wait_until_stopped(pid)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
@@ -138,15 +163,50 @@ def test_uci_timeout_also_stops_the_engine_a_wrapper_started(tmp_path: Path) -> 
         UciChessAgent(wrapper, depth=4).act(_request(budget=750))
 
     pid = int((tmp_path / "engine-pid").read_text())
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.05)
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert _wait_until_stopped(pid)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_async_caller_interrupt_stops_engine_promptly(tmp_path: Path) -> None:
+    engine = tmp_path / "fake-hang"
+    engine.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    engine.chmod(0o700)
+    agent = UciChessAgent(engine, depth=4)
+
+    async def run_from_async_caller() -> None:
+        agent.act(_request(budget=30_000))
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    assert time.monotonic() - started < 5
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
@@ -203,8 +263,7 @@ def test_runner_waits_for_interrupted_uci_cleanup(tmp_path: Path, failure: str) 
         assert failure in result.score.invalid_reason_codes
         assert not result.score.match_valid_for_scoring
         pid = int((tmp_path / "pid").read_text())
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        assert _wait_until_stopped(pid)
     finally:
         if trigger is not None:
             trigger.join()

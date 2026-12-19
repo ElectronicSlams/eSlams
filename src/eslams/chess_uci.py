@@ -7,8 +7,9 @@ import contextlib
 import os
 import signal
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,15 @@ from eslams.agents import AgentError
 from eslams.arenas.chess import board_from_fen_and_history
 from eslams.deadlines import action_deadline, current_deadline, remaining_seconds
 from eslams.protocol import ActRequest, ActResponse
+
+_CALLER_STOP: ContextVar[threading.Event | None] = ContextVar(
+    "eslams_uci_caller_stop",
+    default=None,
+)
+
+
+class _CallerInterrupted(Exception):
+    """The synchronous caller that owns this action was interrupted."""
 
 
 def _kill_engine_process_group(transport: asyncio.SubprocessTransport) -> None:
@@ -104,12 +114,52 @@ class UciChessAgent:
 
         # A synchronous library caller may already own the thread's event loop.
         # Join this worker so even a cancelled run waits for the engine to exit.
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(copy_context().run, asyncio.run, self._play(board)).result()
+        # The engine has its own process group, so terminal SIGINT reaches only
+        # the caller. Forward that interruption to the worker and its engine
+        # instead of leaving the search running until the action deadline.
+        stop = threading.Event()
+        context = copy_context()
+
+        def run_play() -> chess.Move | None:
+            token = _CALLER_STOP.set(stop)
+            try:
+                return asyncio.run(self._play(board))
+            finally:
+                _CALLER_STOP.reset(token)
+
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(context.run, run_play)
+        previous_handler = None
+        installed = False
+        if threading.current_thread() is threading.main_thread():
+            try:
+                previous_handler = signal.getsignal(signal.SIGINT)
+
+                def interrupt(signum: int, frame: object) -> None:
+                    stop.set()
+                    raise KeyboardInterrupt
+
+                signal.signal(signal.SIGINT, interrupt)
+                installed = True
+            except (OSError, ValueError):
+                installed = False
+        try:
+            return future.result()
+        except BaseException:
+            stop.set()
+            raise
+        finally:
+            if installed:
+                with contextlib.suppress(OSError, ValueError):
+                    signal.signal(signal.SIGINT, previous_handler)
+            executor.shutdown(wait=True)
 
     async def _play(self, board: chess.Board) -> chess.Move | None:
         deadline = current_deadline()
         assert deadline is not None
+        stop = _CALLER_STOP.get()
+        if stop is not None and stop.is_set():
+            raise _CallerInterrupted("UCI engine action interrupted by caller")
         # Windows process creation requires SYSTEMROOT on some hosts.
         env = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
         transport, engine = await asyncio.wait_for(
@@ -123,6 +173,8 @@ class UciChessAgent:
         try:
             while True:
                 # Poll for cooperative cancellation as well as the elapsed deadline.
+                if stop is not None and stop.is_set():
+                    raise _CallerInterrupted("UCI engine action interrupted by caller")
                 timeout = min(0.05, remaining_seconds(deadline))
                 done, _ = await asyncio.wait({search}, timeout=timeout)
                 if done:
