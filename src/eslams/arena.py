@@ -79,6 +79,8 @@ class ArenaRegistry:
         self._arenas: dict[str, type[Arena]] = {}
 
     def register(self, arena_type: type[Arena]) -> None:
+        if arena_type.id in self._arenas:
+            raise ValueError(f"arena {arena_type.id!r} is already registered")
         self._arenas[arena_type.id] = arena_type
 
     def create(self, arena_id: str) -> Arena:

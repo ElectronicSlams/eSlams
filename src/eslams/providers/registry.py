@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 from eslams.hashing import sha256_json
@@ -217,12 +220,33 @@ PROVIDER_ALIASES = {
 }
 
 
+class _ModelRecords(Mapping[tuple[str, str], ModelCapabilities]):
+    """Return independent nested fields without copying the catalogue for one lookup."""
+
+    def __init__(self, models: Mapping[tuple[str, str], ModelCapabilities]) -> None:
+        self._records = MappingProxyType(dict(models))
+
+    def __getitem__(self, key: tuple[str, str]) -> ModelCapabilities:
+        return deepcopy(self._records[key])
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        return iter(self._records)
+
+
 @dataclass(frozen=True)
 class ProviderRegistry:
-    models: dict[tuple[str, str], ModelCapabilities]
-    organizations: dict[str, str]
+    models: Mapping[tuple[str, str], ModelCapabilities]
+    organizations: Mapping[str, str]
     generated_at: str | None = None
     sources: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.models, _ModelRecords):
+            object.__setattr__(self, "models", _ModelRecords(deepcopy(dict(self.models))))
+        object.__setattr__(self, "organizations", MappingProxyType(dict(self.organizations)))
 
     def get(self, provider: str, model: str) -> ModelCapabilities | None:
         return self.models.get((_normalize(provider), model))
@@ -236,10 +260,11 @@ class ProviderRegistry:
         provider: str | None = None,
         game_agent_supported: bool | None = None,
     ) -> list[ModelCapabilities]:
-        records = list(self.models.values())
-        if provider is not None:
-            normalized = _normalize(provider)
-            records = [record for record in records if record.provider == normalized]
+        normalized = _normalize(provider) if provider is not None else None
+        records = [
+            self.models[key] for key in self.models
+            if normalized is None or key[0] == normalized
+        ]
         if game_agent_supported is not None:
             records = [
                 record
@@ -289,6 +314,12 @@ def load_provider_registry() -> ProviderRegistry:
     return _registry_from_payloads(
         generated, {**overrides, "models": [*overrides.get("models", []), *huawei_model_records()]},
     )
+
+
+def reload_provider_registry() -> ProviderRegistry:
+    """Re-read packaged records for future lookups. Existing agents keep their snapshots."""
+    load_provider_registry.cache_clear()
+    return load_provider_registry()
 
 
 def load_provider_registry_from_paths(
@@ -342,7 +373,7 @@ def _registry_from_payloads(
     if len({record.public_slug for record in models.values()}) != len(models):
         raise ValueError("provider registry public slugs are not unique")
     return ProviderRegistry(
-        models=models,
+        models=_ModelRecords(models),
         organizations=organizations,
         generated_at=(
             generated.get("generated_at")

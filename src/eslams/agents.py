@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import os
@@ -10,8 +11,10 @@ import random
 import re
 import threading
 import time
+import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -140,9 +143,35 @@ class ProviderCallError(AgentError):
         super().__init__(_redact_sensitive_text(message))
 
 
+class _ProviderSemaphore(threading.BoundedSemaphore):
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        super().__init__(limit)
+
+
 _PROVIDER_CONTROL_LOCK = threading.Lock()
-_PROVIDER_SEMAPHORES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
+_PROVIDER_SEMAPHORES: weakref.WeakValueDictionary[str, _ProviderSemaphore] = (
+    weakref.WeakValueDictionary()
+)
 _PROVIDER_RATE_RESERVATIONS: dict[str, float] = {}
+_MAX_RATE_SCOPES = 4096
+_PROCESS_TAG = os.urandom(16)
+_CREDENTIAL_SCOPE: ContextVar[str] = ContextVar("provider_credential_scope", default="")
+
+
+@contextmanager
+def _credential_scope(api_key: str) -> Iterator[None]:
+    # Only an opaque, process-local tag crosses the adapter boundary.
+    tag = hashlib.blake2s(api_key.encode(), key=_PROCESS_TAG).hexdigest()
+    token = _CREDENTIAL_SCOPE.set(tag)
+    try:
+        yield
+    finally:
+        _CREDENTIAL_SCOPE.reset(token)
+
+
+def _runtime_scope(control_key: str, url: str) -> str:
+    return sha256_json([control_key, url, _CREDENTIAL_SCOPE.get()])
 
 
 @dataclass
@@ -755,7 +784,8 @@ class ModelProviderAgent:
                 provider_attempt += 1
                 prepare_attempt(provider_attempt, credentials, repair=bool(parse_attempt))
                 try:
-                    text, receipt = self._call_provider(api_key, prompt)
+                    with _credential_scope(api_key):
+                        text, receipt = self._call_provider(api_key, prompt)
                     if receipt.get("status_code") == httpx.codes.ACCEPTED:
                         raise ProviderCallError(
                             "provider accepted the request without completing it",
@@ -1626,7 +1656,8 @@ def _post_json(
     action = current_deadline()
     if action is not None:
         deadline = min(deadline, action) if deadline is not None else action
-    with _provider_runtime_guard(runtime_config, control_key, deadline=deadline):
+    scope = _runtime_scope(control_key, url)
+    with _provider_runtime_guard(runtime_config, scope, deadline=deadline):
         try:
             request_headers = header_factory(payload) if header_factory is not None else headers
             timeout = _httpx_timeout(runtime_config, deadline=deadline)
@@ -1942,8 +1973,8 @@ def _provider_runtime_guard(
     control_key: str,
     *, deadline: float | None = None,
 ) -> Iterator[None]:
-    _reserve_rate_slot(runtime_config, control_key, deadline=deadline)
     semaphore = _provider_semaphore(runtime_config, control_key)
+    _reserve_rate_slot(runtime_config, control_key, deadline=deadline)
     while True:
         check_cancelled()
         remaining = remaining_seconds(deadline)
@@ -1960,12 +1991,16 @@ def _provider_semaphore(
     control_key: str,
 ) -> threading.BoundedSemaphore:
     limit = max(1, runtime_config.concurrency_limit if runtime_config else 1)
-    key = (control_key, limit)
     with _PROVIDER_CONTROL_LOCK:
-        semaphore = _PROVIDER_SEMAPHORES.get(key)
+        semaphore = _PROVIDER_SEMAPHORES.get(control_key)
         if semaphore is None:
-            semaphore = threading.BoundedSemaphore(limit)
-            _PROVIDER_SEMAPHORES[key] = semaphore
+            semaphore = _ProviderSemaphore(limit)
+            _PROVIDER_SEMAPHORES[control_key] = semaphore
+        elif semaphore.limit != limit:
+            raise ProviderCallError(
+                "concurrent provider calls require a consistent concurrency limit",
+                error_kind="provider_request_rejected",
+            )
         return semaphore
 
 
@@ -1980,6 +2015,15 @@ def _reserve_rate_slot(
     interval_seconds = 60.0 / rate_limit
     with _PROVIDER_CONTROL_LOCK:
         now = time.monotonic()
+        if control_key not in _PROVIDER_RATE_RESERVATIONS:
+            expired = [key for key, until in _PROVIDER_RATE_RESERVATIONS.items() if until <= now]
+            for key in expired:
+                del _PROVIDER_RATE_RESERVATIONS[key]
+            if len(_PROVIDER_RATE_RESERVATIONS) >= _MAX_RATE_SCOPES:
+                raise ProviderCallError(
+                    "provider rate reservation capacity reached",
+                    error_kind="provider_rate_limited",
+                )
         reserved_at = max(now, _PROVIDER_RATE_RESERVATIONS.get(control_key, 0.0))
         if deadline is not None and reserved_at >= deadline:
             raise TimeoutError("provider rate-limit wait exceeds the action deadline")
