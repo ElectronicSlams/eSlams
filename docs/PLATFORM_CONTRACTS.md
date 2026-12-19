@@ -216,9 +216,23 @@ the complete Python request/service/artifact API. See the
 
 ## Seed and Request Security
 
-`eslams.contracts.security.derive_seed(...)` fails closed in production when a
-secret is missing. Development public fallback must be explicitly enabled and
-returns a `mode` that should be recorded in replay metadata.
+`eslams.contracts.security.derive_seed(...)` returns a 256-bit unsigned
+integer (the full digest, big endian). Version `eslams-seed/v2` encodes
+`[derivation_version, mode, namespace, public_seed]` as compact UTF-8 JSON.
+A nonblank namespace is required. An integer and a string are distinct
+public seed types. The commitment uses the same encoding for
+`["commitment", derivation_version, mode, namespace, public_seed, digest_hex]`.
+
+Production requires a secret of at least 32 characters without surrounding
+whitespace. Supply a randomly generated secret. Development public fallback
+requires both `secret=None` and `allow_development_fallback=True`.
+The fallback uses public inputs and is only for local development.
+
+Record `derivation_version`, `mode` and `commitment` with the run. This
+version changes deterministic outputs. Replay previous runs from their
+stored integer seeds. Consumers must preserve integer precision across
+serialization. Keep these values out of JavaScript `number` fields beyond
+the safe integer range. Coordinate the version before switching callers.
 
 Runner request signing helpers canonicalize method, path, body SHA-256,
 timestamp, nonce, and request id:
