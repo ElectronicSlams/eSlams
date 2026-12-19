@@ -273,6 +273,24 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id in {"hearts", "spades"}:
+        hearts = public.game_id == "hearts"
+        lead = (
+            "There is no required opening card. Hearts may lead before hearts are broken."
+            if hearts else "Spades are trump and may lead before spades are broken."
+        )
+        goal = "Take the fewest penalty points." if hearts else "Take the most tricks."
+        help_payload = replace(
+            help_payload,
+            objective=f"Two-seat {public.name} {arena.version}. {goal} {lead}",
+            turn_rules=("Player 1 leads first. Each trick winner leads the next trick.",),
+            legal_action_summary="Lead any card. Follow the led suit if possible.",
+            scoring_summary=(
+                "Each heart costs one point and the queen of spades costs thirteen."
+                if hearts else "Each trick counts once. Spades beat every other suit."
+            ),
+            win_loss_draw_summary=f"{goal} Equal totals draw.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,
