@@ -673,6 +673,17 @@ shared nonce store or gateway if multiple workers share a key. On restart, use a
 new request key or an external replay cache when replay resistance must span
 restarts.
 
+For workers on one host, set `ESLAMS_RUNNER_NONCE_DB` to a dedicated SQLite file
+in a pre-existing trusted local directory. Keep the path and its parents under
+the service account's control. On POSIX, the immediate directory must be owned
+and writable by that account, with no group or other write access. New files
+request 0600. Before upgrading, stop workers and check ownership and permissions
+on existing databases. Retain the database and restrict its permissions to 0600.
+On Windows, limit access using the directory ACL. Each store pins the directory
+and regular file on first use. An unavailable, read-only or changed database
+fails closed with a generic HTTP 503. Multi-host workers need a shared backend
+with atomic claims.
+
 ## Cooperative catalogue consumers
 
 Schema bundle `eslams-schema-bundle-v5` adds `eslams.game.topology.v2` and

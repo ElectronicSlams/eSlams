@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
+import stat
+import sys
 import threading
 from contextlib import closing
 from pathlib import Path
@@ -52,6 +55,27 @@ class MemoryNonceStore:
             return True
 
 
+_DATABASE_SETUP = threading.Lock()
+
+
+def _check_database_file(path: Path, *, directory: bool = False) -> os.stat_result:
+    info = path.lstat()
+    if directory:
+        valid = stat.S_ISDIR(info.st_mode)
+    else:
+        valid = stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        valid = False
+    if sys.platform != "win32":
+        forbidden = 0o022 if directory else 0o077
+        valid = (valid and info.st_uid == os.geteuid() and not info.st_mode & forbidden
+                 and bool(info.st_mode & stat.S_IWUSR))
+    if not valid:
+        raise NonceStoreError("replay protection database is unavailable: "
+                              "use a private, writable file in a trusted directory")
+    return info
+
+
 class SQLiteNonceStore:
     """Shared-file atomic replay protection for workers on one host.
 
@@ -67,30 +91,66 @@ class SQLiteNonceStore:
             raise ValueError("use MemoryNonceStore for process-local replay protection")
         self.path = str(path)
         self.max_entries = max_entries
+        self._file = Path(path).absolute()
+        self._parent: os.stat_result | None = None
+        self._identity: os.stat_result | None = None
+
+    def _require_identity(self) -> None:
+        parent = _check_database_file(self._file.parent, directory=True)
+        current = _check_database_file(self._file)
+        if (self._parent is None or not os.path.samestat(parent, self._parent)
+                or self._identity is None or not os.path.samestat(current, self._identity)):
+            raise NonceStoreError("replay protection database is unavailable: identity changed")
+
+    def _prepare(self) -> None:
+        # Serialize initial creation within a process. Closing a separate descriptor
+        # for an existing SQLite file could release its process-wide record locks.
+        with _DATABASE_SETUP:
+            if self._identity is None:
+                self._parent = _check_database_file(self._file.parent, directory=True)
+                try:
+                    descriptor = os.open(
+                        self._file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600,
+                    )
+                except FileExistsError:
+                    self._identity = _check_database_file(self._file)
+                else:
+                    try:
+                        self._identity = os.fstat(descriptor)
+                    finally:
+                        os.close(descriptor)
+            self._require_identity()
 
     def claim(self, nonce: str, *, expires_at: float, now: float) -> bool:
         _validate_claim(nonce, expires_at, now)
         try:
-            with closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
-                db.execute("CREATE TABLE IF NOT EXISTS runner_nonces "
-                           "(nonce TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
+            self._prepare()
+            with closing(sqlite3.connect(
+                self._file.as_uri() + "?mode=rw", uri=True, timeout=10, isolation_level=None,
+            )) as db:
+                self._require_identity()
                 db.execute("BEGIN IMMEDIATE")
                 try:
+                    db.execute("CREATE TABLE IF NOT EXISTS runner_nonces "
+                               "(nonce TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
                     db.execute("DELETE FROM runner_nonces WHERE expires_at < ?", (now,))
                     exists = db.execute(
                         "SELECT 1 FROM runner_nonces WHERE nonce = ?", (nonce,),
                     ).fetchone()
                     if exists:
+                        self._require_identity()
                         db.commit()
                         return False
                     count = db.execute("SELECT COUNT(*) FROM runner_nonces").fetchone()[0]
                     if count >= self.max_entries:
                         raise NonceStoreError("replay protection capacity is occupied")
                     db.execute("INSERT INTO runner_nonces VALUES (?, ?)", (nonce, expires_at))
+                    self._require_identity()
                     db.commit()
+                    self._require_identity()
                     return True
                 except BaseException:
                     db.rollback()
                     raise
-        except sqlite3.Error as exc:
+        except (sqlite3.Error, OSError, UnicodeError) as exc:
             raise NonceStoreError("replay protection database is unavailable") from exc

@@ -235,3 +235,18 @@ def test_runner_http_does_not_coerce_seed_types(runner_env: None) -> None:
     body = {"gameId": "tic-tac-toe", "initialSeed": 0}
     response = client.post(path, json=body, headers=_headers("POST", path, body, nonce="seed-zero"))
     assert response.status_code == 200
+
+
+@pytest.mark.usefixtures("runner_env")
+def test_runner_sqlite_storage_status_is_generic(tmp_path, monkeypatch) -> None:
+    file = tmp_path / "admission.sqlite"
+    path = "/runner/session/ping"
+    monkeypatch.setenv("ESLAMS_RUNNER_NONCE_DB", str(file))
+    with TestClient(create_runner_app(RunnerSessionStore())) as client:
+        assert client.get(path, headers=_headers("GET", path, {}, nonce="one")).status_code == 200
+        assert file.is_file()
+    monkeypatch.setenv("ESLAMS_RUNNER_NONCE_DB", str(tmp_path / "absent" / file.name))
+    with TestClient(create_runner_app(RunnerSessionStore())) as client:
+        response = client.get(path, headers=_headers("GET", path, {}, nonce="two"))
+        assert response.status_code == 503
+        assert response.json() == {"detail": "runner replay protection is unavailable"}
