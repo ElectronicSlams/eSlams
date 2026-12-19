@@ -446,8 +446,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_progress.add_argument(
         "--elapsed-seconds",
-        type=decimal_seconds,
-        default=0.0,
+        default="0",
         help="Finite non-negative elapsed time used to estimate case rate and remaining time.",
     )
     plan_progress.add_argument(
@@ -1316,7 +1315,7 @@ def _plan_command(args: argparse.Namespace) -> int:
             completed_cases=args.completed_cases,
             failed_cases=args.failed_cases,
             skipped_cases=args.skipped_cases,
-            elapsed_seconds=args.elapsed_seconds,
+            elapsed_seconds=decimal_seconds(args.elapsed_seconds),
             provider_latencies_ms=_int_list(args.provider_latencies_ms),
         )
         append_progress_event(args.out, payload)
