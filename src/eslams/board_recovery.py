@@ -417,6 +417,11 @@ def _validate_recovered_position_artifact(directory: Path, manifest: dict[str, A
                                   arena=arena, actor_player=None, state_hash_before=None)
     native_events = [initial_event]
     initial = initial_event.to_dict()
+    # Older recovery children recorded full state IDs in every request.
+    # Validate one exact projection for the entire child, including a failed last call.
+    legacy_history = "agent_history_projection" not in metadata
+    require(legacy_history or metadata["agent_history_projection"] == "released-actions/v1",
+            "unknown_history_projection")
     expected_history: list[dict[str, Any]] = []
     histories: dict[int, list[dict[str, Any]]] = {}
     require(equal(replay[0], initial), "initial_replay_projection")
@@ -490,7 +495,9 @@ def _validate_recovered_position_artifact(directory: Path, manifest: dict[str, A
                 and replay[index + 1].get("terminal") is next_state.terminal
                 and equal(replay[index + 1].get("outcome"), next_state.outcome), "replay_state")
         expected_history.append({"turn_id": index, "player": state.active_player,
-                                 "action": row["action"], "state_hash": next_state.state_hash,
+                                 "action": row["action"],
+                                 **({"state_hash": next_state.state_hash}
+                                    if legacy_history else {}),
                                  "markers": [], "action_provenance": provenance,
                                  "logical_action_id": logical})
         state = next_state

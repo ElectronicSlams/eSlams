@@ -137,6 +137,8 @@ def test_finish_position_never_scores_or_rebills_history(tmp_path: Path, slug: s
     assert all(r.time_budget_ms is None for r in agent.calls)
     first = agent.calls[0]
     assert first.run_id == "child-core-run"
+    assert all("state_hash" not in call.metadata for call in agent.calls)
+    assert all("state_hash" not in entry for call in agent.calls for entry in call.history)
     assert first.history[0]["action_provenance"] == "reconstructed_action"
     assert first.history[0]["logical_action_id"].startswith("child-core-run:")
     assert "synthetic-run" not in json.dumps(first.to_dict())
@@ -146,6 +148,10 @@ def test_finish_position_never_scores_or_rebills_history(tmp_path: Path, slug: s
     manifest = json.loads((child.expanded_path / "manifest.json").read_bytes())
     # Direct reader preserves fixed errors; internal invocation helps assertion diagnosis.
     _validate_recovered_position_artifact(child.expanded_path, manifest)
+    assert manifest["run_metadata"]["agent_history_projection"] == "released-actions/v1"
+    missing = copy.deepcopy(manifest)
+    del missing["run_metadata"]["agent_history_projection"]
+    assert validate_recovered_position_artifact(child.expanded_path, missing)
     report = ArtifactValidator().validate_report(child.artifact_path)
     assert report.errors == []
     assert report.to_dict()["recovered_position"] == {
