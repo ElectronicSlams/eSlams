@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,8 +25,8 @@ from eslams.arenas import registry
 from eslams.artifacts import (
     ArtifactBuildInput,
     expanded_artifact_path,
+    reserve_artifact,
     validate_artifact_signing_configuration,
-    write_artifact,
 )
 from eslams.board_recovery import (
     LABEL as RECOVERY_LABEL,
@@ -222,6 +222,10 @@ class Runner:
         self.memory_policy = memory_policy
 
     def run(self, config: RunConfig) -> RunResult:
+        with ExitStack() as lifetime:
+            return self._run(config, lifetime)
+
+    def _run(self, config: RunConfig, lifetime: ExitStack) -> RunResult:
         validate_artifact_signing_configuration()
         _validate_failure_policy("on_agent_error", config.on_agent_error)
         _validate_failure_policy("on_illegal_action", config.on_illegal_action)
@@ -297,6 +301,9 @@ class Runner:
             if artifact_path.resolve() == config.recovered_position.source_archive.resolve():
                 raise ValueError("recovery must not overwrite its source archive")
         _refuse_existing_artifact(artifact_path, archive=config.archive, overwrite=config.overwrite)
+        write = lifetime.enter_context(
+            reserve_artifact(artifact_path, archive=config.archive, overwrite=config.overwrite)
+        )
         episode_id = "episode_001"
         state = arena.initial_state(config.seed)
         trace_events: list[TraceEvent] = []
@@ -848,12 +855,7 @@ class Runner:
             runner_version=config.runner_version,
             verification_level=config.verification_level,
         )
-        output = write_artifact(
-            build,
-            artifact_path,
-            archive=config.archive,
-            overwrite=config.overwrite,
-        )
+        output = write(build)
         expanded = expanded_artifact_path(artifact_path).resolve()
         try:
             _publish_latest_links(
