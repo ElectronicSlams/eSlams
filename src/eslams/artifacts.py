@@ -24,6 +24,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from eslams.agent_versions import PREFIX, model_identity_by_player
 from eslams.contracts.artifact import (
     VALIDATION_PROFILES,
     PublicArtifactManifest,
@@ -878,6 +879,14 @@ class ArtifactValidator:
             )
         if manifest.get("artifact_version") != ARTIFACT_VERSION:
             errors.append("manifest.artifact_version is unsupported")
+        agent_version = manifest.get("agent_version")
+        if isinstance(agent_version, str) and agent_version.startswith(PREFIX):
+            try:
+                identities = _model_identity_by_player(agent_version)
+                if identities != manifest.get("model_identity_by_player"):
+                    errors.append("manifest.agent_version disagrees with model_identity_by_player")
+            except ValueError:
+                errors.append("manifest.agent_version contains invalid structured identities")
         manifest_schema_version = manifest.get("manifest_schema_version")
         if (
             manifest_schema_version is not None
@@ -1564,17 +1573,7 @@ def _arena_id_from_version(arena_version: str) -> str:
 
 
 def _model_identity_by_player(agent_version: str) -> dict[str, dict[str, str]]:
-    identities: dict[str, dict[str, str]] = {}
-    for item in agent_version.split(";"):
-        parts = item.split(":")
-        if len(parts) < 3:
-            continue
-        player_id = parts[0]
-        identities[player_id] = {
-            "agent_id": parts[1],
-            "agent_version": ":".join(parts[2:]),
-        }
-    return identities
+    return model_identity_by_player(agent_version)
 
 
 def _public_replay_manifest(build: ArtifactBuildInput, arena_id: str) -> dict[str, Any]:
@@ -1585,14 +1584,16 @@ def _public_replay_manifest(build: ArtifactBuildInput, arena_id: str) -> dict[st
     setup_only = move_frame_count == 0
     timeline_completeness = "setup_only" if setup_only else "playable"
     reasoning_count = sum(1 for event in build.replay_events if event.public_reasoning_ref)
+    identities = (
+        {} if build.score.metrics.get("execution_mode") == "unscored_recovered_position"
+        else _model_identity_by_player(build.agent_version)
+    )
     participants = [
         ReplayParticipant(
             player_id=player_id,
             seat=player_id,
             label=player_id.replace("_", " ").title(),
-            model_identity=({} if build.score.metrics.get("execution_mode")
-                            == "unscored_recovered_position" else
-                            _model_identity_by_player(build.agent_version).get(player_id, {})),
+            model_identity=identities.get(player_id, {}),
         )
         for player_id in sorted(build.score.scores_by_player)
     ]
