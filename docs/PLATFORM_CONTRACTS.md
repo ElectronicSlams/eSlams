@@ -673,6 +673,24 @@ shared nonce store or gateway if multiple workers share a key. On restart, use a
 new request key or an external replay cache when replay resistance must span
 restarts.
 
+## Competitive result consumers
+
+Use the catalogue topology and result contract together. `winnerRequired`
+applies to decisive results. Where `drawAllowed` is true, a shared top score
+can instead use `draw: true`, `resultType: "draw"` and `winner: null`. At
+least two seats must share the high score. The best hands can split a poker
+pot while folded seats receive zero. Both farmers share first in Dou Dizhu
+if a farmer holds fewer cards than the landlord at the 120-action limit.
+Equal utilities draw in the sealed-bid auction even when one seat wins the
+allocation.
+
+Use only controlled seat IDs as score keys. A named winner must have a top
+score and come first in any placements. A team representative may share
+that score with a partner. Placements, when allowed, list every seat once
+in descending score order. The evaluated solo score equals `primaryScore`.
+The renderer catalogue includes `player_count` and `variant_token` so table
+layouts can identify the compact four-seat Leduc game.
+
 ## Cooperative catalogue consumers
 
 Schema bundle `eslams-schema-bundle-v5` adds `eslams.game.topology.v2` and

@@ -197,7 +197,10 @@ def topology_for_game(public: PublicGameMetadata) -> GameTopology:
         return multi_seat_topology(
             default_players=public.players,
             score_type=_multi_seat_score_type(public.game_id),
-            draw_allowed=public.game_id == "mahjong",
+            draw_allowed=public.game_id in {
+                "mahjong", "dou-dizhu", "leduc-holdem",
+                "limit-texas-holdem", "no-limit-texas-holdem",
+            },
         )
     return head_to_head_topology(
         draw_allowed=_draw_allowed(public.game_id),
@@ -273,6 +276,23 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id in {"leduc-holdem", "limit-texas-holdem", "no-limit-texas-holdem"}:
+        help_payload = replace(
+            help_payload,
+            objective=f"Win the pot in this compact four-seat {public.name} game.",
+            scoring_summary="The best remaining hand wins. Tied best hands split the score "
+                            "equally and folded seats receive zero.",
+            win_loss_draw_summary="A split pot is a draw with no individual winner.",
+        )
+    if public.game_id == "dou-dizhu":
+        help_payload = replace(
+            help_payload,
+            scoring_summary="Empty your hand to win for your side. After 120 actions, the "
+                            "landlord wins if tied for fewest cards or holding the fewest.",
+            win_loss_draw_summary="If a farmer holds fewer cards than the landlord at the "
+                                  "limit, the farmers share first place. Both score one "
+                                  "and the result is a draw with no individual winner.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,
@@ -481,7 +501,7 @@ def validate_core_0_5_metadata(
 
 
 def _draw_allowed(game_id: str) -> bool:
-    return game_id not in {"hex", "first-price-sealed-bid-auction"}
+    return game_id != "hex"
 
 
 def _head_to_head_score_type(game_id: str) -> str:
