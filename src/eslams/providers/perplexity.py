@@ -90,7 +90,7 @@ def discover_models(api_key: str) -> list[str]:
     credentials = _credentials(api_key)
     try:
         response = httpx.get(MODELS_ENDPOINT, headers={"Accept": "application/json"},
-                             params={}, timeout=20.0)
+                             params={}, timeout=20.0, trust_env=False, follow_redirects=False)
     except httpx.TimeoutException:
         raise ProviderCallError("Perplexity model discovery timed out",
                                 error_kind="provider_timeout", provider=PROVIDER_ID) from None
@@ -100,7 +100,8 @@ def discover_models(api_key: str) -> list[str]:
                                 provider=PROVIDER_ID) from None
     if response.is_error:
         code = response.status_code
-        kind = ("provider_auth_failed" if code == 401 else
+        kind = ("gateway_auth_failed" if code == 407 else
+                "provider_auth_failed" if code == 401 else
                 "provider_permission_failed" if code == 403 else
                 "provider_rate_limited" if code == 429 else
                 "provider_unavailable" if code >= 500 else "provider_request_rejected")

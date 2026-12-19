@@ -4,6 +4,16 @@ The native adapters below use secret-free artifacts and raw HTTP APIs. Their
 parsers are pinned to documented REST envelopes rather than SDK convenience
 properties.
 
+HTTP agent calls, provider calls and live catalogue lookups connect directly
+to the selected URL. They disable redirects and HTTPX environment settings.
+Core ignores `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their
+lowercase equivalents, and environment overrides for the TLS CA bundle.
+This includes loopback traffic. Deployments that require an outbound proxy
+must account for this before running Core. The explicit provider gateway
+setting remains available. A 407 carries the existing `gateway_auth_failed`
+outcome and its HTTP status. An inference receipt describes missing usage as
+`proxy_auth_failed`. Core does not retry this failure.
+
 The 0.7.1-targeted [Moonshot/Kimi native adapter](PROVIDER_MOONSHOT.md) also
 supports direct Chat Completions, regional endpoint selection, and account
 model discovery through `MOONSHOT_API_KEY`.

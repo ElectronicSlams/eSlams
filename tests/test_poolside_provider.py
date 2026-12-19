@@ -78,7 +78,8 @@ def test_alias_cli_preflight_dispatch_and_models(monkeypatch, capsys, alias):
         assert timeout.read is None
         return httpx.Response(200, json=fixture(), headers={"x-request-id": "req-poolside"})
 
-    def get(url, *, headers, params, timeout):
+    def get(url, *, headers, params, timeout, trust_env, follow_redirects):
+        assert trust_env is False and follow_redirects is False
         assert url == MODELS_ENDPOINT
         assert headers["Authorization"] == "Bearer fixture-secret-never-persisted"
         assert params == {}

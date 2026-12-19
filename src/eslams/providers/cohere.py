@@ -303,7 +303,7 @@ def models_live() -> list[str]:
             response = httpx.get(
                 MODELS_ENDPOINT, headers={"Authorization": f"Bearer {key}",
                                           "Accept": "application/json"},
-                params=dict(params), timeout=20.0,
+                params=dict(params), timeout=20.0, trust_env=False, follow_redirects=False,
             )
         except httpx.TimeoutException:
             raise core.ProviderCallError(
