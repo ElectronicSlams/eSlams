@@ -74,6 +74,7 @@ from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
+from eslams.identity_fields import invalid_model_field, require_identity
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
@@ -158,10 +159,19 @@ class RunConfig:
             raise ValueError("shard_index must be a nonnegative integer less than shard_count")
         if self.run_id is not None:
             _validate_run_id(self.run_id)
+        require_identity(self.verification_level, "verification level")
+        require_identity(self.eval_suite_version, "evaluation suite version")
+        if self.suite_id is not None:
+            require_identity(self.suite_id, "suite ID", limit=4096)
         if self.case_id is not None and (
             not isinstance(self.case_id, str) or not self.case_id.strip()
         ):
             raise ValueError("case_id must be a nonempty string when provided")
+        if self.case_id is not None:
+            require_identity(self.case_id, "case ID", limit=4096)
+        for player, pin in (self.model_id_by_player or {}).items():
+            require_identity(player, "player ID")
+            require_identity(pin, "model ID")
         for name, value in (
             ("official_run_id", self.official_run_id),
             ("model_lane_id", self.model_lane_id),
@@ -931,6 +941,8 @@ def _agents_for_arena(arena: Arena, config: RunConfig) -> dict[str, Any]:
         ):
             raise ValueError("UCI engines are available only for local, unofficial chess runs")
         agents[player_id] = _agent(value, seed=config.seed + index)
+        require_identity(getattr(agents[player_id], "id", "agent"), "agent ID")
+        require_identity(getattr(agents[player_id], "version", "1"), "agent version")
     if any(isinstance(agent, UciChessAgent) for agent in agents.values()) and any(
         isinstance(agent, HttpAgent) or _is_provider_backed_agent(agent)
         for agent in agents.values()
@@ -1144,7 +1156,7 @@ def _model_identity_verified(
         expected = expected_by_player.get(player)
         for receipt in player_receipts:
             resolved = receipt.get("locked_model_id")
-            if not isinstance(resolved, str) or not resolved:
+            if not isinstance(resolved, str) or not resolved or invalid_model_field(receipt):
                 return False
             identity_source = receipt.get("model_identity_source")
             trusted_sources = {"provider_response", "pinned_endpoint"}

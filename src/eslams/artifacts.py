@@ -42,6 +42,7 @@ from eslams.contracts.versions import (
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.identity_fields import manifest_identity_errors
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
@@ -876,6 +877,7 @@ class ArtifactValidator:
                 deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
                 profile=profile, source_path=source_path, artifact_dir=artifact_dir,
             )
+        errors.extend(manifest_identity_errors(manifest))
         if manifest.get("artifact_version") != ARTIFACT_VERSION:
             errors.append("manifest.artifact_version is unsupported")
         manifest_schema_version = manifest.get("manifest_schema_version")

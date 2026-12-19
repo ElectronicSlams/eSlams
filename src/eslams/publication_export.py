@@ -19,6 +19,7 @@ from eslams.contracts.versions import (
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.identity_fields import invalid_model_field, model_key
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
 from eslams.public_replay import export_public_replay, validate_public_replay
@@ -277,6 +278,11 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
             errors,
         ),
     }
+    if any(
+        not isinstance(row, dict) or invalid_model_field(row)
+        for row in projection_rows["provider_model_rows"]
+    ):
+        errors.append("invalid publication model identity")
     statement_projection_hash = sha256_json(projection_rows)
     _compare_field(
         checkpoint,
@@ -542,9 +548,13 @@ def _provider_model_rows(receipts: list[dict[str, Any]]) -> list[dict[str, Any]]
     for receipt in receipts:
         provider, model = receipt.get("provider"), receipt.get("model")
         resolved = receipt.get("locked_model_id") or receipt.get("resolved_model")
+        if invalid_model_field(receipt):
+            raise ValueError("invalid publication model identity")
         if not isinstance(provider, str) or not isinstance(model, str):
             raise ValueError("provider receipt requires provider and model identity")
-        key = (provider, model, resolved if isinstance(resolved, str) else None)
+        namespace, requested = model_key(provider, model)
+        actual = model_key(provider, resolved)[1] if isinstance(resolved, str) else None
+        key = (namespace, requested, actual)
         groups.setdefault(key, []).append(receipt)
     rows = []
     for (provider, model, resolved), group in sorted(
