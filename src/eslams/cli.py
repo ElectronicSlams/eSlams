@@ -35,7 +35,7 @@ from eslams.contracts.versions import (
     LEGACY_CORE_PROMPT_VERSION,
     RUNNER_VERSION,
 )
-from eslams.core_contract import core_step, engine_capabilities, prompt_package
+from eslams.core_contract import core_step_file, engine_capabilities, prompt_package
 from eslams.eval_runtime import (
     ResumeInvariant,
     append_progress_event,
@@ -45,6 +45,7 @@ from eslams.eval_runtime import (
 )
 from eslams.fixtures import ARTIFACT_FIXTURE_KINDS, create_artifact_fixture
 from eslams.golden import golden_fixture_bundle
+from eslams.json_input import read_json, strict_json
 from eslams.native_runner import add_native_cli, native_cli
 from eslams.observation_budgets import all_observation_budget_reports
 from eslams.official import merge_official_results
@@ -1098,7 +1099,7 @@ def _schemas_command(args: argparse.Namespace) -> int:
 
 def _core_command(args: argparse.Namespace) -> int:
     if args.core_command == "step":
-        step_payload = core_step(_read_json_file(args.request))
+        step_payload = core_step_file(args.request)
         print(json.dumps(step_payload, indent=2))
         return 0 if step_payload.get("ok") is True else 1
     if args.core_command == "prompt":
@@ -1735,7 +1736,7 @@ def _int_list(value: str) -> list[int]:
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = read_json(path)
     if not isinstance(value, dict):
         raise ValueError(f"{path} must contain a JSON object")
     return value
@@ -1769,7 +1770,7 @@ def _read_price_card_reference(path: Path | None) -> PriceCardReference | None:
 
 
 def _json_arg(value: str, name: str) -> dict[str, Any]:
-    parsed = json.loads(value)
+    parsed = strict_json(value)
     if not isinstance(parsed, dict):
         raise ValueError(f"--{name} must be a JSON object")
     return parsed
@@ -1777,7 +1778,7 @@ def _json_arg(value: str, name: str) -> dict[str, Any]:
 
 def _action_arg(value: str) -> Any:
     try:
-        return json.loads(value)
+        return strict_json(value)
     except json.JSONDecodeError:
         return value
 

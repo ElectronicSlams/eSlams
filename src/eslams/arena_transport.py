@@ -32,6 +32,7 @@ from eslams.contracts.versions import (
     ARENA_STEP_RESULT_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_json
+from eslams.json_input import strict_json
 from eslams.public_catalogue import PUBLIC_GAME_CATALOGUE_BY_ID
 from eslams.replay_projection import display_frame_for_state
 from eslams.state import ArenaState
@@ -215,7 +216,7 @@ def _decode_session_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
         )
     _reject_untrusted_session_signature(signature_payload)
     try:
-        decoded = json.loads(_decode_payload(token))
+        decoded = strict_json(_decode_payload(token))
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise SessionStateEnvelopeError(
             reason="session_state_payload_invalid",
@@ -827,7 +828,7 @@ def _cursor_offset(cursor: str | None, *, scope: str, allow_legacy: bool = False
         if not hmac.compare_digest(signature, expected):
             raise ValueError("signature mismatch")
         raw = base64.b64decode(payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True)
-        value = json.loads(raw)
+        value = strict_json(raw)
         if not isinstance(value, dict) or set(value) != {"version", "scope", "offset"}:
             raise ValueError("invalid fields")
         offset = value["offset"]

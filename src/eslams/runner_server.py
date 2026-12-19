@@ -19,7 +19,6 @@ process. It is ignored when ``ESLAMS_ENV`` is ``production``, ``prod``, or
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -37,6 +36,7 @@ from eslams.contracts.security import (
     load_runner_auth_config,
     verify_signed_runner_request,
 )
+from eslams.json_input import strict_json
 from eslams.nonce_store import MemoryNonceStore, NonceStore, NonceStoreError, SQLiteNonceStore
 from eslams.request_limits import DEFAULT_REQUEST_BYTES, RequestBodyLimitMiddleware
 from eslams.runner_session import (
@@ -178,8 +178,8 @@ async def _authorize_request(
     if len(header) > 8192:
         return _auth_error(401, "runner request signature is invalid")
     try:
-        parsed = json.loads(header)
-    except json.JSONDecodeError:
+        parsed = strict_json(header)
+    except ValueError:
         return _auth_error(401, "runner request signature is invalid")
     if not isinstance(parsed, dict):
         return _auth_error(401, "runner request signature is invalid")
@@ -195,8 +195,8 @@ async def _authorize_request(
     request._body = raw_body
     if raw_body:
         try:
-            body = json.loads(raw_body)
-        except json.JSONDecodeError:
+            body = strict_json(raw_body)
+        except ValueError:
             return _auth_error(401, "runner request signature is invalid")
     else:
         body = {}

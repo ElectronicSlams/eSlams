@@ -61,9 +61,17 @@ def strict_json(raw: bytes | str) -> Any:
         raise ValueError("JSON must be valid UTF-8") from exc
 
 
-def read_json(path: Path) -> Any:
+class InputTooLarge(ValueError):
+    """Raised before decoding when a file crosses its raw byte allowance."""
+
+
+def read_json(path: Path, *, max_bytes: int = 64 * 1024 * 1024) -> Any:
+    with path.open("rb") as stream:
+        raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise InputTooLarge(f"{path.name} exceeds the {max_bytes}-byte limit")
     try:
-        return strict_json(path.read_bytes())
+        return strict_json(raw)
     except ValueError as exc:
         raise ValueError(f"{path.name} is invalid JSON: {exc}") from exc
 

@@ -34,6 +34,7 @@ from eslams.deadlines import (
 )
 from eslams.hashing import sha256_json
 from eslams.http_io import TotalTimeout, bounded_post, response_observation
+from eslams.json_input import strict_json
 from eslams.model_actions import (
     action_text_matches,
     coerce_action,
@@ -248,12 +249,12 @@ class HttpAgent:
                          else httpx.Timeout(None, connect=10, write=10, pool=None)),
             )
             response.raise_for_status()
-            payload = response.json()
+            payload = strict_json(response.content)
         except httpx.HTTPStatusError as exc:
             # Body bytes are already bounded by bounded_post. Receipt custody
             # is independent of whether this failed callback returns an action.
             try:
-                failure = exc.response.json()
+                failure = strict_json(exc.response.content)
             except (ValueError, UnicodeError, RecursionError):
                 failure = None
             kind = _http_failure_kind(exc.response.status_code, failure)
@@ -1745,14 +1746,7 @@ def _post_json(
 
 
 def _strict_provider_json(response: httpx.Response) -> Any:
-    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate provider JSON field")
-            result[key] = value
-        return result
-    return json.loads(response.content, object_pairs_hook=unique_pairs)
+    return strict_json(response.content)
 
 
 def _safe_rate_rejection(data: Any, status: int) -> bool:

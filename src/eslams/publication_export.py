@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 from typing import Any
@@ -328,7 +327,7 @@ def _read_plan(plan_path: Path | None) -> dict[str, Any] | None:
         return None
     from eslams.planning import validate_plan
 
-    value = json.loads(plan_path.read_text(encoding="utf-8"))
+    value = read_json(plan_path)
     validate_plan(value)
     assert isinstance(value, dict)
     if value["case_count_expected"] == 0:

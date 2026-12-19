@@ -766,6 +766,16 @@ chess runs with local agents on both seats. The executable runs with the
 current user's privileges and a
 minimal environment, so use an executable and engine assets you have verified.
 
+## JSON input limits
+
+Use UTF-8 JSON with unique field names, finite numbers and at most 128 nested
+containers. A JSONL record ends at a line feed. Unicode separators inside
+strings remain data. The `core step --request` file limit is 1,000,000 bytes,
+including whitespace. Other JSON files loaded by the shared reader are
+limited to 64 MiB. For Python runner jobs, use `RunnerJobRequest.from_json`
+on the original text or bytes. A pre-parsed mapping cannot retain duplicate
+keys for inspection.
+
 ## Provider Support
 
 The [native Cohere adapter](https://github.com/ElectronicSlams/eSlams/blob/main/docs/providers/cohere.md) adds

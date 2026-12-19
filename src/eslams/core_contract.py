@@ -6,6 +6,7 @@ import logging
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter_ns
 from typing import Any, Literal
 
@@ -28,6 +29,7 @@ from eslams.hashing import (
     observation_hash,
     prompt_hash,
 )
+from eslams.json_input import InputTooLarge, read_json
 from eslams.model_actions import (
     InvalidModelAction,
     action_output_schema,
@@ -94,6 +96,29 @@ class CoreStepTimer:
         payload.update(self.timings_ms)
         payload["totalMs"] = self.elapsed_ms()
         return payload
+
+
+def core_step_file(path: Path) -> dict[str, Any]:
+    """Enforce the wire limit before parsing, including whitespace and UTF-8 bytes."""
+    try:
+        payload = read_json(path, max_bytes=DEFAULT_PAYLOAD_SIZE_LIMIT_BYTES)
+    except InputTooLarge:
+        return _error_response(
+            timer=CoreStepTimer(),
+            game_id="",
+            ruleset_version=DEFAULT_RULESET_VERSION,
+            request_id="core-step",
+            previous_state_hash=None,
+            action_digest=action_hash(None),
+            legal_hash_before=None,
+            error=CoreStepError(
+                "payload_too_large", "Core step request exceeds payload size limit",
+                stage="validate_request", recoverable=False,
+            ).to_dict(),
+        )
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    return core_step(payload)
 
 
 def core_step(request: dict[str, Any]) -> dict[str, Any]:
@@ -646,7 +671,7 @@ def _validate_core_contract_version(request: dict[str, Any]) -> None:
 
 
 def _check_payload_size(request: dict[str, Any]) -> None:
-    payload_size = len(canonical_json(request))
+    payload_size = len(canonical_json(request).encode("utf-8"))
     if payload_size > DEFAULT_PAYLOAD_SIZE_LIMIT_BYTES:
         raise CoreStepError(
             "payload_too_large",
