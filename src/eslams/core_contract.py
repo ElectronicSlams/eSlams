@@ -29,7 +29,7 @@ from eslams.hashing import (
     observation_hash,
     prompt_hash,
 )
-from eslams.json_input import InputTooLarge, read_json
+from eslams.json_input import InputTooLarge, NonFiniteNumber, read_json
 from eslams.model_actions import (
     InvalidModelAction,
     action_output_schema,
@@ -102,7 +102,12 @@ def core_step_file(path: Path) -> dict[str, Any]:
     """Enforce the wire limit before parsing, including whitespace and UTF-8 bytes."""
     try:
         payload = read_json(path, max_bytes=DEFAULT_PAYLOAD_SIZE_LIMIT_BYTES)
-    except InputTooLarge:
+    except (InputTooLarge, NonFiniteNumber) as exc:
+        code, message = (
+            ("payload_too_large", "Core step request exceeds payload size limit")
+            if isinstance(exc, InputTooLarge)
+            else ("schema_mismatch", "Core step requires finite UTF-8 JSON")
+        )
         return _error_response(
             timer=CoreStepTimer(),
             game_id="",
@@ -112,8 +117,7 @@ def core_step_file(path: Path) -> dict[str, Any]:
             action_digest=action_hash(None),
             legal_hash_before=None,
             error=CoreStepError(
-                "payload_too_large", "Core step request exceeds payload size limit",
-                stage="validate_request", recoverable=False,
+                code, message, stage="validate_request", recoverable=False,
             ).to_dict(),
         )
     if not isinstance(payload, dict):

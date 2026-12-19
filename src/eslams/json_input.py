@@ -23,10 +23,14 @@ def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+class NonFiniteNumber(ValueError):
+    """The value cannot be represented by a finite JSON number."""
+
+
 def _finite(value: str) -> float:
     number = float(value)
     if not math.isfinite(number):
-        raise ValueError("non-finite JSON number")
+        raise NonFiniteNumber("non-finite JSON number")
     return number
 
 
@@ -81,6 +85,8 @@ def read_json(path: Path, *, max_bytes: int = 64 * 1024 * 1024) -> Any:
             buffer.write(chunk)
     try:
         return strict_json(buffer.getvalue())
+    except NonFiniteNumber as exc:
+        raise NonFiniteNumber(f"{path.name} is invalid JSON: {exc}") from exc
     except ValueError as exc:
         raise ValueError(f"{path.name} is invalid JSON: {exc}") from exc
 

@@ -125,3 +125,14 @@ def test_http_agent_invalid_metadata_keeps_diagnostic_run(tmp_path, monkeypatch,
         )
     assert "action_response_unparseable" in result.score.invalid_reason_codes
     assert ArtifactValidator().validate(result.artifact_path) == []
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_nonfinite_step_file_reports_structured_validation_error(tmp_path, capsys, token):
+    path = tmp_path / "request.json"
+    path.write_text('{"action":' + token + "}")
+    assert main(["core", "step", "--request", str(path)]) == 1
+    response = json.loads(capsys.readouterr().out)
+    assert not response["ok"] and response["state"] is None
+    assert response["error"]["code"] == "schema_mismatch"
+    assert response["error"]["stage"] == "validate_request"
