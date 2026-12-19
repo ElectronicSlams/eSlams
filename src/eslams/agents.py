@@ -75,6 +75,7 @@ from eslams.providers.deepseek import call as call_deepseek
 from eslams.providers.deepseek import canonical_provider as canonical_deepseek_provider
 from eslams.providers.deepseek import normalize_usage as normalize_deepseek_usage
 from eslams.providers.deepseek import validate_model as validate_deepseek_model
+from eslams.providers.endpoint_models import check_path_model, model_segment
 from eslams.providers.google import GENERATE_CONTENT_ENDPOINT
 from eslams.providers.inception import call as call_inception
 from eslams.providers.inception import normalize_provider as normalize_inception_provider
@@ -600,6 +601,7 @@ class ModelProviderAgent:
             self.provider = baichuan.PROVIDER_ID
         if self.provider == baichuan.PROVIDER_ID and not isinstance(self.model, str):
             raise ValueError("Baichuan requires an exact provider-native model ID")
+        check_path_model(self.provider, self.model)
         if self.provider == "perplexity":
             validate_perplexity_config(self.model, self.runtime_config)
         if self.id is None:
@@ -1242,7 +1244,7 @@ class ModelProviderAgent:
         }
         response = _post_json(
             _provider_endpoint(
-                GENERATE_CONTENT_ENDPOINT.format(model=self.model),
+                GENERATE_CONTENT_ENDPOINT.format(model=model_segment(self.model)),
                 self.runtime_config,
             ),
             headers={

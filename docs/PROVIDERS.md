@@ -309,6 +309,11 @@ non-chat tasks cannot be promoted by a text-modality label or capability overrid
 distinct tasks. Broker rows with those known identity markers are conservatively
 excluded even when upstream data mislabels them as chat.
 
+Gemini and Bedrock treat the selected model name as one URL path component.
+Core quotes catalogue namespace separators and retains a literal colon in
+Bedrock version IDs. Use the original model name when configuring an agent.
+Encoding a name for transport does not confirm that a provider serves it.
+
 Public slugs use `[a-z0-9._-]`, start with a letter or digit, and are unique in
 the registry. Safe unique existing slugs retain their spelling. Unsafe identifiers
 and collisions receive a stable identity hash suffix; consumers should use the
