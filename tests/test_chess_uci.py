@@ -486,7 +486,7 @@ def test_uci_async_caller_respects_returning_custom_sigterm_handler(tmp_path: Pa
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
-@pytest.mark.parametrize("signal_name", ["SIGHUP", "SIGTERM"])
+@pytest.mark.parametrize("signal_name", ["SIGINT", "SIGHUP", "SIGTERM"])
 def test_uci_async_caller_preserves_search_when_saved_handler_returns(
     tmp_path: Path, signal_name: str,
 ) -> None:

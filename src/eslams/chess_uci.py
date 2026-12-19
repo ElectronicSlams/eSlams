@@ -171,13 +171,20 @@ class UciChessAgent:
                     def interrupt(
                         signum: int, frame: object, _previous: object = previous,
                     ) -> None:
-                        try:
-                            if callable(_previous):
+                        if callable(_previous):
+                            try:
                                 _previous(signum, frame)
-                                return
-                            raise KeyboardInterrupt
-                        finally:
+                                check_cancelled()
+                                task = asyncio.current_task()
+                                if task is None or getattr(task, "cancelling", lambda: 0)() == 0:
+                                    return
+                            except BaseException:
+                                stop.set()
+                                raise
                             stop.set()
+                            raise KeyboardInterrupt
+                        stop.set()
+                        raise KeyboardInterrupt
                     handler = interrupt
                 else:
                     def terminate(
