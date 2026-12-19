@@ -145,6 +145,17 @@ _PROVIDER_SEMAPHORES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
 _PROVIDER_RATE_RESERVATIONS: dict[str, float] = {}
 
 
+def _after_fork() -> None:
+    global _PROVIDER_CONTROL_LOCK, _PROVIDER_SEMAPHORES, _PROVIDER_RATE_RESERVATIONS
+    _PROVIDER_CONTROL_LOCK = threading.Lock()
+    _PROVIDER_SEMAPHORES = {}
+    _PROVIDER_RATE_RESERVATIONS = {}
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
 @dataclass
 class FirstLegalAgent:
     id: str = "first-legal"
