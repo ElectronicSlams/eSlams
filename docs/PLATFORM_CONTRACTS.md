@@ -18,6 +18,15 @@ progress events, resume checkpoints, official results, publication bundle and
 validation payloads, runner jobs, catalogue rows, and live Arena start/step,
 event, action descriptor, and legal-action page payloads.
 
+For runner job v2, send a numeric seed between -9007199254740991 and
+9007199254740991 inclusive. This keeps each integer exact in JavaScript.
+Use a nonempty agent object per seat and an explicit output object. Optional
+identifiers may be null. Supply policy IDs as an array of nonblank strings.
+Shard counts and topology seat counts range from 1 to 1024. Shard indexes
+are zero based and must be below the shard count when provided. Durations
+fit signed 32-bit milliseconds. Python validates these conditions before
+dispatch and copies nested request data at input and serialization boundaries.
+
 Core 0.6 adds these shared integrity contracts:
 
 - `eslams.run-integrity.v2`

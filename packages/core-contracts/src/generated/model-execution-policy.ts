@@ -16,6 +16,7 @@ export type RunnerJobRequestV2 = {
   schema_version: "eslams.runner.job.request.v2";
   job_id: string;
   arena_id: string;
+  /** Validate with Number.isSafeInteger before serialization. */
   seed: number;
   agents: Record<string, Record<string, unknown>>;
   artifact_output: Record<string, unknown>;
@@ -26,6 +27,7 @@ export type RunnerJobRequestV2 = {
   suite_context?: Record<string, unknown>;
   case_id?: string | null;
   model_id?: string | null;
+  /** Integer index below the count. The maximum shard count is 1024. */
   shard_index?: number | null;
   shard_count?: number | null;
   policy_ids?: string[];
