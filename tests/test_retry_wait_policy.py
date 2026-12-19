@@ -45,7 +45,7 @@ def test_explicit_jitter_setting_uses_the_declared_randomized_linear_policy(monk
     # This is the implemented policy, not the historical exponential/full-jitter proposal.
     waits = []
     monkeypatch.setattr(agents, "sleep_with_cancellation", waits.append)
-    monkeypatch.setattr(agents.random, "uniform", lambda low, high: factor)
+    monkeypatch.setattr(agents._RETRY_RANDOM, "uniform", lambda low, high: factor)
     with agents.action_deadline(None):
         agents._sleep_before_retry(ProviderRuntimeConfig(retry_backoff_ms=1000, retry_jitter=True))
     assert waits == [factor]

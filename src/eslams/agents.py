@@ -140,6 +140,7 @@ class ProviderCallError(AgentError):
         super().__init__(_redact_sensitive_text(message))
 
 
+_RETRY_RANDOM = random.SystemRandom()
 _PROVIDER_CONTROL_LOCK = threading.Lock()
 _PROVIDER_SEMAPHORES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
 _PROVIDER_RATE_RESERVATIONS: dict[str, float] = {}
@@ -2029,7 +2030,7 @@ def _sleep_before_retry(
         return
     delay = runtime_config.retry_backoff_ms / 1000
     if runtime_config.retry_jitter:
-        delay *= random.uniform(0.5, 1.5)
+        delay *= _RETRY_RANDOM.uniform(0.5, 1.5)
     deadline = current_deadline()
     if deadline is not None and delay >= remaining_seconds(deadline):
         raise TimeoutError("configured retry delay exceeds the action deadline")
