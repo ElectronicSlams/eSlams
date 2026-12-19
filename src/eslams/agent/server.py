@@ -8,6 +8,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from eslams.agent.log_output import log_config, use_colors
 from eslams.protocol import ActRequest, ActResponse, ProtocolError
 from eslams.request_limits import DEFAULT_REQUEST_BYTES, RequestBodyLimitMiddleware
 
@@ -64,4 +65,6 @@ class AgentServer:
             raise ValueError("port must be an integer between 1 and 65535")
         import uvicorn
 
-        uvicorn.run(self.app, host=host, port=port)
+        uvicorn.run(
+            self.app, host=host, port=port, use_colors=use_colors(), log_config=log_config(),
+        )
