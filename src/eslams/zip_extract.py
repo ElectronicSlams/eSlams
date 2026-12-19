@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import stat
 import unicodedata
 import zipfile
@@ -20,9 +21,46 @@ class ArchiveLimits:
 
 
 DEFAULT_ARCHIVE_LIMITS = ArchiveLimits()
-_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
-    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in "123456789¹²³"
 }
+
+
+def _short_alias(part: str) -> bool:
+    base, _, extension = part.partition(".")
+    return (
+        len(base) <= 8 and len(extension) <= 3 and "." not in extension
+        and re.fullmatch(r"[^ .]+~[0-9]+", base) is not None
+    )
+
+
+class PortableMembers:
+    """Register explicit members and implicit parent components in either layout."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._paths: dict[tuple[int, str], tuple[str, bool, int]] = {}
+        self._listed: set[str] = set()
+
+    def add(self, name: str, *, directory: bool) -> str:
+        relative = portable_member_path(name, directory=directory)
+        if relative in self._listed:
+            raise ValueError("artifact contains aliased or duplicate members")
+        self._listed.add(relative)
+        parts = relative.split("/")
+        parent = 0
+        for index, part in enumerate(parts):
+            # Keep each directory once, including implicit ZIP parents.
+            key = (parent, unicodedata.normalize("NFC", part.upper().casefold()))
+            is_dir = directory or index + 1 < len(parts)
+            original, was_dir, parent = self._paths.setdefault(
+                key, (part, is_dir, len(self._paths) + 1),
+            )
+            if len(self._paths) > self._limit:
+                raise ValueError("artifact exceeds the member-count limit")
+            if (original, was_dir) != (part, is_dir):
+                raise ValueError("artifact contains aliased or conflicting member paths")
+        return relative
 
 
 def extract_archive(
@@ -52,32 +90,22 @@ def confined_extract(
     if len(members) > limits.members:
         raise ValueError("artifact archive exceeds the member-count limit")
     declared_total = 0
-    seen: set[str] = set()
-    files: set[str] = set()
+    names = PortableMembers(limits.members)
     rows: list[tuple[zipfile.ZipInfo, str]] = []
     if destination.is_symlink():
         raise ValueError("artifact extraction directory must not be a symlink")
     root = destination.resolve()
     for member in members:
-        relative = _member_path(member)
-        identity = unicodedata.normalize("NFC", relative).casefold()
-        if identity in seen:
-            raise ValueError("artifact archive contains aliased or duplicate members")
-        seen.add(identity)
+        relative = _member_path(member, names)
         if member.file_size < 0 or member.file_size > limits.member_bytes:
             raise ValueError("artifact archive exceeds the per-member byte limit")
         declared_total += member.file_size
         if declared_total > limits.total_bytes:
             raise ValueError("artifact archive exceeds the total decompressed-byte limit")
-        if not member.is_dir():
-            files.add(identity)
-        elif member.file_size:
+        if member.is_dir() and member.file_size:
             raise ValueError("artifact archive directory member contains data")
         rows.append((member, relative))
     for _, relative in rows:
-        parents = Path(relative).parents
-        if any(unicodedata.normalize("NFC", p.as_posix()).casefold() in files for p in parents):
-            raise ValueError("artifact archive uses a file as a directory")
         target = root / relative
         current = root
         for component in Path(relative).parts:
@@ -108,14 +136,14 @@ def confined_extract(
             raise ValueError("artifact archive member size does not match its declaration")
 
 
-def _member_path(member: zipfile.ZipInfo) -> str:
+def _member_path(member: zipfile.ZipInfo, names: PortableMembers) -> str:
     name = member.filename
     mode = stat.S_IFMT(member.external_attr >> 16)
     if mode not in (0, stat.S_IFREG, stat.S_IFDIR) or member.flag_bits & 1:
         raise ValueError("artifact archive contains a link, special or encrypted member")
     if name != member.orig_filename or "\\" in name or name.startswith("/"):
         raise ValueError("unsafe artifact archive path")
-    return portable_member_path(name, directory=member.is_dir())
+    return names.add(name, directory=member.is_dir())
 
 
 def portable_member_path(name: str, *, directory: bool = False) -> str:
@@ -123,12 +151,15 @@ def portable_member_path(name: str, *, directory: bool = False) -> str:
     if "\\" in name or name.startswith("/") or "\0" in name:
         raise ValueError("unsafe artifact archive path")
     relative = name[:-1] if directory and name.endswith("/") else name
+    if not unicodedata.is_normalized("NFC", relative):
+        raise ValueError("unsafe artifact archive path, member names must use NFC")
     parts = relative.split("/")
     if len(relative.encode("utf-8")) > 1024 or any(
         part in ("", ".", "..")
         or part != part.rstrip(" .")
         or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
-        or part.split(".", 1)[0].upper() in _RESERVED_NAMES
+        or part.split(".", 1)[0].rstrip(" ").upper() in _RESERVED_NAMES
+        or _short_alias(part)
         or len(part.encode("utf-8")) > 240
         for part in parts
     ):

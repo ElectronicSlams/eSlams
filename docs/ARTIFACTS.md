@@ -27,6 +27,13 @@ The top-level manifest is limited to 8 MiB before parsing, with up to 4,096
 rows per file table. Repeated paths are invalid and are checked only once per
 table. The timing table also requires an exact byte count and digest.
 
+ZIP and expanded members must use NFC names. Implicit parent directories
+count toward the member limit in both forms. Reader and writer inventories reject conflicting component spellings under Unicode
+case folding and Windows uppercase mapping. Device names and short-name
+spellings with a numeric tilde suffix in an 8.3 component are reserved.
+Normalize filenames before building a bundle. Core never silently rewrites
+an existing member name or changes its file-table identity.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate
