@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -126,6 +127,7 @@ def deserialize_session_state(payload: dict[str, Any], strict_hash: bool = True)
 
 
 def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> ArenaState:
+    payload = copy.deepcopy(payload)
     provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
     state = ArenaState(
         state_id=str(payload["state_id"]),

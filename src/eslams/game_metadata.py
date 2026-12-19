@@ -435,9 +435,10 @@ def render_spec_for_game(
     )
     if public.game_id == "bridge":
         seat_layout = "compass"
+    board_size = BOARD_SIZES.get(public.game_id)
     return GameRenderSpec(
         renderer_family=renderer_family,
-        board_size=BOARD_SIZES.get(public.game_id),
+        board_size=board_size.copy() if board_size is not None else None,
         seat_layout=seat_layout,
         hidden_info=public.game_id in HIDDEN_INFO_GAMES,
         supports_replay=replay_available,

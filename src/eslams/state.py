@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -60,7 +61,7 @@ class ArenaState:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        return deepcopy({
             "state_id": self.state_id,
             "state_hash": self.state_hash,
             "turn": self.turn,
@@ -74,10 +75,10 @@ class ArenaState:
             "rng_commitment": self.rng_commitment,
             "render_hints": self.render_hints,
             "metadata": self.metadata,
-        }
+        })
 
     def public_view(self) -> dict[str, Any]:
-        return {
+        return deepcopy({
             "state_id": self.state_id,
             "state_hash": self.state_hash,
             "turn": self.turn,
@@ -88,4 +89,4 @@ class ArenaState:
             "outcome": self.outcome,
             "rng_commitment": self.rng_commitment,
             "render_hints": self.render_hints,
-        }
+        })
