@@ -248,8 +248,8 @@ export OPENROUTER_API_KEY=...
 export AWS_BEARER_TOKEN_BEDROCK=...
 ```
 
-Registry-only preflight is offline and checks local metadata, Arena creation,
-and legal-action availability:
+Configuration-only preflight checks local metadata, Arena creation and legal
+actions without contacting a provider.
 
 ```bash
 eslams providers preflight \
@@ -258,8 +258,10 @@ eslams providers preflight \
   --arena tic-tac-toe
 ```
 
-Its `preflight_mode` is `registry_only`. It does not prove account visibility
-or live invocation.
+Its `preflight_mode` is `configuration_only`. An offline `ok` means local
+checks passed. This mode can run without credentials. A missing credential
+sets `checks.api_key_configured` and `readiness.configuration_ready` to false
+and produces a warning. Account visibility and inference remain unverified.
 
 Live preflight adds account model discovery where the provider exposes a Models
 API, one bounded inference, legal-action parsing, and normalized usage
