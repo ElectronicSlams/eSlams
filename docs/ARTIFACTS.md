@@ -501,3 +501,16 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+## Reader memory limits
+
+JSONL input is limited to 100,000 physical lines and 8 MiB per encoded line,
+including its optional line terminator. Validation counts transitions first to
+support historical traces, then reads each auditor transition alongside its two
+neighboring replay states. Official reconciliation retains only the fields
+needed to join action and attempt records. Reports stop after 100 accumulated
+transition errors. The CLI returns an invalid report on a record limit.
+
+Publication validation hashes the four JSONL projections incrementally using
+the original canonical JSON ordering. It retains up to 10,000 proof rows
+and 8 MiB of encoded proof data for replay reconciliation.

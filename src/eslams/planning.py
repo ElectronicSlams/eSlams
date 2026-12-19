@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,7 @@ from eslams.arena import registry as arena_registry
 from eslams.contracts.eval_plan import EvalPlanEnvelope
 from eslams.contracts.versions import CORE_PACKAGE_VERSION, EVAL_PLAN_SCHEMA_VERSION, RUNNER_VERSION
 from eslams.hashing import sha256_json
+from eslams.json_input import read_json
 from eslams.providers import load_provider_registry
 
 CORE_VERSION = CORE_PACKAGE_VERSION
@@ -95,7 +95,7 @@ def battlefield_plan(
 
 
 def public_match_plan(*, request_path: Path, shard_count: int = 1) -> dict[str, Any]:
-    request = json.loads(request_path.read_text(encoding="utf-8"))
+    request = read_json(request_path)
     if not isinstance(request, dict) or not isinstance(request.get("arena_id"), str):
         raise ValueError("public match request requires an arena_id")
     arena_id = request["arena_id"]

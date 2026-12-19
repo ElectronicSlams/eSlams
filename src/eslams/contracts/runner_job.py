@@ -8,6 +8,7 @@ from typing import Any
 from eslams.contracts.versions import RUNNER_JOB_REQUEST_SCHEMA_VERSION, RUNNER_JOB_SCHEMA_VERSION
 from eslams.execution_policy import model_execution_policy, validate_model_execution_policy
 from eslams.hashing import sha256_json
+from eslams.json_input import strict_json
 from eslams.protocol import validate_json_payload
 
 FAILURE_CATEGORIES: tuple[str, ...] = (
@@ -75,6 +76,14 @@ class RunnerJobRequest:
             raise ValueError("invalid runner seed or agents object")
         if not isinstance(self.artifact_output, dict):
             raise ValueError("artifact_output must be an object")
+
+    @classmethod
+    def from_json(cls, raw: str | bytes) -> RunnerJobRequest:
+        """Validate original wire bytes before field multiplicity is lost."""
+        payload = strict_json(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("runner job must be a JSON object")
+        return cls.from_mapping(payload)
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any]) -> RunnerJobRequest:

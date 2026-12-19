@@ -37,15 +37,20 @@ from eslams.contracts.versions import (
     ARTIFACT_VALIDATION_SCHEMA_VERSION,
     CORE_PACKAGE_VERSION,
     OFFICIAL_RESULT_SCHEMA_VERSION,
+    PROVIDER_RECEIPT_SCHEMA_VERSION,
+    REPLAY_DISPLAY_FRAME_SCHEMA_VERSION,
     REPLAY_MANIFEST_SCHEMA_VERSION,
+    REPLAY_PUBLIC_SCHEMA_VERSION,
     RUNNER_VERSION,
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl, read_json, strict_json
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
+from eslams.provider_exchanges import VERSION as EXCHANGE_VERSION
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
 from eslams.zip_extract import extract_archive, portable_member_path
@@ -809,6 +814,52 @@ def extract_public_manifest(path: Path) -> dict[str, Any] | None:
     return _extract_json_member(path, "public/public_manifest.json")
 
 
+_MEMBER_SCHEMAS = {
+    "public/public_manifest.json": ARTIFACT_MANIFEST_SCHEMA_VERSION,
+    "public/public_result_summary.json": OFFICIAL_RESULT_SCHEMA_VERSION,
+    "scores/official_result.json": OFFICIAL_RESULT_SCHEMA_VERSION,
+    "validation/validation_summary.json": ARTIFACT_VALIDATION_SCHEMA_VERSION,
+    "replay/replay_manifest.json": REPLAY_MANIFEST_SCHEMA_VERSION,
+    "replay/replay_events.jsonl": REPLAY_PUBLIC_SCHEMA_VERSION,
+    "replay/display_frames.jsonl": REPLAY_DISPLAY_FRAME_SCHEMA_VERSION,
+    "receipts/provider_receipts.jsonl": PROVIDER_RECEIPT_SCHEMA_VERSION,
+    "timings/timings.json": "eslams.timings.v1",
+    PROVIDER_EXCHANGES: EXCHANGE_VERSION,
+}
+
+
+def _check_member_json(artifact_dir: Path) -> list[str]:
+    """Check even sidecars without a dedicated consumer before evaluating claims."""
+    errors: list[str] = []
+    for path in _artifact_file_paths(artifact_dir):
+        rel = path.relative_to(artifact_dir).as_posix()
+        if rel == "manifest.json" or path.suffix not in (".json", ".jsonl"):
+            continue
+        version = _MEMBER_SCHEMAS.get(rel)
+        try:
+            if path.suffix == ".jsonl":
+                for number, row in enumerate(iter_jsonl(path), start=1):
+                    if version and row.get("schema_version") != version:
+                        errors.append(f"{rel} row {number} schema_version is unsupported")
+                        break
+                continue
+            payload = read_json(path)
+            if rel in ("continuation/source_prefix.json", "recovery/source_prefix.json"):
+                if not isinstance(payload, list):
+                    errors.append(f"{rel} must be an array")
+            elif not isinstance(payload, dict):
+                errors.append(f"{rel} must be a JSON object")
+            elif version and payload.get("schema_version") != version:
+                errors.append(f"{rel} schema_version is unsupported")
+            elif rel == "validation/validation_summary.json" and (
+                payload.get("valid") is not True or payload.get("errors") != []
+            ):
+                errors.append(f"{rel} must record a successful write without errors")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel}: {exc}")
+    return errors
+
+
 class ArtifactValidator:
     def validate(self, path: Path, *, profile: str = "runner_bundle") -> list[str]:
         return self.validate_report(path, profile=profile).errors
@@ -859,8 +910,8 @@ class ArtifactValidator:
                 artifact_dir=artifact_dir,
             )
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+            manifest = read_json(manifest_path)
+        except (OSError, ValueError) as exc:
             return _validation_report(
                 errors=[*errors, f"manifest is invalid JSON: {exc}"],
                 signature=SignatureValidationStatus(status="not_checked"),
@@ -885,34 +936,30 @@ class ArtifactValidator:
         ):
             errors.append("manifest.manifest_schema_version is unsupported")
         file_entries = manifest.get("files")
-        if not isinstance(file_entries, list):
+        if isinstance(file_entries, list):
+            errors.extend(_validate_file_table(artifact_dir, manifest, file_entries))
+        else:
             errors.append("manifest.files must be a list")
-            signature_status, signature_errors = _validate_runner_signature(
-                artifact_dir,
-                manifest,
-                manifest_path,
-            )
-            errors.extend(signature_errors)
-            replay_status, replay_errors = _profile_replay_validation(
-                artifact_dir,
-                manifest,
-                profile,
-            )
-            errors.extend(replay_errors)
-            errors.extend(
-                _profile_specific_errors(artifact_dir, manifest, profile, signature_status)
-            )
-            errors.extend(_public_safety_errors(artifact_dir, profile))
+        malformed = _check_member_json(artifact_dir)
+        if not isinstance(manifest.get("run_metadata", {}), dict):
+            malformed.append("manifest.run_metadata must be an object")
+        if malformed or not isinstance(file_entries, list):
             return _validation_report(
-                errors=errors,
-                signature=signature_status,
-                deterministic_replay=replay_status,
+                errors=[*errors, *malformed],
+                signature=SignatureValidationStatus(status="not_checked"),
+                deterministic_replay=DeterministicReplayValidationStatus(status="invalid"),
                 profile=profile,
                 source_path=source_path,
                 artifact_dir=artifact_dir,
                 manifest=manifest,
             )
-        errors.extend(_validate_file_table(artifact_dir, manifest, file_entries))
+        receipt_path = artifact_dir / "receipts/provider_receipts.jsonl"
+        if receipt_path.is_file():
+            for number, row in enumerate(iter_jsonl(receipt_path), start=1):
+                problems = provider_receipt_validation_errors(row)
+                if problems:
+                    errors.append(f"provider_receipts.jsonl row {number}: {problems[0]}")
+                    break
         recovery_present = ((artifact_dir / "recovery").exists()
                             or manifest.get("artifact_kind") == "recovered_position"
                             or manifest.get("run_metadata", {}).get("execution_mode")
@@ -973,8 +1020,8 @@ def _normalize_validation_profile(profile: str, artifact_dir: Path) -> str:
         manifest_path = artifact_dir / "manifest.json"
         if manifest_path.exists():
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
+                manifest = read_json(manifest_path)
+            except (OSError, ValueError):
                 return "runner_bundle"
             if not isinstance(manifest, dict):
                 return "runner_bundle"
@@ -1079,8 +1126,12 @@ def _profile_replay_validation(
 ) -> tuple[DeterministicReplayValidationStatus, list[str]]:
     if profile == "public_replay_package":
         errors: list[str] = []
-        replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", errors)
-        replay_count = len(replay_rows) if replay_rows is not None else None
+        replay_count: int | None
+        try:
+            replay_count = sum(1 for _ in iter_jsonl(artifact_dir / "replay/replay_events.jsonl"))
+        except (ValueError, OSError) as exc:
+            errors.append(f"replay_events.jsonl cannot be read: {exc}")
+            replay_count = None
         replay_manifest_path = artifact_dir / "replay/replay_manifest.json"
         try:
             replay_manifest = json.loads(replay_manifest_path.read_text(encoding="utf-8"))
@@ -1126,7 +1177,7 @@ def _profile_specific_errors(
         if (artifact_dir / PROVIDER_EXCHANGES).exists():
             errors.append("public replay package contains private provider exchanges")
         artifact_profile = manifest.get("artifact_profile")
-        if artifact_profile not in {None, "public_replay_package", "uploaded_replay"}:
+        if artifact_profile not in (None, "public_replay_package", "uploaded_replay"):
             errors.append("public replay package has incompatible artifact_profile")
     return errors
 
@@ -1219,26 +1270,19 @@ def _official_action_reconciliation_errors(
     case_id: str | None,
     expected_logical_actions: Any,
 ) -> list[str]:
-    read_errors: list[str] = []
-    trace_rows = _read_jsonl(artifact_dir / "traces/public_trace.jsonl", read_errors)
-    replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", read_errors)
-    receipt_rows = _read_jsonl(
-        artifact_dir / "receipts/provider_receipts.jsonl",
-        read_errors,
-    )
-    if read_errors or trace_rows is None or replay_rows is None or receipt_rows is None:
-        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
+    def joins(member: str) -> list[tuple[Any, Any]]:
+        return [
+            (row.get("logical_action_id"), row.get("successful_attempt_event_id"))
+            for row in iter_jsonl(artifact_dir / member)
+            if (row.get("seat") == evaluated_player
+                and row.get("action_provenance") == "provider_action")
+        ]
 
-    provider_traces = [
-        row
-        for row in trace_rows
-        if row.get("seat") == evaluated_player and row.get("action_provenance") == "provider_action"
-    ]
-    provider_replays = [
-        row
-        for row in replay_rows
-        if row.get("seat") == evaluated_player and row.get("action_provenance") == "provider_action"
-    ]
+    try:
+        provider_traces = joins("traces/public_trace.jsonl")
+        provider_replays = joins("replay/replay_events.jsonl")
+    except (ValueError, OSError):
+        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
     provenance_invalid = (
         not isinstance(expected_logical_actions, int)
         or isinstance(expected_logical_actions, bool)
@@ -1250,24 +1294,31 @@ def _official_action_reconciliation_errors(
     case_id_mismatch = False
 
     receipts_by_event: dict[str, dict[str, Any]] = {}
-    for receipt in receipt_rows:
-        if provider_receipt_validation_errors(receipt):
-            ledger_invalid = True
-            provenance_invalid = True
-        event_id = receipt.get("event_id")
-        if not isinstance(event_id, str) or not event_id or event_id in receipts_by_event:
-            ledger_invalid = True
-            continue
-        receipts_by_event[event_id] = receipt
-        if case_id is not None and receipt.get("case_id") != case_id:
-            ledger_invalid = True
-            case_id_mismatch = True
+    try:
+        for receipt in iter_jsonl(artifact_dir / "receipts/provider_receipts.jsonl"):
+            if provider_receipt_validation_errors(receipt):
+                ledger_invalid = True
+                provenance_invalid = True
+            event_id = receipt.get("event_id")
+            if not isinstance(event_id, str) or not event_id or event_id in receipts_by_event:
+                ledger_invalid = True
+                continue
+            receipts_by_event[event_id] = {
+                key: receipt.get(key) for key in (
+                    "logical_action_id", "seat_id", "active_player", "outcome", "status",
+                    "action_applied", "case_valid_for_scoring",
+                )
+            }
+            if case_id is not None and receipt.get("case_id") != case_id:
+                ledger_invalid = True
+                case_id_mismatch = True
+
+    except (OSError, ValueError):
+        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
 
     referenced_event_ids: list[str] = []
     trace_join_keys: list[tuple[str, str]] = []
-    for trace in provider_traces:
-        event_id = trace.get("successful_attempt_event_id")
-        logical_action_id = trace.get("logical_action_id")
+    for logical_action_id, event_id in provider_traces:
         if not isinstance(event_id, str) or not isinstance(logical_action_id, str):
             provenance_invalid = True
             continue
@@ -1294,11 +1345,9 @@ def _official_action_reconciliation_errors(
         provenance_invalid = True
         ledger_invalid = True
 
-    replay_join_keys = [
-        (row.get("logical_action_id"), row.get("successful_attempt_event_id"))
-        for row in provider_replays
-    ]
-    if Counter(trace_join_keys) != Counter(replay_join_keys):
+    if any(not isinstance(value, str) for pair in provider_replays for value in pair) or (
+        Counter(trace_join_keys) != Counter(provider_replays)
+    ):
         provenance_invalid = True
 
     applied_success_event_ids = {
@@ -1341,8 +1390,7 @@ def _public_safety_errors(artifact_dir: Path, profile: str) -> list[str]:
         if not path.exists():
             continue
         if path.suffix == ".jsonl":
-            rows = _read_public_jsonl(path)
-            for row_index, row in enumerate(rows):
+            for row_index, row in enumerate(iter_jsonl(path)):
                 for issue in scan_public_payload(row, root=f"{rel}[{row_index}]"):
                     errors.append(f"unsafe public payload key in {rel}: {issue.path} ({issue.key})")
             continue
@@ -1356,45 +1404,25 @@ def _public_safety_errors(artifact_dir: Path, profile: str) -> list[str]:
     return errors
 
 
-def _read_public_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            rows.append({"invalid_json_line": line_number})
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
-
-
 def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
     try:
-        payload = json.loads(read_member(path, member).decode("utf-8"))
-    except (OSError, KeyError, json.JSONDecodeError):
+        payload = strict_json(read_member(path, member))
+    except (FileNotFoundError, KeyError):
         return None
-    return payload if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        raise ValueError(f"{member} must be a JSON object")
+    return payload
 
 
 def _extract_jsonl_member(path: Path, member: str) -> list[dict[str, Any]]:
-    try:
-        lines = read_member(path, member).decode("utf-8").splitlines()
-    except (OSError, KeyError):
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
+    with open_artifact(path) as root:
+        target, error = _confine_artifact_member(root, member)
+        if target is None:
+            raise ValueError(error)
         try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
+            return list(iter_jsonl(target))
+        except FileNotFoundError:
+            return []
 
 
 def _validation_report(
@@ -1776,6 +1804,16 @@ def _validate_deterministic_replay(
     artifact_dir: Path,
     manifest: dict[str, Any],
 ) -> tuple[DeterministicReplayValidationStatus, list[str]]:
+    try:
+        return _replay_transitions(artifact_dir, manifest)
+    except (ValueError, OSError) as exc:
+        return DeterministicReplayValidationStatus(status="invalid"), [str(exc)]
+
+
+def _replay_transitions(
+    artifact_dir: Path,
+    manifest: dict[str, Any],
+) -> tuple[DeterministicReplayValidationStatus, list[str]]:
     errors: list[str] = []
     deterministic_metadata_value = manifest.get("deterministic_replay")
     deterministic_metadata = (
@@ -1791,27 +1829,33 @@ def _validate_deterministic_replay(
     ):
         errors.append("deterministic replay version is unsupported")
 
-    auditor_rows = _read_jsonl(artifact_dir / "traces/auditor_trace.jsonl", errors)
-    replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", errors)
-    if auditor_rows is None or replay_rows is None:
-        return (
-            DeterministicReplayValidationStatus(status="invalid"),
-            errors,
-        )
+    def transitions() -> Iterator[dict[str, Any]]:
+        for row in iter_jsonl(artifact_dir / "traces/auditor_trace.jsonl"):
+            if row.get("event_type") in ("action", "forfeit"):
+                yield row
 
-    transition_rows = [
-        row for row in auditor_rows if row.get("event_type") in {"action", "forfeit"}
-    ]
-    has_state_snapshots = all(
-        isinstance(row.get("state_before"), dict) and isinstance(row.get("state_after"), dict)
-        for row in transition_rows
-    )
-    if not transition_rows and not required:
+    # Historical traces can omit snapshots. Count and check their format first,
+    # then compare one transition and its two neighbouring public states at a time.
+    action_total = 0
+    has_state_snapshots = True
+    for event in transitions():
+        action_total += 1
+        if not isinstance(event.get("state_before"), dict) or not isinstance(
+            event.get("state_after"), dict
+        ):
+            has_state_snapshots = False
+    replay_path = artifact_dir / "replay/replay_events.jsonl"
+    replay_total = 0
+    last_replay = None
+    for event in iter_jsonl(replay_path):
+        replay_total += 1
+        last_replay = event
+    if not action_total and not required:
         return (
             DeterministicReplayValidationStatus(
                 status="not_recorded",
                 action_event_count=0,
-                replay_event_count=len(replay_rows),
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1821,16 +1865,16 @@ def _validate_deterministic_replay(
             return (
                 DeterministicReplayValidationStatus(
                     status="invalid",
-                    action_event_count=len(transition_rows),
-                    replay_event_count=len(replay_rows),
+                    action_event_count=action_total,
+                    replay_event_count=replay_total,
                 ),
                 errors,
             )
         return (
             DeterministicReplayValidationStatus(
                 status="not_recorded",
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1840,8 +1884,8 @@ def _validate_deterministic_replay(
         return (
             DeterministicReplayValidationStatus(
                 status="invalid",
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1856,24 +1900,30 @@ def _validate_deterministic_replay(
             DeterministicReplayValidationStatus(
                 status="invalid",
                 arena_id=arena_id,
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
 
     _validate_deterministic_replay_counts(
         deterministic_metadata,
-        transition_rows,
-        replay_rows,
+        action_total,
+        replay_total,
         errors,
     )
-    if len(replay_rows) != len(transition_rows) + 1:
+    if replay_total != action_total + 1:
         errors.append("deterministic replay event count does not match action trace length")
-    _validate_score_terminal_matches_last_replay(artifact_dir, manifest, replay_rows, errors)
+    _validate_score_terminal_matches_last_replay(artifact_dir, manifest, last_replay, errors)
 
     previous_state = None
-    for index, row in enumerate(transition_rows):
+    replay = iter_jsonl(replay_path)
+    following = next(replay, None)
+    for index, row in enumerate(transitions()):
+        if len(errors) >= 100:
+            errors.append("further replay errors omitted")
+            break
+        current, following = following, next(replay, None)
         state_before = _arena_state_from_payload(
             row.get("state_before"),
             f"auditor trace event {index} state_before",
@@ -1902,7 +1952,7 @@ def _validate_deterministic_replay(
                 f"auditor trace event {index} state_hash_after does not match state_after"
             )
 
-        _compare_replay_snapshot(replay_rows, index, state_before, errors)
+        _compare_replay_snapshot(current, index, state_before, errors)
         if row.get("event_type") == "forfeit":
             if not state_after.terminal:
                 errors.append(f"auditor trace event {index} forfeit state_after is not terminal")
@@ -1913,7 +1963,7 @@ def _validate_deterministic_replay(
                 errors.append(
                     f"auditor trace event {index} forfeit state_after has no forfeit outcome"
                 )
-            _compare_replay_snapshot(replay_rows, index + 1, state_after, errors)
+            _compare_replay_snapshot(following, index + 1, state_after, errors)
             previous_state = state_after
             continue
 
@@ -1939,7 +1989,7 @@ def _validate_deterministic_replay(
             errors.append(
                 f"auditor trace event {index} state_after payload does not match replayed action"
             )
-        _compare_replay_snapshot(replay_rows, index + 1, computed_state, errors)
+        _compare_replay_snapshot(following, index + 1, computed_state, errors)
         previous_state = state_after
 
     status = "verified" if not errors else "invalid"
@@ -1948,33 +1998,11 @@ def _validate_deterministic_replay(
             status=status,
             verified=not errors,
             arena_id=arena_id,
-            action_event_count=len(transition_rows),
-            replay_event_count=len(replay_rows),
+            action_event_count=action_total,
+            replay_event_count=replay_total,
         ),
         errors,
     )
-
-
-def _read_jsonl(path: Path, errors: list[str]) -> list[dict[str, Any]] | None:
-    rows: list[dict[str, Any]] = []
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
-        errors.append(f"{path.relative_to(path.parents[2]).as_posix()} cannot be read: {exc}")
-        return None
-    for line_number, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            errors.append(f"{path.name} line {line_number} is invalid JSON: {exc}")
-            return None
-        if not isinstance(row, dict):
-            errors.append(f"{path.name} line {line_number} must be a JSON object")
-            return None
-        rows.append(row)
-    return rows
 
 
 def _artifact_arena_id(
@@ -2000,10 +2028,10 @@ def _artifact_arena_id(
 def _validate_score_terminal_matches_last_replay(
     artifact_dir: Path,
     manifest: dict[str, Any],
-    replay_rows: list[dict[str, Any]],
+    last_replay: dict[str, Any] | None,
     errors: list[str],
 ) -> None:
-    if not replay_rows:
+    if last_replay is None:
         errors.append("deterministic replay has no replay events")
         return
     score_path = artifact_dir / "scores/score.json"
@@ -2016,7 +2044,6 @@ def _validate_score_terminal_matches_last_replay(
         errors.append("scores/score.json must be a JSON object for terminal replay check")
         return
     score_outcome = score.get("outcome")
-    last_replay = replay_rows[-1]
     replay_outcome = last_replay.get("outcome")
     if last_replay.get("terminal") is not True and (
         score.get("match_valid_for_scoring") is True
@@ -2038,17 +2065,17 @@ def _validate_score_terminal_matches_last_replay(
 
 def _validate_deterministic_replay_counts(
     deterministic_metadata: Any,
-    action_rows: list[dict[str, Any]],
-    replay_rows: list[dict[str, Any]],
+    action_total: int,
+    replay_total: int,
     errors: list[str],
 ) -> None:
     if not isinstance(deterministic_metadata, dict):
         return
     action_count = deterministic_metadata.get("action_event_count")
     replay_count = deterministic_metadata.get("replay_event_count")
-    if isinstance(action_count, int) and action_count != len(action_rows):
+    if isinstance(action_count, int) and action_count != action_total:
         errors.append("deterministic replay action_event_count does not match auditor trace")
-    if isinstance(replay_count, int) and replay_count != len(replay_rows):
+    if isinstance(replay_count, int) and replay_count != replay_total:
         errors.append("deterministic replay replay_event_count does not match replay trace")
 
 
@@ -2100,15 +2127,14 @@ def _canonical_equal(left: Any, right: Any) -> bool:
 
 
 def _compare_replay_snapshot(
-    replay_rows: list[dict[str, Any]],
+    replay: dict[str, Any] | None,
     index: int,
     state: Any,
     errors: list[str],
 ) -> None:
-    if index >= len(replay_rows):
+    if replay is None:
         errors.append(f"replay event {index} is missing")
         return
-    replay = replay_rows[index]
     expected = {
         "state_hash": state.state_hash,
         "active_player": state.active_player,

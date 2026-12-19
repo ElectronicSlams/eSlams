@@ -235,3 +235,39 @@ def test_runner_http_does_not_coerce_seed_types(runner_env: None) -> None:
     body = {"gameId": "tic-tac-toe", "initialSeed": 0}
     response = client.post(path, json=body, headers=_headers("POST", path, body, nonce="seed-zero"))
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("failure", [ValueError, TypeError, RecursionError, OverflowError])
+def test_runner_body_encoding_errors_have_one_typed_result(monkeypatch, runner_env, failure):
+    from eslams.contracts import security
+
+    path = "/runner/session/ping"
+    headers = _headers("GET", path, {}, nonce="normal-test-fixture")
+    signature = json.loads(headers[security.RUNNER_SIGNATURE_HEADER])
+    consumed = {}
+
+    def unavailable(_value):
+        raise failure("fixture detail")
+
+    monkeypatch.setattr(security, "canonical_json", unavailable)
+    with pytest.raises(security.RunnerRequestAuthError) as caught:
+        security.verify_signed_runner_request(
+            config=security.load_runner_auth_config(), method="GET", path=path,
+            body={}, signature_payload=signature, seen_nonces=consumed,
+        )
+    assert caught.value.code == "invalid" and consumed == {}
+    response = TestClient(create_runner_app()).get(path, headers=headers)
+    assert response.status_code == 401 and "fixture detail" not in response.text
+
+
+@pytest.mark.parametrize("part", ["header", "body"])
+def test_normal_runner_objects_honor_a_reduced_decoder_limit(monkeypatch, runner_env, part):
+    from eslams import json_input
+
+    path = "/runner/session/create"
+    body = {"gameId": "tic-tac-toe", "options": {"seed": 1}}
+    headers = _headers("POST", path, body, nonce="normal-object-fixture")
+    monkeypatch.setattr(json_input, "MAX_JSON_DEPTH", 0 if part == "header" else 1)
+    response = TestClient(create_runner_app()).post(path, headers=headers, json=body)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "runner request signature is invalid"}

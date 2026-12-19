@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +9,7 @@ from eslams.artifact_inputs import artifact_inputs
 from eslams.artifacts import ArtifactValidator, extract_provider_usage, read_member
 from eslams.contracts.versions import OFFICIAL_RESULT_SCHEMA_VERSION
 from eslams.hashing import canonical_json
+from eslams.json_input import strict_json
 from eslams.policy import policy_key, policy_label
 
 
@@ -91,8 +91,8 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
 
 def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | None:
     try:
-        value = json.loads(read_member(artifact_path, member).decode("utf-8"))
-    except (OSError, KeyError, json.JSONDecodeError):
+        value = strict_json(read_member(artifact_path, member))
+    except (FileNotFoundError, KeyError):
         return None
     return value if isinstance(value, dict) else None
 

@@ -311,7 +311,12 @@ def verify_signed_runner_request(
     provided_sha = normalized["bodySha256"]
     if len(provided_sha) != 64 or any(char not in "0123456789abcdef" for char in provided_sha):
         raise RunnerRequestAuthError()
-    body_sha = hashlib.sha256(canonical_json(body).encode()).hexdigest()
+    try:
+        encoded = canonical_json(body).encode("utf-8")
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        # Direct Python callers must receive the same typed rejection as HTTP.
+        raise RunnerRequestAuthError() from None
+    body_sha = hashlib.sha256(encoded).hexdigest()
     if not hmac.compare_digest(body_sha, normalized["bodySha256"]):
         raise RunnerRequestAuthError()
     secret = config.secrets_by_key_id.get(normalized["keyId"])

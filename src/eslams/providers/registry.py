@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from eslams.hashing import sha256_json
+from eslams.json_input import read_json
 from eslams.providers.azure import ALIASES
 from eslams.providers.capabilities import ModelCapabilities
 from eslams.providers.huawei import model_records as huawei_model_records
@@ -295,12 +296,14 @@ def load_provider_registry_from_paths(
     generated_path: Path,
     overrides_path: Path | None = None,
 ) -> ProviderRegistry:
-    generated = json.loads(generated_path.read_text(encoding="utf-8"))
+    generated = read_json(generated_path)
     overrides = (
-        json.loads(overrides_path.read_text(encoding="utf-8"))
+        read_json(overrides_path)
         if overrides_path and overrides_path.exists()
         else {}
     )
+    if not isinstance(generated, dict) or not isinstance(overrides, dict):
+        raise ValueError("provider registry input must be a JSON object")
     return _registry_from_payloads(generated, overrides)
 
 

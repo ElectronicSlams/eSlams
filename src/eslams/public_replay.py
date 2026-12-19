@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -14,6 +13,7 @@ from eslams.artifacts import (
 )
 from eslams.contracts.versions import ARTIFACT_MANIFEST_SCHEMA_VERSION
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl, read_json
 from eslams.output import staged_directory
 from eslams.replay_projection import display_frame_rows_from_dicts
 
@@ -38,6 +38,8 @@ def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
 def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
     with open_artifact(artifact_path) as artifact_dir:
         manifest = _read_json(artifact_dir / "manifest.json")
+        if not isinstance(manifest.get("run_metadata", {}), dict):
+            raise ValueError("manifest.run_metadata must be an object")
         if (manifest.get("artifact_kind") == "recovered_position"
                 or manifest.get("run_metadata", {}).get("execution_mode")
                 == "unscored_recovered_position" or (artifact_dir / "recovery").exists()):
@@ -167,7 +169,7 @@ def _write_uploaded_smoke_fixture(output_dir: Path) -> None:
 
 
 def _read_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = read_json(path)
     return value if isinstance(value, dict) else {}
 
 
@@ -234,17 +236,7 @@ def _ensure_display_frames(root: Path) -> None:
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
+    return list(iter_jsonl(path))
 
 
 def _optional_str(value: Any) -> str | None:

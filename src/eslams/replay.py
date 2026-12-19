@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from eslams.json_input import iter_jsonl
 from eslams.output import write_text_file
 
 
@@ -40,11 +41,7 @@ def render_replay_html(
 
 def _read_replay_events(artifact_path: Path) -> list[dict[str, Any]]:
     replay_file = artifact_path / "replay" / "replay_events.jsonl"
-    return [
-        json.loads(line)
-        for line in replay_file.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    return list(iter_jsonl(replay_file))
 
 
 def _scoring_from_public_summary(summary: Any) -> dict[str, Any]:

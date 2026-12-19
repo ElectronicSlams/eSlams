@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import hashlib
 import math
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from eslams.contracts.versions import (
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl, read_json, strict_json
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
 from eslams.public_replay import export_public_replay, validate_public_replay
@@ -268,16 +269,7 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
         errors,
     )
 
-    projection_rows = {
-        "public_manifest_rows": _read_bundle_jsonl(bundle_dir / "public_manifest.jsonl", errors),
-        "proof_rows": _read_bundle_jsonl(bundle_dir / "proof_index.jsonl", errors),
-        "leaderboard_rows": _read_bundle_jsonl(bundle_dir / "leaderboard_rows.jsonl", errors),
-        "provider_model_rows": _read_bundle_jsonl(
-            bundle_dir / "provider_model_rows.jsonl",
-            errors,
-        ),
-    }
-    statement_projection_hash = sha256_json(projection_rows)
+    statement_projection_hash, proof_rows = _projection_hash_and_proofs(bundle_dir, errors)
     _compare_field(
         checkpoint,
         "statement_projection_hash",
@@ -292,7 +284,6 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
         "bundle_manifest.json",
         errors,
     )
-    proof_rows = projection_rows["proof_rows"]
     if not proof_rows:
         errors.append("publication bundle requires at least one proof row")
     identities = [row.get("artifact_id") for row in proof_rows]
@@ -327,7 +318,7 @@ def _read_plan(plan_path: Path | None) -> dict[str, Any] | None:
         return None
     from eslams.planning import validate_plan
 
-    value = json.loads(plan_path.read_text(encoding="utf-8"))
+    value = read_json(plan_path)
     validate_plan(value)
     assert isinstance(value, dict)
     if value["case_count_expected"] == 0:
@@ -344,8 +335,8 @@ def _plan_hash(plan_payload: dict[str, Any] | None) -> str | None:
 
 def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | None:
     try:
-        value = json.loads(read_member(artifact_path, member).decode("utf-8"))
-    except (OSError, KeyError, json.JSONDecodeError):
+        value = strict_json(read_member(artifact_path, member))
+    except (FileNotFoundError, KeyError):
         return None
     return value if isinstance(value, dict) else None
 
@@ -381,9 +372,9 @@ def _read_bundle_json(path: Path, errors: list[str]) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        errors.append(f"invalid JSON: {path.name}")
+        value = read_json(path)
+    except (OSError, ValueError) as exc:
+        errors.append(f"invalid JSON: {path.name}: {exc}")
         return {}
     if not isinstance(value, dict):
         errors.append(f"{path.name} must contain a JSON object")
@@ -391,23 +382,44 @@ def _read_bundle_json(path: Path, errors: list[str]) -> dict[str, Any]:
     return value
 
 
-def _read_bundle_jsonl(path: Path, errors: list[str]) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    rows: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+_PROJECTIONS = {
+    "leaderboard_rows": "leaderboard_rows.jsonl",
+    "proof_rows": "proof_index.jsonl",
+    "provider_model_rows": "provider_model_rows.jsonl",
+    "public_manifest_rows": "public_manifest.jsonl",
+}
+_MAX_PROOF_ROWS = 10_000
+_MAX_PROOF_BYTES = 8 * 1024 * 1024
+
+
+def _projection_hash_and_proofs(
+    root: Path, errors: list[str]
+) -> tuple[str, list[dict[str, Any]]]:
+    """Hash the canonical JSON object incrementally, retaining only bounded proof rows."""
+    digest = hashlib.sha256(b"{")
+    proofs: list[dict[str, Any]] = []
+    proof_bytes = 0
+    for table, key in enumerate(sorted(_PROJECTIONS)):
+        if table:
+            digest.update(b",")
+        digest.update(canonical_json(key).encode("utf-8") + b":[")
+        path = root / _PROJECTIONS[key]
         try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            errors.append(f"invalid JSONL row: {path.name}:{line_number}")
-            continue
-        if not isinstance(value, dict):
-            errors.append(f"JSONL row must be an object: {path.name}:{line_number}")
-            continue
-        rows.append(value)
-    return rows
+            for index, row in enumerate(iter_jsonl(path)):
+                data = canonical_json(row).encode("utf-8")
+                if index:
+                    digest.update(b",")
+                digest.update(data)
+                if key == "proof_rows":
+                    proof_bytes += len(data)
+                    if index >= _MAX_PROOF_ROWS or proof_bytes > _MAX_PROOF_BYTES:
+                        raise ValueError("proof index exceeds row or byte limit")
+                    proofs.append(row)
+        except (ValueError, OSError) as exc:
+            errors.append(f"invalid JSONL row: {path.name}: {exc}")
+        digest.update(b"]")
+    digest.update(b"}")
+    return "sha256:" + digest.hexdigest(), proofs
 
 
 def _safe_bundle_path(bundle_dir: Path, rel_path: str, errors: list[str]) -> Path | None:
@@ -489,9 +501,9 @@ def _validate_aggregate_usage(payload: dict[str, Any], errors: list[str]) -> Non
 def _provider_receipts(artifact: Path) -> list[dict[str, Any]]:
     try:
         text = read_member(artifact, "receipts/provider_receipts.jsonl").decode("utf-8")
-    except (OSError, KeyError):
+    except (FileNotFoundError, KeyError):
         return []
-    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    rows = [strict_json(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(row, dict) for row in rows):
         raise ValueError("provider receipt must be an object")
     return rows

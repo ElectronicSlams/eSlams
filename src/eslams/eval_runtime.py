@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +12,7 @@ from eslams.contracts.versions import (
     EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_json
+from eslams.json_input import read_json
 
 PROGRESS_SCHEMA_VERSION = EVAL_PROGRESS_SCHEMA_VERSION
 RESUME_CHECKPOINT_SCHEMA_VERSION = EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION
@@ -74,7 +74,7 @@ def write_resume_checkpoint(path: Path, records: list[ResumeCheckpointRecord]) -
 
 
 def load_resume_checkpoint(path: Path) -> dict[str, Any]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = read_json(path)
     if not isinstance(payload, dict):
         raise ValueError("resume checkpoint must be a JSON object")
     if payload.get("schema_version") != RESUME_CHECKPOINT_SCHEMA_VERSION:
