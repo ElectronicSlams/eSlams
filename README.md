@@ -420,6 +420,12 @@ eslams agent publish \
   --url https://example.com/act
 ```
 
+Use a credential-free URL for registration and artifact references. The CLI
+removes URL user information and masks sensitive parameters in display output,
+including runner result JSON. A masked URI is a display reference. The original
+endpoint remains available to the HTTP client for the request. The sample
+agent server disables access logs to keep request parameters out of its output.
+
 ## What a Run Produces
 
 Every Core run can produce:
