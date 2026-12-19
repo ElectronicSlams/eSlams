@@ -101,3 +101,24 @@ def test_retry_after_beyond_explicit_deadline_preserves_receipt_without_sleeping
         assert agent.last_receipt["retry_after_ms"] <= 86_400_000
     for value in ("nan", "inf", "-inf", "nonsense"):
         assert _retry_after_seconds(httpx.Response(429, headers={"Retry-After": value})) is None
+
+
+@pytest.mark.parametrize("name", ["OTHER_API_KEY", "other_api_key", "Other_Api_Key"])
+def test_secondary_marker_names_are_case_insensitive(name, monkeypatch):
+    from eslams.provider_credentials import configured_credentials
+    from eslams.providers import huawei, kuaishou
+
+    sample = "synthetic-secondary"
+    monkeypatch.setenv(name, f" {sample} ")
+    monkeypatch.setenv("OPTIONAL_API_KEY", " ")
+    monkeypatch.setenv("UNUSED_API_KEY", "x")
+    monkeypatch.setenv("MODEL_TOKEN_LIMIT", "1")
+    for markers in (
+        configured_credentials("synthetic-primary"),
+        huawei.credential_values("synthetic-primary", "HUAWEI_API_KEY"),
+        kuaishou._configured_credentials("synthetic-primary"),
+    ):
+        assert sample in markers and "synthetic-primary" in markers
+        assert not {"", " ", "x", "1"}.intersection(markers)
+    # Explicit primary values are protected independently of placeholder handling.
+    assert "x" in configured_credentials("x")

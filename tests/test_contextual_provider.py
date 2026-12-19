@@ -37,6 +37,7 @@ def _agent(**kwargs):
 
 
 def test_documented_wire_and_full_history_without_framework_limits(monkeypatch):
+    monkeypatch.setenv("CONTEXTUAL_AI_API_KEY", " ")
     calls = []
 
     def post(url, *, headers, json, timeout):

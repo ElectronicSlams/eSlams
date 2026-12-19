@@ -6,11 +6,11 @@ See docs/providers/HUAWEI.md for the official sources and scope.
 
 from __future__ import annotations
 
-import os
 import re
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.provider_credentials import configured_credentials
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -78,13 +78,9 @@ def credential_values(primary: str, environment_name: str) -> tuple[str, ...]:
     """Snapshot configured provider credentials for echo checks, without logging them."""
     from eslams.provider_preflight import DEFAULT_PROVIDER_ENV
 
-    names = {*DEFAULT_PROVIDER_ENV.values(), API_KEY_ENV, environment_name}
-    # Custom provider credentials conventionally use *_API_KEY, including
-    # alternate Huawei keys which discovery does not itself authenticate with.
-    names.update(name for name in os.environ if name.endswith("_API_KEY"))
-    values = {primary}
-    values.update(value for name in names if (value := os.environ.get(name, "").strip()))
-    return tuple(value for value in values if value)
+    return configured_credentials(
+        primary, environment_names=(*DEFAULT_PROVIDER_ENV.values(), API_KEY_ENV, environment_name),
+    )
 
 
 def contains_credential(value: Any, credentials: tuple[str, ...]) -> bool:

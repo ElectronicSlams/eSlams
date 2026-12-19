@@ -15,6 +15,7 @@ import httpx
 
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.model_actions import extract_json
+from eslams.provider_credentials import configured_credentials
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -87,14 +88,7 @@ def validate_configuration(
 
 def _configured_credentials(api_key: str) -> tuple[str, ...]:
     """Snapshot credentials for redaction only; secondary keys are never sent."""
-    values = {api_key}
-    for name, value in os.environ.items():
-        sensitive_name = name.endswith((
-            "_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIAL", "_CREDENTIALS",
-        )) or name == "AWS_BEARER_TOKEN_BEDROCK"
-        if sensitive_name and value.strip():
-            values.add(value.strip())
-    return tuple(values)
+    return configured_credentials(api_key)
 
 
 def _redact(value: Any, credentials: tuple[str, ...]) -> Any:

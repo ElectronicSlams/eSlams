@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+
+from eslams.provider_credentials import configured_credentials
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -27,10 +27,6 @@ MODELS_ENDPOINT = "https://api.x.ai/v1/models"
 COST_SOURCE = "https://docs.x.ai/developers/cost-tracking"
 _CREDENTIAL_VALUES: ContextVar[tuple[str, ...] | None] = ContextVar(
     "xai_credential_values", default=None,
-)
-_CREDENTIAL_NAME = re.compile(
-    r"(?:^|_)(?:API_?KEY|ACCESS_KEY|PRIVATE_KEY|SIGNING_KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)"
-    r"(?:_|$)"
 )
 
 
@@ -57,13 +53,11 @@ def credential_scope(
 ) -> Iterator[None]:
     # Snapshot exact configured values, including secondary/gateway credentials.
     # The scope is invocation-local and never serialized or shared across threads.
-    environment = os.environ.copy()
-    values = set(_CREDENTIAL_VALUES.get() or ())
-    values.update(explicit_values)
-    values.update(value for name, value in environment.items()
-                  if _CREDENTIAL_NAME.search(name.upper()) or name == environment_name)
-    values.update(value.strip() for value in tuple(values))
-    token = _CREDENTIAL_VALUES.set(tuple(sorted(filter(None, values), key=len, reverse=True)))
+    values = configured_credentials(
+        *(_CREDENTIAL_VALUES.get() or ()), *explicit_values,
+        environment_names=(environment_name,) if environment_name else (),
+    )
+    token = _CREDENTIAL_VALUES.set(values)
     try:
         yield
     finally:

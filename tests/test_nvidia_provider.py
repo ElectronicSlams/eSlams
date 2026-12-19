@@ -65,8 +65,10 @@ def agent(provider="nvidia", model=REFERENCE_MODEL, **kwargs):
 
 @pytest.mark.parametrize("provider", ALIASES)
 def test_aliases_cli_preflight_and_dispatch_keep_exact_model_and_full_history(
-    provider, transport, capsys,
+    provider, transport, capsys, monkeypatch,
 ):
+    # Ordinary feature settings must not erase the adapter version.
+    monkeypatch.setenv("ESLAMS_TOKEN_LIMIT", "1")
     calls, _ = transport
     configured = _provider_agent(f"{provider}:{REFERENCE_MODEL}")
     assert configured.provider == "nvidia" and configured.model == REFERENCE_MODEL

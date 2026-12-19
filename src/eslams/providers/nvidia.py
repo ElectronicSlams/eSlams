@@ -5,11 +5,11 @@ This is not a self-hosted NIM or partner endpoint adapter. See docs/providers/NV
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.provider_credentials import configured_credentials
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -67,25 +67,7 @@ def call(agent: ModelProviderAgent, api_key: str, prompt: str) -> tuple[str, dic
     from eslams.agents import ProviderCallError
     from eslams.model_actions import action_text_matches
 
-    # Include secondary credentials: providers may echo unrelated process secrets
-    # in syntactically valid identifiers. Never log or persist these values.
-    credentials = {api_key}
-    for name, raw_value in os.environ.items():
-        if name != agent.api_key_env and not any(
-            marker in name.upper()
-            for marker in ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH", "BEARER")
-        ):
-            continue
-        value = raw_value.strip()
-        if not value:
-            continue
-        credentials.add(value)
-        # An Authorization-style variable may contain the complete header while
-        # the provider echoes only its credential in an otherwise valid ID.
-        authorization = value.split(None, 1)
-        if len(authorization) == 2 and authorization[0].casefold() in {"bearer", "basic"}:
-            credentials.add(authorization[1].strip())
-    secrets = tuple(credentials)
+    secrets = configured_credentials(api_key, environment_names=(agent.api_key_env,))
     try:
         text, receipt = _call(agent, api_key, prompt)
     except ProviderCallError as exc:

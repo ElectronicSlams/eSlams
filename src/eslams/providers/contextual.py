@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import math
-import os
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, urlsplit
 
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.model_actions import extract_json
+from eslams.provider_credentials import configured_credentials
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -49,13 +49,9 @@ def validate_configuration(
 def _credential_markers(agent: ModelProviderAgent, api_key: str) -> tuple[str, ...]:
     from eslams.agents import _sensitive_receipt_key
 
-    secrets = {api_key}
-    # Snapshot all configured Contextual credentials, not only the one sent.
-    # The LangChain spelling is redaction-only: never an authentication fallback.
-    for name in (agent.api_key_env, API_KEY_ENV, "CONTEXTUAL_AI_API_KEY"):
-        value = os.getenv(name)
-        if value:
-            secrets.update((value, value.strip()))
+    secrets = set(configured_credentials(
+        api_key, environment_names=(agent.api_key_env, API_KEY_ENV, "CONTEXTUAL_AI_API_KEY"),
+    ))
     gateway = agent.runtime_config.gateway_base_url if agent.runtime_config else None
     if gateway:
         try:
