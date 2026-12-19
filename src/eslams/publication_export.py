@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
-import math
+from collections.abc import Iterable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from eslams.artifact_inputs import artifact_inputs
 from eslams.artifacts import (
     ArtifactValidator,
-    extract_provider_usage,
+    extract_provider_receipts,
     extract_public_manifest,
     read_member,
 )
+from eslams.contracts.usage import PROJECTION_COUNTERS, ReceiptUsage, project_receipt_usage
 from eslams.contracts.versions import (
     PUBLICATION_BUNDLE_SCHEMA_VERSION,
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
@@ -81,14 +83,7 @@ def _export_publication_bundle(
     leaderboard_rows: list[dict[str, Any]] = []
     public_manifest_rows: list[dict[str, Any]] = []
     provider_model_rows: list[dict[str, Any]] = []
-    all_receipts: list[dict[str, Any]] = []
-    aggregate_usage = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cached_input_tokens": 0,
-        "reasoning_tokens": 0,
-        "total_tokens": 0,
-    }
+    receipts = _PublicationReceipts()
 
     for index, artifact_path in enumerate(artifacts):
         validation = ArtifactValidator().validate_report(artifact_path, profile="auto")
@@ -114,12 +109,8 @@ def _export_publication_bundle(
                     "proof_row": False,
                 }
             )
-        usage = extract_provider_usage(artifact_path)["usage"]
-        all_receipts.extend(_provider_receipts(artifact_path))
-        for key in aggregate_usage:
-            value = usage.get(key)
-            if isinstance(value, int):
-                aggregate_usage[key] += value
+        for receipt in extract_provider_receipts(artifact_path):
+            receipts.add(receipt)
         proof_rows.append(
             {
                 "artifact": validation.artifact_id,
@@ -137,7 +128,7 @@ def _export_publication_bundle(
             }
         )
 
-    provider_model_rows = _provider_model_rows(all_receipts)
+    provider_model_rows = receipts.rows()
     _write_jsonl(output_dir / "public_manifest.jsonl", public_manifest_rows)
     _write_jsonl(output_dir / "proof_index.jsonl", proof_rows)
     _write_jsonl(output_dir / "leaderboard_rows.jsonl", leaderboard_rows)
@@ -153,8 +144,7 @@ def _export_publication_bundle(
     _write_json(
         output_dir / "aggregate_usage.json",
         {
-            "usage": aggregate_usage,
-            "pricing": _receipt_pricing(all_receipts),
+            **receipts.total.to_dict(),
             "aggregate_leaderboard_eligible": False,
             "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
         },
@@ -304,7 +294,7 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
         bundle_manifest, "artifact_count", len(proof_rows), "bundle_manifest.json", errors
     )
     _validate_proof_rows(bundle_dir, proof_rows, errors)
-    _validate_aggregate_usage(aggregate_usage, errors)
+    _reconcile_usage(aggregate_usage, projection_rows["provider_model_rows"], errors)
     if signature_readback and "status" not in signature_readback:
         errors.append("signature_readback_manifest.json missing status")
 
@@ -464,46 +454,130 @@ def _validate_proof_rows(
             errors.append(f"proof row {index} public replay failed validation")
 
 
-def _validate_aggregate_usage(payload: dict[str, Any], errors: list[str]) -> None:
+def _is_count(value: Any) -> bool:
+    return type(value) is int and 0 <= value <= 2**64 - 1
+
+
+def _validate_aggregate_usage(
+    payload: dict[str, Any], errors: list[str], label: str = "aggregate_usage.json"
+) -> None:
     usage = payload.get("usage")
     if not isinstance(usage, dict):
-        errors.append("aggregate_usage.json missing usage object")
+        errors.append(f"{label} missing usage object")
         return
-    for key in (
-        "input_tokens",
-        "output_tokens",
-        "cached_input_tokens",
-        "reasoning_tokens",
-        "total_tokens",
-    ):
-        if not isinstance(usage.get(key), int):
-            errors.append(f"aggregate_usage.json usage.{key} must be an integer")
+    count = payload.get("receipt_count")
+    complete = payload.get("usage_complete")
+    separate = payload.get("separate_reasoning_tokens")
+    reasons = payload.get("usage_unavailable_reasons")
+    if not _is_count(count):
+        errors.append(f"{label} requires a nonnegative integer receipt_count")
+    if not isinstance(complete, bool):
+        errors.append(f"{label} requires a boolean usage_complete")
+    if not isinstance(reasons, list) or not all(isinstance(r, str) and r for r in reasons):
+        errors.append(f"{label} requires usage_unavailable_reasons")
+    elif bool(reasons) == complete:
+        errors.append(f"{label} usage reasons contradict completeness")
+    if complete is False:
+        if separate is not None or any(
+            usage.get(key, 0) is not None for key in PROJECTION_COUNTERS
+        ):
+            errors.append(f"{label} incomplete usage must have null totals")
+    else:
+        if count == 0:
+            errors.append(f"{label} complete usage requires receipts")
+        if not _is_count(separate) or not all(_is_count(usage.get(k)) for k in PROJECTION_COUNTERS):
+            errors.append(f"{label} usage counters must be unsigned 64-bit integers")
+        elif (
+            usage["cached_input_tokens"] > usage["input_tokens"]
+            or separate > usage["reasoning_tokens"]
+            or usage["reasoning_tokens"] - separate > usage["output_tokens"]
+            or usage["total_tokens"] != usage["input_tokens"] + usage["output_tokens"] + separate
+        ):
+            errors.append(f"{label} usage counters do not reconcile")
     pricing = payload.get("pricing")
     if not isinstance(pricing, dict):
-        errors.append("aggregate_usage.json missing pricing object")
+        errors.append(f"{label} missing pricing object")
         return
-    if pricing.get("status") == "ok" and pricing.get("source") is None:
-        errors.append("aggregate_usage.json pricing.source is required when pricing is available")
+    if pricing.get("status") == "ok" and not pricing.get("source"):
+        errors.append(f"{label} pricing.source is required when pricing is available")
+    for name in ("cost_usd", "known_cost_usd"):
+        value = pricing.get(name)
+        if value is None and pricing.get("status") == "cost_unavailable":
+            continue
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 2**53 - 1
+        ):
+            errors.append(f"{label} pricing.{name} must be a finite nonnegative amount")
+    if not _is_count(pricing.get("receipt_count")) or pricing["receipt_count"] != count:
+        errors.append(f"{label} pricing receipt count does not match usage")
 
 
-def _provider_receipts(artifact: Path) -> list[dict[str, Any]]:
-    try:
-        text = read_member(artifact, "receipts/provider_receipts.jsonl").decode("utf-8")
-    except (OSError, KeyError):
-        return []
-    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
-    if any(not isinstance(row, dict) for row in rows):
-        raise ValueError("provider receipt must be an object")
-    return rows
+def _reconcile_usage(
+    aggregate: dict[str, Any], rows: list[dict[str, Any]], errors: list[str]
+) -> None:
+    # Early v1 local samples have no model rows or provider calls. The pricing
+    # block attests to the absence of calls, so no usage can be inferred.
+    usage = aggregate.get("usage")
+    pricing = aggregate.get("pricing")
+    no_calls = _receipt_pricing([])
+    if (
+        not rows
+        and not {
+            "usage_complete",
+            "receipt_count",
+            "usage_unavailable_reasons",
+            "separate_reasoning_tokens",
+        }.intersection(aggregate)
+        and isinstance(usage, dict)
+        and set(usage) == set(PROJECTION_COUNTERS)
+        and all(type(value) is int and value == 0 for value in usage.values())
+        and isinstance(pricing, dict)
+        and pricing == no_calls
+        and all(type(pricing[key]) is type(value) for key, value in no_calls.items())
+    ):
+        aggregate = {**aggregate, **project_receipt_usage([])}
+    initial = len(errors)
+    _validate_aggregate_usage(aggregate, errors)
+    for index, row in enumerate(rows):
+        _validate_aggregate_usage(row, errors, f"provider_model_rows.jsonl row {index + 1}")
+    if len(errors) > initial:
+        return
+    if sum(row["receipt_count"] for row in rows) != aggregate["receipt_count"]:
+        errors.append("provider receipt counts disagree with aggregate usage")
+    if not rows or not all(row["usage_complete"] for row in rows):
+        if aggregate["usage_complete"]:
+            errors.append("aggregate usage cannot be more complete than its provider rows")
+        return
+    totals = {key: sum(row["usage"][key] for row in rows) for key in PROJECTION_COUNTERS}
+    if any(not _is_count(total) for total in totals.values()):
+        if aggregate["usage_complete"]:
+            errors.append("aggregate usage exceeds counter limits")
+        return
+    if (
+        not aggregate["usage_complete"]
+        or totals != aggregate["usage"]
+        or sum(row["separate_reasoning_tokens"] for row in rows)
+        != aggregate["separate_reasoning_tokens"]
+    ):
+        errors.append("provider token totals disagree with aggregate usage")
 
 
-def _receipt_pricing(receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    costs: list[float] = []
-    sources: set[str] = set()
-    for receipt in receipts:
+class _ReceiptGroup:
+    """Compact usage and price totals for one output group."""
+
+    def __init__(self) -> None:
+        self.usage = ReceiptUsage()
+        self.cost = Fraction()
+        self.priced = 0
+        self.sources: set[str] = set()
+
+    def add(self, receipt: dict[str, Any]) -> None:
+        self.usage.add(receipt)
         estimate = receipt.get("estimated_cost")
         if not isinstance(estimate, dict):
-            continue
+            return
         cost = estimate.get("cost_usd")
         source = estimate.get("source")
         if (
@@ -511,77 +585,79 @@ def _receipt_pricing(receipts: list[dict[str, Any]]) -> dict[str, Any]:
             and estimate.get("currency", "USD") == "USD"
             and isinstance(cost, (int, float))
             and not isinstance(cost, bool)
-            and math.isfinite(cost)
-            and cost >= 0
+            and 0 <= cost <= 2**53 - 1
             and isinstance(source, str)
             and source
         ):
-            costs.append(float(cost))
-            sources.add(source)
-    complete = bool(receipts) and len(costs) == len(receipts)
-    return {
-        "status": "ok" if complete else "cost_unavailable",
-        "currency": "USD",
-        "cost_usd": math.fsum(costs) if complete else None,
-        "known_cost_usd": math.fsum(costs),
-        "cost_complete": complete,
-        "receipt_count": len(receipts),
-        "priced_receipt_count": len(costs),
-        "source": "receipt_aggregate",
-        "cost_sources": sorted(sources),
-        "unavailable_reason": None
-        if complete
-        else "receipt_cost_incomplete"
-        if receipts
-        else "no_provider_calls",
-    }
+            self.cost += Fraction(cost)
+            self.priced += 1
+            self.sources.add(source)
+
+    def pricing(self) -> dict[str, Any]:
+        total = float(self.cost) if self.cost <= 2**53 - 1 else None
+        count = self.usage.count
+        complete = bool(count) and self.priced == count and total is not None
+        return {
+            "status": "ok" if complete else "cost_unavailable",
+            "currency": "USD",
+            "cost_usd": total if complete else None,
+            "known_cost_usd": total,
+            "cost_complete": complete,
+            "receipt_count": count,
+            "priced_receipt_count": self.priced,
+            "source": "receipt_aggregate",
+            "cost_sources": sorted(self.sources),
+            "unavailable_reason": None
+            if complete
+            else "receipt_cost_incomplete"
+            if count
+            else "no_provider_calls",
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.usage.to_dict(), "pricing": self.pricing()}
 
 
-def _provider_model_rows(receipts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, str, str | None], list[dict[str, Any]]] = {}
-    for receipt in receipts:
+class _PublicationReceipts:
+    def __init__(self) -> None:
+        self.groups: dict[tuple[str, str, str | None], _ReceiptGroup] = {}
+        self.total = _ReceiptGroup()
+
+    def add(self, receipt: dict[str, Any]) -> None:
         provider, model = receipt.get("provider"), receipt.get("model")
         resolved = receipt.get("locked_model_id") or receipt.get("resolved_model")
         if not isinstance(provider, str) or not isinstance(model, str):
             raise ValueError("provider receipt requires provider and model identity")
         key = (provider, model, resolved if isinstance(resolved, str) else None)
-        groups.setdefault(key, []).append(receipt)
-    rows = []
-    for (provider, model, resolved), group in sorted(
-        groups.items(), key=lambda item: (item[0][0], item[0][1], item[0][2] or "")
-    ):
-        totals = dict.fromkeys(
-            (
-                "input_tokens",
-                "output_tokens",
-                "cached_input_tokens",
-                "reasoning_tokens",
-                "total_tokens",
-            ),
-            0,
-        )
-        complete = True
-        for receipt in group:
-            usage = receipt.get("usage")
-            if not isinstance(usage, dict):
-                complete = False
-                continue
-            for name in totals:
-                value = usage.get(name)
-                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                    totals[name] += value
-                elif name in {"input_tokens", "output_tokens", "total_tokens"}:
-                    complete = False
-        rows.append(
+        if key not in self.groups:
+            self.groups[key] = _ReceiptGroup()
+        self.groups[key].add(receipt)
+        self.total.add(receipt)
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [
             {
                 "provider": provider,
                 "model": model,
                 "resolved_model": resolved,
-                "receipt_count": len(group),
-                "usage": totals,
-                "usage_complete": complete,
-                "pricing": _receipt_pricing(group),
+                **group.to_dict(),
                 "aggregate_leaderboard_eligible": False,
             }
-        )
-    return rows
+            for (provider, model, resolved), group in sorted(
+                self.groups.items(), key=lambda item: (item[0][0], item[0][1], item[0][2] or "")
+            )
+        ]
+
+
+def _receipt_pricing(receipts: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    group = _ReceiptGroup()
+    for receipt in receipts:
+        group.add(receipt)
+    return group.pricing()
+
+
+def _provider_model_rows(receipts: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    projection = _PublicationReceipts()
+    for receipt in receipts:
+        projection.add(receipt)
+    return projection.rows()

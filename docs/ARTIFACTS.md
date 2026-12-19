@@ -449,6 +449,16 @@ Incomplete aggregates expose `known_cost_usd`, incomplete status and no complete
 `cost_usd`; they never imply an unpriced call was free. Receipt aggregation grants
 no aggregate leaderboard eligibility.
 
+The publication aggregate, its provider rows and the official merge report
+`receipt_count`, `usage_complete` and `usage_unavailable_reasons`. Token totals
+are null when there were no receipts, data is missing or counts overflow. A
+measured zero remains zero. Add `separate_reasoning_tokens` to input and output
+tokens to recover the total across providers with different reasoning rules.
+This field counts only the reasoning tokens excluded from output. Re-export
+older bundles from their original artifacts to include this evidence. The
+validator recognizes the original v1 sample format only when no provider rows
+exist and the pricing record explicitly reports no provider calls.
+
 ## Historical validation boundary
 
 Core 0.5.1 tightened terminal outcome and deterministic transition validation.
@@ -501,3 +511,8 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+Publication and official merge fold receipts from one artifact at a time.
+The publication accumulator retains totals per provider, requested model,
+resolved model and distinct cost source, plus the output rows. It releases
+each artifact's full receipts before processing the next batch.
