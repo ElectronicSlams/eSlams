@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
+from eslams.contracts.evidence_time import evidence_time
 from eslams.contracts.integrity import ATTEMPT_KINDS
 from eslams.contracts.pricing import PriceCardReference, validate_price_card_reference
 from eslams.contracts.versions import (
@@ -401,6 +402,26 @@ class ProviderAttemptEvent:
             raise ValueError("; ".join(endpoint_errors))
         if self.attempt_kind not in ATTEMPT_KINDS:
             raise ValueError(f"unsupported attempt_kind {self.attempt_kind!r}")
+        for name, value in (
+            ("shard_index", self.shard_index),
+            ("turn_index", self.turn_index),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        for name, value in (
+            ("case_attempt_index", self.case_attempt_index),
+            ("attempt_index", self.attempt_index),
+        ):
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.http_status is not None and (
+            type(self.http_status) is not int or not 100 <= self.http_status <= 599
+        ):
+            raise ValueError("http_status must be an HTTP status code")
+        if self.latency_ms is not None and (
+            type(self.latency_ms) is not int or self.latency_ms < 0
+        ):
+            raise ValueError("latency_ms must be a non-negative integer")
         if (
             self.case_attempt_index > 1
             and self.attempt_index == 1
@@ -411,26 +432,6 @@ class ProviderAttemptEvent:
             raise ValueError("initial cases cannot use a case_retry attempt")
         if self.status not in {"started", "completed", "failed"}:
             raise ValueError(f"unsupported provider-attempt status {self.status!r}")
-        for name, value in (
-            ("shard_index", self.shard_index),
-            ("turn_index", self.turn_index),
-        ):
-            if isinstance(value, bool) or value < 0:
-                raise ValueError(f"{name} must be a non-negative integer")
-        for name, value in (
-            ("case_attempt_index", self.case_attempt_index),
-            ("attempt_index", self.attempt_index),
-        ):
-            if isinstance(value, bool) or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
-        if self.http_status is not None and (
-            isinstance(self.http_status, bool) or not 100 <= self.http_status <= 599
-        ):
-            raise ValueError("http_status must be an HTTP status code")
-        if self.latency_ms is not None and (
-            isinstance(self.latency_ms, bool) or self.latency_ms < 0
-        ):
-            raise ValueError("latency_ms must be a non-negative integer")
         token_fields: dict[str, Any] = {
             "input_tokens": self.usage.get("input_tokens"),
             "cached_input_tokens": self.usage.get("cached_input_tokens"),
@@ -489,6 +490,7 @@ class ProviderAttemptEvent:
             )
         if not self.request_started_at:
             raise ValueError("request_started_at is required")
+        started = evidence_time(self.request_started_at, "request_started_at")
         if self.status == "started":
             if self.request_completed_at is not None or self.latency_ms is not None:
                 raise ValueError("started events cannot have terminal timing")
@@ -514,6 +516,16 @@ class ProviderAttemptEvent:
                 raise ValueError("started events may resolve only a matching pinned endpoint")
         elif not self.request_completed_at:
             raise ValueError("terminal events require request_completed_at")
+        else:
+            completed = evidence_time(self.request_completed_at, "request_completed_at")
+            if completed < started:
+                raise ValueError("request_completed_at precedes request_started_at")
+            # Wall-clock evidence can be recorded with whole-second precision.
+            elapsed_ms = (completed - started).total_seconds() * 1000
+            if self.latency_ms is not None and not (
+                elapsed_ms - 1000 < self.latency_ms < elapsed_ms + 1000
+            ):
+                raise ValueError("latency_ms conflicts with recorded request timestamps")
         if self.status == "failed" and not self.error_class:
             raise ValueError("failed events require error_class")
         if self.status == "completed" and self.error_class is not None:
@@ -605,9 +617,9 @@ def provider_attempt_event_id(
 
     if not physical_run_id or not logical_action_id:
         raise ValueError("physical_run_id and logical_action_id are required")
-    if isinstance(case_attempt_index, bool) or case_attempt_index < 1:
+    if type(case_attempt_index) is not int or case_attempt_index < 1:
         raise ValueError("case_attempt_index must be a positive integer")
-    if isinstance(attempt_index, bool) or attempt_index < 1:
+    if type(attempt_index) is not int or attempt_index < 1:
         raise ValueError("attempt_index must be a positive integer")
     return sha256_json(
         {

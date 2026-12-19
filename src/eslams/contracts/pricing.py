@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from eslams.contracts.evidence_time import evidence_time
 from eslams.contracts.versions import PRICE_CARD_REFERENCE_SCHEMA_VERSION
 
 _SHA256_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -25,6 +26,10 @@ class PriceCardReference:
     schema_version: str = PRICE_CARD_REFERENCE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        if self.effective_at is not None:
+            evidence_time(self.effective_at, "effectiveAt")
+        if self.retrieved_at is not None:
+            evidence_time(self.retrieved_at, "retrievedAt")
         if not self.rate_card_id:
             raise ValueError("rate_card_id is required")
         if not _SHA256_PATTERN.fullmatch(self.rate_card_hash):
