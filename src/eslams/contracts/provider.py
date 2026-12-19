@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
+from eslams.contracts.evidence_time import evidence_time
 from eslams.contracts.integrity import ATTEMPT_KINDS
 from eslams.contracts.pricing import PriceCardReference, validate_price_card_reference
 from eslams.contracts.versions import (
@@ -489,6 +490,7 @@ class ProviderAttemptEvent:
             )
         if not self.request_started_at:
             raise ValueError("request_started_at is required")
+        started = evidence_time(self.request_started_at, "request_started_at")
         if self.status == "started":
             if self.request_completed_at is not None or self.latency_ms is not None:
                 raise ValueError("started events cannot have terminal timing")
@@ -514,6 +516,16 @@ class ProviderAttemptEvent:
                 raise ValueError("started events may resolve only a matching pinned endpoint")
         elif not self.request_completed_at:
             raise ValueError("terminal events require request_completed_at")
+        else:
+            completed = evidence_time(self.request_completed_at, "request_completed_at")
+            if completed < started:
+                raise ValueError("request_completed_at precedes request_started_at")
+            # Wall-clock evidence can be recorded with whole-second precision.
+            elapsed_ms = (completed - started).total_seconds() * 1000
+            if self.latency_ms is not None and not (
+                elapsed_ms - 1000 < self.latency_ms < elapsed_ms + 1000
+            ):
+                raise ValueError("latency_ms conflicts with recorded request timestamps")
         if self.status == "failed" and not self.error_class:
             raise ValueError("failed events require error_class")
         if self.status == "completed" and self.error_class is not None:

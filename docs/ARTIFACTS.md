@@ -501,3 +501,14 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+## Evidence timestamps
+
+Artifact signatures, provider attempt events and price-card references use an
+explicit UTC offset or Z, seconds and optionally up to six decimal places.
+Core rejects ambiguous local time, unknown offsets and unrepresentable leap
+seconds. Signed time must be at or after creation, with up to 60 seconds of
+future clock skew. A timestamp check by itself conveys no signing authority.
+
+Provider completion cannot precede the request in UTC. Latency in milliseconds
+must agree within one second to accommodate whole-second timestamps.

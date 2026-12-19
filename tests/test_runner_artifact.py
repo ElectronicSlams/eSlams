@@ -438,7 +438,7 @@ def test_validator_reads_legacy_hmac_artifact_as_untrusted(tmp_path: Path, monke
         "signature_version": "eslams-runner-signature-v1",
         "algorithm": "hmac-sha256",
         "key_id": "legacy-key",
-        "signed_at": "2026-06-10T00:00:00Z",
+        "signed_at": manifest["created_at"],
         "artifact_version": manifest["artifact_version"],
         "artifact_id": manifest["artifact_id"],
         "run_id": manifest["run_id"],
@@ -458,7 +458,7 @@ def test_validator_reads_legacy_hmac_artifact_as_untrusted(tmp_path: Path, monke
                 "status": "signed",
                 "algorithm": "hmac-sha256",
                 "key_id": "legacy-key",
-                "signed_at": "2026-06-10T00:00:00Z",
+                "signed_at": manifest["created_at"],
                 "signed_payload": signed_payload,
                 "signature": f"hmac-sha256:{signature}",
             }

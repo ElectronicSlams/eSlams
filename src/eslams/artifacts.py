@@ -29,6 +29,7 @@ from eslams.contracts.artifact import (
     PublicArtifactManifest,
     PublicResultSummary,
 )
+from eslams.contracts.evidence_time import signature_time_errors
 from eslams.contracts.provider import provider_receipt_validation_errors
 from eslams.contracts.replay import PublicReasoningRow, PublicReplayManifest, ReplayParticipant
 from eslams.contracts.safety import scan_public_payload
@@ -2417,6 +2418,8 @@ def _validate_signed_runner_signature(
     if not isinstance(signed_at, str) or not signed_at:
         errors.append("runner signature signed_at must be a non-empty string")
         signed_at = None
+    else:
+        errors.extend(signature_time_errors(manifest.get("created_at"), signed_at))
     if not isinstance(signed_payload, dict):
         errors.append("runner signature signed_payload must be a JSON object")
     if not isinstance(signature_value, str) or not signature_value.startswith(
@@ -2497,6 +2500,8 @@ def _validate_legacy_runner_signature(
     if not isinstance(signed_at, str) or not signed_at:
         errors.append("runner signature signed_at must be a non-empty string")
         signed_at = None
+    else:
+        errors.extend(signature_time_errors(manifest.get("created_at"), signed_at))
     if not isinstance(signed_payload, dict):
         errors.append("runner signature signed_payload must be a JSON object")
     if not isinstance(signature_value, str) or not signature_value.startswith(

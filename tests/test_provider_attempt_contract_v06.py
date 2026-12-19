@@ -280,3 +280,18 @@ def _event() -> ProviderAttemptEvent:
         wrapper_version="legal_action_v1:1.0.0",
         request_started_at="2026-07-31T12:00:00Z",
     )
+
+
+def test_attempt_timestamp_order_is_absolute_and_matches_wall_time():
+    started = replace(_event(), request_started_at="2026-11-01T01:59:59-04:00")
+    completed = replace(
+        started, status="completed", request_completed_at="2026-11-01T01:00:00-05:00",
+        latency_ms=1000,
+    )
+    assert completed.to_dict()["latencyMs"] == 1000
+    with pytest.raises(ValueError, match="precedes"):
+        replace(completed, request_completed_at="2026-11-01T01:00:00-04:00")
+    with pytest.raises(ValueError, match="latency_ms"):
+        replace(completed, latency_ms=3000)
+    with pytest.raises(ValueError, match="request_started_at"):
+        replace(started, request_started_at="2026-11-01T01:59:59")
