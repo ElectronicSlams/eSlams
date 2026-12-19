@@ -1,4 +1,5 @@
 import json
+import runpy
 from pathlib import Path
 
 from eslams.providers.registry import (
@@ -127,3 +128,15 @@ def test_registry_merges_local_overrides(tmp_path: Path):
     assert record.supported_reasoning_modes == ["none"]
     assert record.accepted_control_fields == ["reasoning_effort"]
     assert record.sources == ["local-override"]
+
+
+def test_documented_registry_matches_packaged_catalogue():
+    root = Path(__file__).resolve().parents[1]
+    rows = load_provider_registry().list_models()
+    namespaces = {row.provider for row in rows}
+    count = f"{len(rows):,} model rows across {len(namespaces)} provider namespaces"
+    for path in ("README.md", "docs/REGISTRY_AVAILABLE_MODELS.md"):
+        assert count in " ".join((root / path).read_text(encoding="utf-8").split())
+    generator = runpy.run_path(str(root / "scripts/render_provider_registry_docs.py"))
+    inventory = root / "docs/REGISTRY_AVAILABLE_MODELS.md"
+    assert inventory.read_text(encoding="utf-8") == generator["render"]()

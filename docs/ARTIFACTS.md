@@ -6,7 +6,12 @@ Public replay/publication exports and uploaded replay fixture generation require
 a new output directory. They refuse existing destinations, the working directory
 and its ancestors, Git checkouts, symlinks and input/output containment. They
 stage the export and install it after success. Choose a separate destination
-outside the input tree; an input or validation failure preserves existing data.
+outside the input tree. An input or validation failure preserves existing data.
+
+The hidden sibling `.<destination>.eslams-output.lock` remains after the OS
+lock is released. Leave this guard in place so concurrent writers use the same
+file. A publication stages its nested replays under the bundle's outer guard.
+The guard stays outside the bundle and its object inventory.
 
 Replay and golden file exports refuse existing files unless `--overwrite` is
 explicit. Replay never replaces the source artifact or its members, including

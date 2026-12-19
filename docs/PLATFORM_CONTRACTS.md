@@ -357,7 +357,7 @@ Preflight without requiring network calls or credentials:
 eslams providers preflight --provider openai --model gpt-5-mini --arena tic-tac-toe
 ```
 
-This returns `preflight_mode: registry_only` and is never an account
+This returns `preflight_mode: configuration_only` and is never an account
 availability claim. Add `--live` for account model discovery where supported,
 one minimal inference, action parsing, and usage extraction. Platform must gate
 launches on the individual live checks it requires, not on registry metadata.
@@ -442,7 +442,7 @@ eslams plan public-match --request request.json --json
 ```
 
 The public registry grants no `official_eval` eligibility. The CLI
-`plan official --suite public-smoke` fails if no eligible models are selected;
+`eslams plan official --suite public-smoke --providers openai --arenas tic-tac-toe --json` fails if no eligible models are selected;
 capability flags require explicit trusted eligibility evidence and are not inferred
 from an API model list. The Python `official_plan` helper can return an empty
 diagnostic envelope, which cannot be used as a publication plan. `public-smoke`

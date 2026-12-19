@@ -16,8 +16,8 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     """Commit a completed export to a new directory on the same filesystem.
 
     Existing outputs are deliberately refused. The sibling lock prevents two
-    Core exporters from racing to install the same destination. Cleanup owns
-    only the lock and temporary directory created by this invocation.
+    Core exporters from racing to install the same destination. Release the OS
+    lock but retain its guard file so all writers share the same inode.
     """
     if output.is_symlink():
         raise ValueError("output directory must not be a symlink")
