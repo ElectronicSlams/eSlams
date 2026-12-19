@@ -993,6 +993,19 @@ def _normalize_validation_profile(profile: str, artifact_dir: Path) -> str:
     return normalized
 
 
+def _check_file_entry(
+    path: Path, entry: dict[str, Any], errors: list[str], *, unhashed: bool = False
+) -> None:
+    """Both tables describe exact bytes, even for files outside artifact_id."""
+    label = ("unhashed file " if unhashed else "") + entry["path"]
+    byte_count = entry.get("bytes")
+    if type(byte_count) is not int or byte_count < 0 or byte_count != path.stat().st_size:
+        errors.append(f"byte count mismatch for {label}")
+    digest = entry.get("sha256")
+    if not isinstance(digest, str) or digest != sha256_file(path):
+        errors.append(f"hash mismatch for {label}")
+
+
 def _validate_file_table(
     artifact_dir: Path,
     manifest: dict[str, Any],
@@ -1016,21 +1029,26 @@ def _validate_file_table(
         if file_path is None or not file_path.is_file():
             errors.append(f"manifest file missing on disk: {entry['path']}")
             continue
-        expected = entry.get("sha256")
-        actual = sha256_file(file_path)
-        if expected != actual:
-            errors.append(f"hash mismatch for {entry['path']}")
+        if entry["path"] in UNHASHED_FILE_PATHS or entry["path"] in {
+            "manifest.json", RUNNER_SIGNATURE_PATH,
+        }:
+            errors.append(f"reserved manifest file entry: {entry['path']}")
+        _check_file_entry(file_path, entry, errors)
     unhashed_paths = _validate_unhashed_file_table(artifact_dir, manifest, errors)
     actual_paths = {
         path.relative_to(artifact_dir).as_posix()
         for path in _artifact_file_paths(artifact_dir)
     }
     actual_payload_paths = {
-        rel for rel in actual_paths if rel != "manifest.json" and not rel.startswith("signatures/")
+        rel for rel in actual_paths if rel not in {"manifest.json", RUNNER_SIGNATURE_PATH}
     }
     for rel in sorted(actual_payload_paths - listed_paths - unhashed_paths):
         errors.append(f"unlisted artifact file: {rel}")
-    expected_artifact_id = sha256_json(sorted(valid_entries, key=lambda item: item["path"]))
+    try:
+        expected_artifact_id = sha256_json(sorted(valid_entries, key=lambda item: item["path"]))
+    except (ValueError, RecursionError):
+        errors.append("manifest.files must contain canonical finite JSON values")
+        return errors
     if manifest.get("artifact_id") != expected_artifact_id:
         errors.append("manifest.artifact_id does not match file table")
     return errors
@@ -1042,8 +1060,6 @@ def _validate_unhashed_file_table(
     errors: list[str],
 ) -> set[str]:
     entries = manifest.get("unhashed_files", [])
-    if entries in (None, []):
-        return set()
     if not isinstance(entries, list):
         errors.append("manifest.unhashed_files must be a list")
         return set()
@@ -1053,6 +1069,9 @@ def _validate_unhashed_file_table(
             errors.append("manifest.unhashed_files contains invalid entry")
             continue
         rel = entry["path"]
+        if rel in paths:
+            errors.append(f"duplicate manifest path: {rel}")
+            continue
         paths.add(rel)
         if rel not in UNHASHED_FILE_PATHS:
             errors.append(f"unsupported unhashed artifact file: {rel}")
@@ -1063,12 +1082,7 @@ def _validate_unhashed_file_table(
         if file_path is None or not file_path.is_file():
             errors.append(f"manifest unhashed file missing on disk: {rel}")
             continue
-        expected = entry.get("sha256")
-        if expected is not None and expected != sha256_file(file_path):
-            errors.append(f"hash mismatch for unhashed file {rel}")
-        expected_bytes = entry.get("bytes")
-        if isinstance(expected_bytes, int) and expected_bytes != file_path.stat().st_size:
-            errors.append(f"byte count mismatch for unhashed file {rel}")
+        _check_file_entry(file_path, entry, errors, unhashed=True)
     return paths
 
 
@@ -2153,7 +2167,7 @@ def _file_entries(artifact_dir: Path) -> list[dict[str, Any]]:
     entries = []
     for path in _artifact_file_paths(artifact_dir):
         rel = path.relative_to(artifact_dir).as_posix()
-        if rel == "manifest.json" or rel.startswith("signatures/") or rel in UNHASHED_FILE_PATHS:
+        if rel in {"manifest.json", RUNNER_SIGNATURE_PATH} or rel in UNHASHED_FILE_PATHS:
             continue
         entries.append({"path": rel, "sha256": sha256_file(path), "bytes": path.stat().st_size})
     return sorted(entries, key=lambda item: item["path"])
