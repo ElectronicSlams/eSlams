@@ -999,7 +999,7 @@ def _enrich_attempt_receipts(
         receipt_provider = receipt.get("provider")
         receipt_model = receipt.get("locked_model_id") or receipt.get("model")
         row = {
-            **receipt,
+            **copy.deepcopy(receipt),
             "schema_version": "eslams.provider.receipt.v2",
             "event_id": event_id,
             "run_id": run_id,
@@ -1372,16 +1372,17 @@ def _call_agent(
             cancellation_scope(cancellation),
         ):
             ensure_agent_available(agent)
+            # Every dispatch receives its own copy, including synchronous paths.
+            isolated = copy.deepcopy(request)
             if isinstance(agent, UciChessAgent):
                 # This adapter enforces the shared deadline and cancellation itself.
                 # Let it reap the child before returning an interruption.
-                response = agent.act(request)
+                response = agent.act(isolated)
             elif time_budget_ms is not None and cancellation is None and _alarm_supported():
                 with _agent_time_limit(time_budget_ms):
-                    response = agent.act(request)
+                    response = agent.act(isolated)
             else:
                 deadline = current_deadline()
-                isolated = copy.deepcopy(request)
                 response = call_in_thread(
                     agent, lambda: agent.act(isolated), remaining_seconds(deadline),
                 )
@@ -1394,7 +1395,8 @@ def _call_agent(
                 response = ActResponse.from_mapping(response)
             else:
                 response = ActResponse(action=response)
-        response = ActResponse.from_mapping(response.to_dict())
+        # Validate size and shape before retaining a detached response.
+        response = copy.deepcopy(ActResponse.from_mapping(response.to_dict()))
     except ExecutionCancelled as exc:
         markers.extend(["agent_error", "operator_cancelled"])
         response = ActResponse(action=None, metadata={
