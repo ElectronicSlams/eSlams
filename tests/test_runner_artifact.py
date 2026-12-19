@@ -667,3 +667,54 @@ def _refresh_manifest_hashes(artifact_path: Path) -> None:
     manifest["files"] = files
     manifest["artifact_id"] = sha256_json(files)
     manifest_path.write_text(canonical_json(manifest) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("field", ["winner", "primary_score", "scores_by_player"])
+def test_cli_requires_consistent_terminal_evidence(tmp_path, capsys, field):
+    root = Runner().run(RunConfig("tic-tac-toe", seed=3, output_dir=tmp_path)).artifact_path
+    assert main(["validate", str(root), "--summary-json"]) == 0
+    capsys.readouterr()
+    for member in ("scores/score.json", "scores/official_result.json",
+                   "public/public_result_summary.json"):
+        source = root / member
+        value = json.loads(source.read_text(encoding="utf-8"))
+        target = value if field == "winner" else value.get("score", value)
+        target[field] = {"winner": "another-seat", "primary_score": 0.25,
+                         "scores_by_player": {"player_1": 0.25}}[field]
+        source.write_text(canonical_json(value), encoding="utf-8")
+    _refresh_manifest_hashes(root)
+    assert main(["validate", str(root), "--summary-json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["scoring_eligible"] is False
+    assert any(f"score.json {field}" in error for error in report["errors"])
+
+
+@pytest.mark.parametrize(("member", "index", "field"), [
+    ("traces/auditor_trace.jsonl", 0, "turn_id"),
+    ("traces/auditor_trace.jsonl", 0, "action"),
+    ("replay/replay_events.jsonl", 1, "action"),
+    ("replay/replay_events.jsonl", 1, "turn_id"),
+])
+def test_replay_keeps_json_booleans_separate_from_integers(tmp_path, member, index, field):
+    root = Runner().run(RunConfig("tic-tac-toe", agent_1="first-legal",
+                                  output_dir=tmp_path)).artifact_path
+    assert ArtifactValidator().validate(root) == []
+    events = _read_jsonl(root / member)
+    original = events[index][field]
+    assert type(original) is int and original in (0, 1)
+    events[index][field] = bool(original)
+    _write_jsonl(root / member, events)
+    _refresh_manifest_hashes(root)
+    report = ArtifactValidator().validate_report(root)
+    assert report.deterministic_replay.status == "invalid"
+    assert any(field in error for error in report.errors)
+
+
+def test_replay_requires_integer_action_count(tmp_path):
+    root = Runner().run(RunConfig("tic-tac-toe", max_turns=1, output_dir=tmp_path)).artifact_path
+    file = root / "manifest.json"
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    assert manifest["deterministic_replay"]["action_event_count"] == 1
+    manifest["deterministic_replay"]["action_event_count"] = True
+    file.write_text(canonical_json(manifest), encoding="utf-8")
+    assert any("action_event_count" in error for error in ArtifactValidator().validate(root))
