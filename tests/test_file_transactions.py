@@ -24,6 +24,7 @@ from eslams.official import merge_official_results
 from eslams.output import staged_file, write_text_file
 from eslams.output_lock import output_lock
 from eslams.planning import battlefield_plan
+from eslams.replay import _write_replay
 from eslams.runner import RunConfig, Runner
 
 
@@ -211,3 +212,13 @@ def test_config_and_output_reject_special_file_metadata(tmp_path, monkeypatch, c
     assert main(["plan", "public-match", "--request", str(file)]) == 1
     assert main(["bench", *_bench(file), "--overwrite"]) == 1
     assert capsys.readouterr().err.count("regular file") == 3
+
+
+def test_direct_replay_fixture_creates_parent_and_embedded_writer_has_no_guard(tmp_path):
+    destination = tmp_path / "examples" / "preview.html"
+    assert _write_replay(destination, [{"run_id": "preview"}]) == destination
+    assert _guard(destination).is_file()
+    assert destination.read_text().startswith("<!doctype html>")
+    artifact = Runner().run(RunConfig("tic-tac-toe", output_dir=tmp_path / "runs"))
+    assert (artifact.expanded_path / "replay/index.html").is_file()
+    assert not list(artifact.expanded_path.rglob("*.eslams-output.lock"))
