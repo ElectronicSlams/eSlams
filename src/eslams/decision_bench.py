@@ -12,6 +12,7 @@ from typing import Any
 from eslams.arenas import registry
 from eslams.decision_agent import DecisionAgent
 from eslams.decisions import DecisionError
+from eslams.json_output import display_json
 from eslams.protocol import ActRequest, make_act_request
 from eslams.providers.decisions import API, NativeChoices, WireRequest, WireResponse
 
@@ -40,7 +41,7 @@ def synthetic(request: WireRequest, *, timeout: float) -> WireResponse:
         reply["answers"] = [{**answer, "name": name, "probabilities": values}]
     else:
         reply["answers"] = {name: {**answer, "probabilities": dist}}
-    return WireResponse(200, json.dumps(reply).encode())
+    return WireResponse(200, display_json(reply).encode())
 
 
 def fixture(game: str) -> ActRequest:
@@ -129,7 +130,7 @@ def decision_load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     for api in API:
         for game in ("tic-tac-toe", "chess"):
             row = measure(api, game, args.iterations, args.concurrency, args.fault_every)
-            print(json.dumps(row, sort_keys=True))
+            print(display_json(row, sort_keys=True))
             failures = args.iterations // args.fault_every if args.fault_every else 0
             ok &= row["timeouts"] == (failures + 1) // 2 and row["errors"] == failures // 2
     return 0 if ok else 1

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from statistics import quantiles
 from time import perf_counter_ns
@@ -15,6 +14,7 @@ from eslams.arena import registry
 from eslams.arena_transport import deserialize_state, serialize_state
 from eslams.core_contract import observation_for_view
 from eslams.hashing import canonical_json
+from eslams.json_output import display_json
 
 
 def arena_step_benchmark(
@@ -58,10 +58,12 @@ def main(argv: list[str] | None = None) -> int:
             "iterations": max(1, args.iterations),
             "results": rows,
         }
+        try:
+            data = display_json(payload, sort_keys=True, indent=2)
+        except ValueError as exc:
+            parser.error(str(exc))
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(
-            json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
+        args.json.write_text(data + "\n", encoding="utf-8", newline="\n")
         return 0
     return 1
 
