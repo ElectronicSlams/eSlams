@@ -285,6 +285,26 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
                     "reach that limit; this result is an episode draw, not a claim of "
                     "standard-game or OpenSpiel outcome parity.",
         })
+    if public.game_id == "checkers":
+        help_payload = replace(
+            help_payload,
+            objective="Capture or block the opposing pieces. Red (player 1) moves first.",
+            turn_rules=("Capture when possible. Continue a multiple jump with the same piece.",),
+        )
+    if public.game_id == "go":
+        help_payload = replace(
+            help_payload,
+            objective="Control more area on a 9x9 board. White receives 6.5 komi. "
+                      "Score stones as played without dead-stone removal.",
+            scoring_summary="Two passes or 180 actions score occupied points and surrounded "
+                            "empty area. Captures do not add points.",
+        )
+    if public.game_id == "gomoku":
+        help_payload = replace(
+            help_payload,
+            objective="Freestyle Gomoku awards a win for five or more stones in a row.",
+            scoring_summary="Overlines win. A full board with no line is a draw.",
+        )
     if public.game_id == "negotiation":
         help_payload = replace(
             help_payload,

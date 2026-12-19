@@ -43,14 +43,16 @@ class PublicGameMetadata:
 
 PUBLIC_GAME_CATALOGUE: tuple[PublicGameMetadata, ...] = (
     PublicGameMetadata("chess", "Chess", "board", "standard", "hard", "playable"),
-    PublicGameMetadata("go", "Go", "board", "board_9x9", "hard", "playable"),
+    PublicGameMetadata("go", "Go", "board", "core_compact_9x9_area", "hard", "playable"),
     PublicGameMetadata("connect-four", "Connect Four", "board", "standard", "easy", "playable"),
     PublicGameMetadata("tic-tac-toe", "Tic-Tac-Toe", "board", "standard", "easy", "playable"),
     PublicGameMetadata("othello", "Othello", "board", "standard", "medium", "playable"),
-    PublicGameMetadata("checkers", "Checkers", "board", "standard", "medium", "playable"),
+    PublicGameMetadata(
+        "checkers", "Checkers", "board", "core_compact_red_first", "medium", "playable"
+    ),
     PublicGameMetadata("shogi", "Shogi", "board", "core_compact_shogi", "hard", "playable"),
     PublicGameMetadata("xiangqi", "Xiangqi", "board", "core_compact_xiangqi", "hard", "playable"),
-    PublicGameMetadata("gomoku", "Gomoku", "board", "standard", "medium", "playable"),
+    PublicGameMetadata("gomoku", "Gomoku", "board", "freestyle", "medium", "playable"),
     PublicGameMetadata("hex", "Hex", "board", "standard", "hard", "playable"),
     PublicGameMetadata("mancala", "Mancala", "board", "standard", "easy", "playable"),
     PublicGameMetadata(
