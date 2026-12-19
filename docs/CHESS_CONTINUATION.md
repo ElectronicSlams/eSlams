@@ -119,11 +119,12 @@ digest in the reviewed, admitted and published child claim. A digest binds the
 chosen policy but is not authorization by itself.
 
 For example, an 88-ply source with a 160-ply caller cutoff can explicitly resume
-with 240 while retaining 160 in its immutable source descriptor. Chess already
-terminates at its own 240-ply draw horizon, so this removes an execution cutoff,
-not a chess rule. A child without the new policy still truncates at 160 if the
-board is nonterminal, remains invalid and cannot be treated as a completed game
-or a newly supported continuation source.
+with 240 while retaining 160 in its immutable source descriptor. In Chess
+1.3.0 both values are execution budgets. An unfinished game at either limit
+has `run_truncated`, no outcome and no valid score. It cannot be treated as
+a completed game or a newly supported continuation source. The arena version
+and public rules changed, so a source pinned to the earlier rules does not
+qualify for a native-horizon continuation under these rules.
 
 Readers continue to validate historical v1 lineage using its source cutoff.
 Only v2 targets can execute the new policy; v1 lineage cannot carry child budget

@@ -164,8 +164,10 @@ Othello 1.0.1 finishes only when neither seat can place, following the
 [World Othello Federation](https://www.worldothello.org/about/about-othello/othello-rules/official-rules/english).
 Its 120-action runner horizon accommodates 60 placements and intervening passes.
 
-Chess 1.2.0 uses automatic fivefold/75-move draws rather than forcing optional
-claims. `claim-draw` is legal when the current position qualifies; an intended
+Chess 1.3.0 uses a default runner budget of 240 plies. If the board is
+still live at that point the run is truncated and ineligible for scoring.
+A longer explicit run budget allows further play. Automatic fivefold
+repetition and 75-move draws remain distinct from optional claims. `claim-draw` is legal when the current position qualifies; an intended
 move claim uses `claim-draw:<uci>` only when that legal move would produce a
 qualifying repetition or fifty-move position. The intended move is declared,
 not played. Checkmate takes precedence. `legal_uci` and SAN/move descriptors
