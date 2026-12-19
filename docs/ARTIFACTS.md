@@ -508,3 +508,10 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+
+### Retrying progress output
+
+`eslams plan progress` coalesces an immediate retry when the final record
+already contains the same canonical event. A changed record is appended.
+Python callers can opt in with `skip_identical_tail=True`.

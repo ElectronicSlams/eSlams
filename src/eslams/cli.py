@@ -1318,7 +1318,7 @@ def _plan_command(args: argparse.Namespace) -> int:
             elapsed_seconds=args.elapsed_seconds,
             provider_latencies_ms=_int_list(args.provider_latencies_ms),
         )
-        append_progress_event(args.out, payload)
+        append_progress_event(args.out, payload, skip_identical_tail=True)
     elif args.plan_command == "resume-check":
         invariant = ResumeInvariant(
             case_id=args.case_id,

@@ -165,6 +165,14 @@ def test_progress_repairs_missing_delimiter_and_refuses_damaged_tail(tmp_path):
     rows = [json.loads(row) for row in output.read_text().splitlines()]
     assert rows[:2] == [{"event": 1}, {"event": 2}]
     assert rows[2]["plan_hash"] == plan["plan_hash"]
+    before = output.read_bytes()
+    assert main(args) == 0
+    assert output.read_bytes() == before
+    output.write_bytes(before.rstrip(b"\n"))
+    assert main(args) == 0
+    assert output.read_bytes() == before
+    assert main([*args, "--completed-cases", "1"]) == 0
+    assert len(output.read_bytes().splitlines()) == 4
     output.write_bytes(b'{"event":')
     assert main(args) == 1
     assert output.read_bytes() == b'{"event":'

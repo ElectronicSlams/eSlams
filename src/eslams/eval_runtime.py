@@ -174,15 +174,28 @@ def progress_event(
     }
 
 
-def append_progress_event(path: Path, event: dict[str, Any]) -> Path:
+def append_progress_event(
+    path: Path, event: dict[str, Any], *, skip_identical_tail: bool = False,
+) -> Path:
+    """Optionally coalesce an immediate retry within the destination claim."""
     destination = path.absolute()
+    record = canonical_json(event).encode("utf-8")
     with staged_file(destination, overwrite=True) as temporary, temporary.open("wb") as handle:
         if destination.exists():
             with regular_input(destination) as previous:
                 shutil.copyfileobj(previous, handle)
-                if _needs_line_break(previous):
+                length = previous.tell()
+                needs_break = _needs_line_break(previous)
+                if needs_break:
                     handle.write(b"\n")
-        handle.write((canonical_json(event) + "\n").encode("utf-8"))
+                if skip_identical_tail:
+                    expected = record if needs_break else record + b"\n"
+                    if length > len(expected):
+                        expected = b"\n" + expected
+                    previous.seek(max(0, length - len(expected)))
+                    if previous.read(len(expected)) == expected:
+                        return path
+        handle.write(record + b"\n")
     return path
 
 
