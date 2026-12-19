@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from eslams.hashing import canonical_json, sha256_text
-from eslams.nonce_store import NonceStore
+from eslams.nonce_store import NonceStore, NonceStoreError, claim_in_mapping
 
 DEFAULT_SIGNATURE_ALGORITHM = "hmac-sha256"
 MIN_HMAC_SECRET_LENGTH = 32
@@ -340,15 +340,16 @@ def verify_signed_runner_request(
         return
     if seen_nonces is None:
         raise RunnerAuthConfigError("an explicit replay protection backend is required")
-    expired = [nonce for nonce, expiry in seen_nonces.items() if expiry < current_epoch]
-    for nonce in expired:
-        del seen_nonces[nonce]
-    if normalized["nonce"] in seen_nonces:
+    try:
+        accepted = claim_in_mapping(
+            seen_nonces, normalized["nonce"],
+            expires_at=signed_at.timestamp() + config.max_age_seconds,
+            now=current_epoch, max_entries=10000,
+        )
+    except NonceStoreError as exc:
+        raise RunnerRequestAuthError("capacity") from exc
+    if not accepted:
         raise RunnerRequestAuthError()
-    if len(seen_nonces) >= 10000:
-        raise RunnerRequestAuthError("capacity")
-    # Keep the nonce through the entire validity window, including clock skew.
-    seen_nonces[normalized["nonce"]] = signed_at.timestamp() + config.max_age_seconds
 
 
 def _require_hmac_secret(value: str | None, label: str) -> str:

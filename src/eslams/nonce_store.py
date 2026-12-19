@@ -30,6 +30,40 @@ def _validate_claim(nonce: str, expires_at: float, now: float) -> None:
         raise NonceStoreError("replay lifetime has already expired")
 
 
+# Empty identifiers are outside the accepted nonce domain. Keep one metadata
+# entry for the highest expiry removed from each bounded cache. It is never
+# part of user capacity. Do not prune merely because the clock advanced.
+_RETIRED = ""
+_mapping_lock = threading.Lock()
+
+
+def claim_in_mapping(
+    entries: dict[str, float], nonce: str, *, expires_at: float, now: float, max_entries: int,
+) -> bool:
+    """Atomically maintain a bounded caller-owned mapping and its retirement time."""
+    _validate_claim(nonce, expires_at, now)
+    with _mapping_lock:
+        return _claim_locked(entries, nonce, expires_at, now, max_entries)
+
+
+def _claim_locked(
+    entries: dict[str, float], nonce: str, expires_at: float, now: float, max_entries: int,
+) -> bool:
+    retired = entries.get(_RETIRED, -math.inf)
+    if expires_at <= retired or entries.get(nonce, -math.inf) >= now:
+        return False
+    count = len(entries) - int(_RETIRED in entries)
+    if nonce not in entries and count >= max_entries:
+        expired = [key for key, expiry in entries.items() if key and expiry < now]
+        if count - len(expired) >= max_entries:
+            raise NonceStoreError("replay protection capacity is occupied")
+        entries[_RETIRED] = max(retired, max(entries[key] for key in expired))
+        for key in expired:
+            del entries[key]
+    entries[nonce] = expires_at
+    return True
+
+
 class MemoryNonceStore:
     """Bounded atomic single-process backend; not shared across worker processes."""
 
@@ -43,13 +77,7 @@ class MemoryNonceStore:
     def claim(self, nonce: str, *, expires_at: float, now: float) -> bool:
         _validate_claim(nonce, expires_at, now)
         with self._lock:
-            self._entries = {key: expiry for key, expiry in self._entries.items() if expiry >= now}
-            if nonce in self._entries:
-                return False
-            if len(self._entries) >= self.max_entries:
-                raise NonceStoreError("replay protection capacity is occupied")
-            self._entries[nonce] = expires_at
-            return True
+            return _claim_locked(self._entries, nonce, expires_at, now, self.max_entries)
 
 
 class SQLiteNonceStore:
@@ -76,17 +104,20 @@ class SQLiteNonceStore:
                            "(nonce TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
                 db.execute("BEGIN IMMEDIATE")
                 try:
-                    db.execute("DELETE FROM runner_nonces WHERE expires_at < ?", (now,))
-                    exists = db.execute(
-                        "SELECT 1 FROM runner_nonces WHERE nonce = ?", (nonce,),
-                    ).fetchone()
-                    if exists:
+                    known = dict(db.execute(
+                        "SELECT nonce, expires_at FROM runner_nonces WHERE nonce IN (?, ?)",
+                        (nonce, _RETIRED),
+                    ))
+                    retired = known.get(_RETIRED, -math.inf)
+                    if expires_at <= retired or known.get(nonce, -math.inf) >= now:
                         db.commit()
                         return False
                     count = db.execute("SELECT COUNT(*) FROM runner_nonces").fetchone()[0]
-                    if count >= self.max_entries:
-                        raise NonceStoreError("replay protection capacity is occupied")
-                    db.execute("INSERT INTO runner_nonces VALUES (?, ?)", (nonce, expires_at))
+                    count -= int(_RETIRED in known)
+                    if nonce not in known and count >= self.max_entries:
+                        self._retire_expired(db, now, retired, count)
+                    db.execute("INSERT OR REPLACE INTO runner_nonces VALUES (?, ?)",
+                               (nonce, expires_at))
                     db.commit()
                     return True
                 except BaseException:
@@ -94,3 +125,19 @@ class SQLiteNonceStore:
                     raise
         except sqlite3.Error as exc:
             raise NonceStoreError("replay protection database is unavailable") from exc
+
+    def _retire_expired(
+        self, db: sqlite3.Connection, now: float, retired: float, count: int,
+    ) -> None:
+        # Run within the same immediate transaction as the claim. A second
+        # worker must never see the deletion without its retirement record.
+        last, expired = db.execute(
+            "SELECT MAX(expires_at), COUNT(*) FROM runner_nonces "
+            "WHERE nonce != ? AND expires_at < ?", (_RETIRED, now),
+        ).fetchone()
+        if last is None or count - expired >= self.max_entries:
+            raise NonceStoreError("replay protection capacity is occupied")
+        db.execute("INSERT OR REPLACE INTO runner_nonces VALUES (?, ?)",
+                   (_RETIRED, max(retired, last)))
+        db.execute("DELETE FROM runner_nonces WHERE nonce != ? AND expires_at < ?",
+                   (_RETIRED, now))
