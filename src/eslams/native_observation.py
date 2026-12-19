@@ -23,7 +23,7 @@ _SEAT_FIELDS = {
     "hanabi": ("1.1.0", "own_hand_size own_hints visible_partner_hand partner "
                "fireworks discard clues lives"),
     "mahjong": ("1.0.0", "hand wall_count discard_pile hand_counts"),
-    "dou-dizhu": ("1.0.0", "role hand hand_counts last_play passes"),
+    "dou-dizhu": ("1.1.0", "role hand hand_counts last_play passes"),
     "bridge": ("1.0.0", "partnership hand contract declarer current_trick trick_history "
                "tricks hand_counts"),
     "goofspiel": ("1.0.0", "current_prize remaining_hand round_history"),

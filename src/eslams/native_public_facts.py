@@ -78,7 +78,11 @@ _gof = _obj(
 )
 _recorded_play = _nullable(
     _obj(player=_seat, cards=_many(_pattern(_DOU), 20),
-         kind=_one("single", "pair", "triple", "straight", "bomb", "rocket"),
+         kind=_one(
+             "single", "pair", "triple", "straight", "pair_run", "triple_run",
+             "triple_single", "triple_pair", "plane_single", "plane_pair",
+             "quad_singles", "quad_pairs", "bomb", "rocket",
+         ),
          rank=_number(0, 20))
 )
 _TABLE: dict[str, dict[str, Check]] = {
