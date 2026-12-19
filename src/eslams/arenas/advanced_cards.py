@@ -171,6 +171,13 @@ class EuchreArena(Arena):
     }
     max_turns = 16
 
+    def action_reveal_turn(self, state_after: ArenaState) -> int:
+        history = state_after.public_state["history"]
+        if history and history[-1].get("discard_turn") == state_after.turn:
+            # Keep the actual discard in the auditor record only.
+            return self.max_turns + 1
+        return state_after.turn
+
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
         # Keep the same deal for each pair of seeds and alternate the dealer.
@@ -234,7 +241,9 @@ class EuchreArena(Arena):
         elif phase == "discard":
             hands[dealer].remove(action.split(":", 1)[1])
             # Only the dealer sees the card that leaves their hand.
-            history.append({"phase": "discard", "player": dealer})
+            history.append({
+                "phase": "discard", "player": dealer, "discard_turn": state.turn + 1,
+            })
             phase, active = "play", _other(dealer)
         else:
             card = action.split(":", 1)[1]

@@ -69,7 +69,7 @@
       "version": "1.0.0"
     },
     "euchre": {
-      "sha256": "d3cda11326320b853c7dc0dd56d6a5010a8ab28ba40fed4a1e72559252a5c502",
+      "sha256": "04833a73fc5235d9f474a769b523e40786dc2771a159e9c56618bfc45a09bdd9",
       "version": "1.1.0"
     },
     "first-price-sealed-bid-auction": {

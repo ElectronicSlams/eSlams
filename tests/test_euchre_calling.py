@@ -76,3 +76,51 @@ def test_maker_and_defender_scoring(seed, euchred, points):
     assert (s.outcome["winner"] != maker) is euchred
     assert s.scores[s.outcome["winner"]] == 1
     assert sum(s.outcome["tricks"].values()) == 5
+
+
+def test_dealer_discard_is_absent_from_replay_and_later_agent_history(tmp_path):
+    from eslams.agents import FunctionAgent
+    from eslams.artifacts import ArtifactValidator
+    from eslams.protocol import ActResponse
+    from eslams.runner import RunConfig, Runner
+
+    requests = []
+
+    def choose(request):
+        requests.append(request)
+        if len(requests) <= 2:
+            token = ("call:C", "discard:KD")[len(requests) - 1]
+        else:
+            token = request.legal_actions[0]
+        return ActResponse(action=token, public_explanation=f"Chose {token}")
+
+    result = Runner().run(RunConfig(
+        arena_id="euchre", seed=0, output_dir=tmp_path,
+        agents={p: FunctionAgent(choose) for p in EuchreArena.players},
+    ))
+    assert all("discard:KD" not in str(r.history) for r in requests[2:])
+    assert result.trace_events[1].auditor["action"] == "discard:KD"
+    assert result.trace_events[1].public["action"] is None
+    assert result.trace_events[1].public["public_explanation"] is None
+    assert result.replay_events[2].action is None
+    assert result.replay_events[3].action.startswith("play:")
+    assert ArtifactValidator().validate(result.artifact_path) == []
+
+
+@pytest.mark.usefixtures("arena_session_env")
+def test_discard_is_absent_from_session_and_core_events():
+    from eslams.arena_transport import serialize_state, start_session, step_session
+    from eslams.contracts.versions import CORE_CONTRACT_VERSION
+    from eslams.core_contract import core_step
+
+    a = EuchreArena()
+    state = play(a, a.initial_state(0), "call:C")
+    response = core_step({"coreContractVersion": CORE_CONTRACT_VERSION, "gameId": a.id,
+                          "state": serialize_state(state), "action": "discard:KD"})
+    assert response["ok"] and response["replayEvent"]["payload"]["action"] is None
+    players = {p: {"kind": "human"} for p in a.players}
+    first = start_session(a.id, None, 0, players)
+    picked = step_session(first["session_state"], "player_1", "call:C")
+    result = step_session(picked["session_state"], "player_2", "discard:KD")
+    assert result["accepted"] and result["display_frame"]["action_label"] is None
+    assert all(e["action"] is None and e["action_label"] is None for e in result["events"])
