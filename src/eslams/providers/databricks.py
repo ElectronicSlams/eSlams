@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -22,25 +22,25 @@ def is_databricks(provider: str) -> bool:
     return provider.lower().replace("_", "-") in {"databricks", PROVIDER_ID}
 
 
+_WORKSPACE_ORIGIN = re.compile(
+    r"https://("
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloud\.databricks\.com"
+    r"|adb-[0-9]{1,59}\.[0-9]{1,63}\.azuredatabricks\.net"
+    r"|[0-9]{1,63}\.[0-9]{1,63}\.gcp\.databricks\.com"
+    r")/?",
+    re.ASCII | re.IGNORECASE,
+)
+
+
 def invocation_endpoint(model: str) -> str:
-    """Use the exact operator-selected deployment; never strip catalogue prefixes."""
-    host = os.environ.get(HOST_ENV, "").strip()
-    try:
-        parsed = urlsplit(host)
-        valid = (
-            parsed.scheme == "https" and parsed.hostname is not None
-            and parsed.username is None and parsed.password is None
-            and parsed.port is None and parsed.path in {"", "/"}
-            and "?" not in host and "#" not in host
-            and not any(char.isspace() or ord(char) < 32 for char in host)
-        )
-    except ValueError:
-        valid = False
-    if not valid:
-        raise ValueError("DATABRICKS_HOST must be an HTTPS workspace origin without credentials")
+    """Use a per-workspace origin and the exact operator-selected deployment."""
+    match = _WORKSPACE_ORIGIN.fullmatch(os.environ.get(HOST_ENV, ""))
+    if match is None:
+        raise ValueError("DATABRICKS_HOST must be an HTTPS Databricks workspace origin")
+    host = match.group(1).lower()
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", model):
         raise ValueError("Databricks model must be an explicit serving endpoint name")
-    return f"{host.rstrip('/')}/serving-endpoints/{quote(model, safe='')}/invocations"
+    return f"https://{host}/serving-endpoints/{quote(model, safe='')}/invocations"
 
 
 def normalize_usage(usage: Any) -> dict[str, Any]:

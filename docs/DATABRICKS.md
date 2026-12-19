@@ -13,6 +13,15 @@ The caller must have permission to query the endpoint. Configuration preflight
 validates the host/name without contacting Databricks; it does not attest account
 access. Token values are never stored in receipts.
 
+Use the per-workspace URL shown in the console. Core accepts a deployment label
+under `cloud.databricks.com` on [AWS](https://docs.databricks.com/aws/en/workspace/workspace-details),
+`adb-<id>.<shard>.azuredatabricks.net` on [Azure](https://learn.microsoft.com/azure/databricks/workspace/workspace-details)
+and `<id>.<shard>.gcp.databricks.com` on [GCP](https://docs.databricks.com/gcp/en/workspace/workspace-details).
+IDs and shard numbers in the last two forms are decimal. Hostnames are
+lowercased and a single trailing slash is optional. Custom aliases, legacy
+regional origins and explicit ports are unsupported. The workspace hostname
+is used for routing and is omitted from public receipts.
+
 ```bash
 # Set DATABRICKS_HOST and DATABRICKS_TOKEN in your environment first.
 eslams providers preflight --provider databricks \
