@@ -1698,6 +1698,9 @@ def _post_json(
     if unexpected or (response.is_error and handle_http_errors):
         kind = ("provider_response_schema_mismatch" if unexpected
                 else _provider_error_kind(response.status_code))
+        if unexpected and provider == databricks.PROVIDER_ID:
+            # Preserve the native non-200 invocation classification.
+            kind = "provider_request_rejected"
         if provider in {"google", "gemini"} and _google_invalid_key(response):
             kind = "provider_auth_failed"
         if provider == moonshot.PROVIDER_ID:
