@@ -420,6 +420,18 @@ eslams agent publish \
   --url https://example.com/act
 ```
 
+## Interrupting a command
+
+Ctrl-C exits with code 130. On POSIX, SIGTERM, SIGHUP and SIGQUIT exit with
+codes 143, 129 and 131. During a short installation, the command finishes the
+install or rollback first. Check the explicit run path before retrying.
+An interrupted provider call may already have reached the provider.
+
+The CLI restores a host application's signal handlers and mask on return.
+The sample agent server allows five seconds for Uvicorn to drain active tasks
+on shutdown and returns success after a graceful termination. A hard kill or
+power loss cannot run cleanup.
+
 ## What a Run Produces
 
 Every Core run can produce:

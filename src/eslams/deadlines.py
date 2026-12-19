@@ -15,6 +15,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from typing import Any, overload
 
+from eslams.command_signals import defer_interrupts
+
 _DEADLINE: ContextVar[float | None] = ContextVar("eslams_action_deadline", default=None)
 _RECEIPT_INVOCATION: ContextVar[object | None] = ContextVar(
     "eslams_receipt_invocation", default=None,
@@ -126,12 +128,6 @@ def ensure_agent_available(agent: Any) -> None:
 
 def call_in_thread(agent: Any, function: Callable[[], Any], seconds: float | None) -> Any:
     identity = id(agent)
-    with _CALL_LOCK:
-        if identity in _CALLS:
-            raise TimeoutError("agent still has an unfinished action; late work is quarantined")
-        if not _CALL_CAPACITY.acquire(blocking=False):
-            raise TimeoutError("bounded agent execution capacity is occupied")
-        _CALLS[identity] = agent
     done = threading.Event()
     result: list[Any] = []
     failures: list[BaseException] = []
@@ -149,13 +145,23 @@ def call_in_thread(agent: Any, function: Callable[[], Any], seconds: float | Non
             done.set()
 
     worker = threading.Thread(target=invoke, name="eslams-agent-action", daemon=True)
-    try:
-        worker.start()
-    except BaseException:
+    # A signal inside Thread.start can arrive after the worker has already
+    # released the permit. Defer it until admission and launch are settled.
+    with defer_interrupts():
         with _CALL_LOCK:
-            _CALLS.pop(identity, None)
-            _CALL_CAPACITY.release()
-        raise
+            if identity in _CALLS:
+                raise TimeoutError("agent still has an unfinished action; late work is quarantined")
+            if not _CALL_CAPACITY.acquire(blocking=False):
+                raise TimeoutError("bounded agent execution capacity is occupied")
+            _CALLS[identity] = agent
+        try:
+            worker.start()
+        except BaseException:
+            if worker.ident is None:
+                with _CALL_LOCK:
+                    _CALLS.pop(identity, None)
+                    _CALL_CAPACITY.release()
+            raise
     deadline = time.monotonic() + seconds if seconds is not None else None
     while not done.is_set():
         check_cancelled()
