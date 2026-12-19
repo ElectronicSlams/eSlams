@@ -18,7 +18,13 @@ import chess.engine
 
 from eslams.agents import AgentError
 from eslams.arenas.chess import board_from_fen_and_history
-from eslams.deadlines import action_deadline, check_cancelled, current_deadline, remaining_seconds
+from eslams.deadlines import (
+    ExecutionCancelled,
+    action_deadline,
+    check_cancelled,
+    current_deadline,
+    remaining_seconds,
+)
 from eslams.protocol import ActRequest, ActResponse
 
 _CALLER_STOP: ContextVar[threading.Event | None] = ContextVar(
@@ -197,10 +203,16 @@ class UciChessAgent:
                             _previous(signum, frame)
                             try:
                                 check_cancelled()
+                                task = asyncio.current_task()
+                                if task is None or getattr(task, "cancelling", lambda: 0)() == 0:
+                                    return
+                                # The saved handler cancelled the asyncio task and
+                                # returned. Stop the engine before the blocked
+                                # future.result() can wait for the deadline.
+                                raise ExecutionCancelled("execution cancelled by caller")
                             except BaseException:
                                 stop.set()
                                 raise
-                            return
                         stop.set()
                         raise _TerminationSignal(signum)
                     handler = terminate

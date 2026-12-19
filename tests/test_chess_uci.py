@@ -15,6 +15,7 @@ import pytest
 
 from eslams import RunConfig, Runner, UciChessAgent
 from eslams.agents import AgentError, HttpAgent
+from eslams.deadlines import ExecutionCancelled
 from eslams.protocol import ActRequest, AgentIdentity, ArenaIdentity
 from eslams.runner import RunResult
 
@@ -481,6 +482,66 @@ def test_uci_async_caller_respects_returning_custom_sigterm_handler(tmp_path: Pa
     assert time.monotonic() - started < 5
     assert "operator_cancelled" in result.score.invalid_reason_codes
     assert not result.score.match_valid_for_scoring
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+@pytest.mark.parametrize("signal_name", ["SIGHUP", "SIGTERM"])
+def test_uci_async_caller_stops_when_saved_handler_cancels_task(
+    tmp_path: Path, signal_name: str,
+) -> None:
+    termination_signal = getattr(signal, signal_name)
+    executable = tmp_path / "fake-hang"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    handler_called = threading.Event()
+
+    async def run_from_async_caller() -> None:
+        task = asyncio.current_task()
+        previous = signal.getsignal(termination_signal)
+
+        def cancel_handler(signum: int, frame: object) -> None:
+            handler_called.set()
+            assert task is not None
+            task.cancel()
+
+        signal.signal(termination_signal, cancel_handler)
+        try:
+            UciChessAgent(executable, depth=4).act(_request(budget=30_000))
+        finally:
+            signal.signal(termination_signal, previous)
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), termination_signal)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises((ExecutionCancelled, asyncio.CancelledError)):
+            asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    assert handler_called.is_set()
+    assert time.monotonic() - started < 5
     pid = int((tmp_path / "pid").read_text())
     assert _wait_until_stopped(pid)
 
