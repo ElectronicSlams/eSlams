@@ -86,19 +86,20 @@ def no_secret_examples() -> dict[str, dict[str, Any]]:
         },
         "estimated_remaining_time_seconds": 0.0,
     }
+    invariant = {
+        "case_id": "case-example",
+        "artifact_digest": sha256_json("example-artifact"),
+        "model_id": "mock:legal-action",
+        "suite_fingerprint": sha256_json("example-suite"),
+        "runner_version": RUNNER_VERSION,
+        "plan_hash": plan["plan_hash"],
+    }
     resume = {
         "schema_version": EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION,
         "records": [
             {
-                "resume_key": "resume-key-example",
-                "invariant": {
-                    "case_id": "case-example",
-                    "artifact_digest": "artifact-digest-example",
-                    "model_id": "mock:legal-action",
-                    "suite_fingerprint": "suite-example",
-                    "runner_version": RUNNER_VERSION,
-                    "plan_hash": plan["plan_hash"],
-                },
+                "resume_key": sha256_json(invariant),
+                "invariant": invariant,
                 "artifact_path": "runs/case-example.eslams",
                 "status": "completed",
                 "validation_status": "valid",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,16 @@ class ResumeInvariant:
     suite_fingerprint: str
     runner_version: str
     plan_hash: str
+
+    def __post_init__(self) -> None:
+        for name in ("case_id", "model_id", "runner_version"):
+            text = getattr(self, name)
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f"{name} must be a nonempty string")
+        for name in ("artifact_digest", "suite_fingerprint", "plan_hash"):
+            text = getattr(self, name)
+            if not isinstance(text, str) or not re.fullmatch("sha256:[a-f0-9]{64}", text):
+                raise ValueError(f"{name} must be a full sha256 digest")
 
     @property
     def resume_key(self) -> str:
@@ -68,37 +80,80 @@ def write_resume_checkpoint(path: Path, records: list[ResumeCheckpointRecord]) -
             record.to_dict() for record in sorted(records, key=lambda item: item.invariant.case_id)
         ],
     }
+    checkpoint_records(payload)
+    contents = canonical_json(payload) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(contents, encoding="utf-8", newline="\n")
     return path
+
+
+class _LoadedCheckpoint(dict[str, Any]):
+    """Keep path context local without adding a field to the wire format."""
+
+    def __init__(self, payload: dict[str, Any], directory: Path):
+        super().__init__(payload)
+        self.directory = directory
 
 
 def load_resume_checkpoint(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("resume checkpoint must be a JSON object")
-    if payload.get("schema_version") != RESUME_CHECKPOINT_SCHEMA_VERSION:
-        raise ValueError("resume checkpoint schema_version is unsupported")
-    return payload
+    checkpoint_records(payload)
+    return _LoadedCheckpoint(payload, path.absolute().parent)
 
 
 def should_skip_case(checkpoint: dict[str, Any], invariant: ResumeInvariant) -> bool:
+    from eslams.artifacts import ArtifactValidator
+
     for record in checkpoint_records(checkpoint):
-        if record.get("resume_key") != invariant.resume_key:
+        if record["resume_key"] != invariant.resume_key:
             continue
-        if record.get("status") != "completed":
+        if record["status"] != "completed" or record["validation_status"] != "valid":
             return False
-        if record.get("validation_status") != "valid":
+        if record["invariant"] != invariant.to_dict():
             return False
-        return record.get("invariant") == invariant.to_dict()
+        path = Path(record["artifact_path"])
+        if not path.is_absolute():
+            if not isinstance(checkpoint, _LoadedCheckpoint):
+                return False  # No base directory, so the artifact cannot be verified.
+            path = checkpoint.directory / path
+        try:
+            if path.is_symlink() or not path.name.endswith((".eslams", ".eslams.d")):
+                return False
+            report = ArtifactValidator().validate_report(path)
+        except (OSError, ValueError, zipfile.BadZipFile, RecursionError):
+            return False
+        return report.valid and report.archive_sha256 == invariant.artifact_digest
     return False
 
 
 def checkpoint_records(checkpoint: dict[str, Any]) -> list[dict[str, Any]]:
+    if not isinstance(checkpoint, dict):
+        raise ValueError("resume checkpoint must be a JSON object")
+    if checkpoint.get("schema_version") != RESUME_CHECKPOINT_SCHEMA_VERSION:
+        raise ValueError("resume checkpoint schema_version is unsupported")
     records = checkpoint.get("records")
     if not isinstance(records, list):
-        return []
-    return [record for record in records if isinstance(record, dict)]
+        raise ValueError("resume checkpoint records must be an array")
+    seen: set[str] = set()
+    for index, record in enumerate(records):
+        name = f"resume checkpoint records[{index}]"
+        if not isinstance(record, dict) or not isinstance(record.get("invariant"), dict):
+            raise ValueError(f"{name} must be an object with an invariant")
+        try:
+            invariant = ResumeInvariant(**record["invariant"])
+        except TypeError as exc:
+            raise ValueError(f"{name} has invalid invariant fields") from exc
+        if record.get("resume_key") != invariant.resume_key:
+            raise ValueError(f"{name} resume_key does not match the invariant")
+        if invariant.case_id in seen:
+            raise ValueError(f"{name} contains a duplicate case_id")
+        seen.add(invariant.case_id)
+        for key in ("artifact_path", "status", "validation_status"):
+            if not isinstance(record.get(key), str) or not record[key].strip():
+                raise ValueError(f"{name} requires a nonempty {key}")
+        if not isinstance(record.get("metadata", {}), dict):
+            raise ValueError(f"{name} metadata must be an object")
+    return records
 
 
 def plan_case_ids(plan: dict[str, Any]) -> list[str]:

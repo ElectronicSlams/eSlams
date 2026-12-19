@@ -419,6 +419,27 @@ def _runner_job_request_schema() -> dict[str, Any]:
     return schema
 
 
+def _resume_record_schema() -> dict[str, Any]:
+    text = {"type": "string", "pattern": r"\S"}
+    digest = {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$", "maxLength": 71}
+    fields = {
+        "case_id": text, "model_id": text, "runner_version": text,
+        "artifact_digest": digest, "suite_fingerprint": digest, "plan_hash": digest,
+    }
+    return {
+        "type": "object",
+        "required": ["resume_key", "invariant", "artifact_path", "status", "validation_status"],
+        "properties": {
+            "resume_key": digest, "artifact_path": text, "status": text, "validation_status": text,
+            "metadata": {"type": "object"},
+            "invariant": {
+                "type": "object", "required": list(fields), "properties": fields,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def _schemas() -> dict[str, dict[str, Any]]:
     return {
         **board_recovery_schemas(),
@@ -788,7 +809,7 @@ def _schemas() -> dict[str, dict[str, Any]]:
             required=["schema_version", "records"],
             properties={
                 "schema_version": {"const": EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION},
-                "records": {"type": "array"},
+                "records": {"type": "array", "items": _resume_record_schema()},
             },
         ),
         OFFICIAL_RESULT_SCHEMA_VERSION: _object_schema(
