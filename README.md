@@ -327,7 +327,8 @@ eslams run \
   --on-illegal-action fallback
 ```
 
-CLI options require their full spelling. A repeated `--seat-agent` for the
+CLI options require their full spelling. The run command supports `--out`
+as an explicit alias for `--output-dir`. A repeated `--seat-agent` for the
 same seat is an error. A seat override replaces the corresponding agent
 before configuration checks. The progress line identifies every configured
 seat and groups provider warnings by the seats affected.

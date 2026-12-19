@@ -103,7 +103,12 @@ def _parse_cli(parser: argparse.ArgumentParser, argv: list[str] | None) -> argpa
     start = 0
     for token in tokens:
         sub = next((a for a in active._actions if isinstance(a, argparse._SubParsersAction)), None)
-        if sub is None or token not in sub.choices:
+        if sub is None:
+            break
+        if token not in sub.choices:
+            if not token.startswith("-"):
+                # Let argparse diagnose an unknown command before its options.
+                return parser.parse_args(tokens)
             break
         active = sub.choices[token]
         start += 1
@@ -777,7 +782,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Optional caller action deadline in milliseconds; omitted means unbounded thinking.",
     )
     run.add_argument(
-        "--output-dir",
+        "--output-dir", "--out",
         type=Path,
         default=Path("runs"),
         help="Artifact output directory (default: runs).",
