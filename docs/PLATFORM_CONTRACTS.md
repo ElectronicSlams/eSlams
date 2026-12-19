@@ -441,6 +441,21 @@ eslams plan battlefield --pairs openai:gpt-5-mini,anthropic:claude-sonnet-4-6 --
 eslams plan public-match --request request.json --json
 ```
 
+A public-match request contains `arena_id` and optionally `models`, a list of
+exact `provider:model` strings. An empty or omitted list selects the local
+case. Commas separate battlefield references on the CLI. Model IDs may
+include a route suffix such as `:free`, but may not contain whitespace,
+control characters, quotes, semicolons or pipes. The planner checks adapter
+and model support, preserves the requested model spelling and the regional
+Moonshot route, and reports default credential names without querying them.
+
+Plans are limited to 10,000 cases and 1,024 shards. Equivalent provider
+aliases, ordering and repeated selections produce a single canonical suite.
+The official suite fingerprint includes provider and model selection.
+When loading a plan, Core reconstructs the work with its current registry,
+checks every field and validates the plan digest. Regenerate older plans
+before resuming or publishing if their identity no longer matches.
+
 The public registry grants no `official_eval` eligibility. The CLI
 `plan official --suite public-smoke` fails if no eligible models are selected;
 capability flags require explicit trusted eligibility evidence and are not inferred
