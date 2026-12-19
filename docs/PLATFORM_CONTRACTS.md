@@ -716,3 +716,13 @@ measurement and does not follow from an initial-state pass.
 The Core inputs and acceptance criteria for hosted Labs onboarding are in
 [LABS_PAGE_CONTRACT.md](LABS_PAGE_CONTRACT.md). Local/public/Official custody
 boundaries are in [PUBLIC_CUSTODY.md](PUBLIC_CUSTODY.md).
+
+
+### Unicode in plan and resume identities
+
+Provider keys use Unicode case folding and NFC before alias lookup. Model IDs
+use NFC and preserve case. Composed and decomposed accents refer to one model
+in both battlefield and public-match plans. Newly written resume checkpoints
+use NFC for model and case IDs. All other invariant fields, including the
+artifact digest and plan hash, must still agree exactly. Regenerate older
+plans and checkpoints that used decomposed IDs.

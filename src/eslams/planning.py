@@ -161,7 +161,7 @@ def _check_case_count(models: int, arenas: int) -> None:
 def _provider_key(value: str) -> str:
     if not isinstance(value, str) or not value or value.strip() != value:
         raise ValueError("plan requires known provider namespaces")
-    name = value.lower().replace("_", "-")
+    name = unicodedata.normalize("NFC", value.casefold()).replace("_", "-")
     # The China endpoint is a different route and must not be rewritten.
     if name == "moonshotai-cn":
         return name
@@ -182,6 +182,7 @@ def _models(values: list[str]) -> list[str]:
         if not raw or not model:
             raise ValueError("expected provider:model references")
         provider = _provider_key(raw)
+        model = unicodedata.normalize("NFC", model)
         selected.add(f"{provider}:{model}")
         _check_case_count(len(selected), 1)
     for spec in sorted(selected):

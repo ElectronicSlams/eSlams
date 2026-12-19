@@ -7,6 +7,13 @@ import pytest
 from eslams import planning
 from eslams.cli import main
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.eval_runtime import (
+    ResumeCheckpointRecord,
+    ResumeInvariant,
+    load_resume_checkpoint,
+    should_skip_case,
+    write_resume_checkpoint,
+)
 from eslams.hashing import sha256_json
 from eslams.planning import battlefield_plan, official_plan, public_match_plan, validate_plan
 from eslams.runner import RunConfig, Runner
@@ -163,3 +170,30 @@ def test_order_preserves_native_route_names_but_rejects_non_comma_lists():
     for invalid in ["Novita;DeepInfra", "A|B", "A\tB", '"Novita"', " Foo"]:
         with pytest.raises(ValueError, match="order"):
             ProviderRuntimeConfig(openrouter_provider_order=(invalid,))
+
+
+def test_model_identity_uses_nfc_in_both_plans_and_checkpoint_keys(tmp_path):
+    forms = ["mock:café", "MOCK:cafe\u0301"]
+    plan = battlefield_plan(pairs=forms, arenas=[ARENA])
+    assert plan == battlefield_plan(pairs=forms[:1], arenas=[ARENA])
+    assert plan["case_count_expected"] == 1
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"arena_id": ARENA, "models": forms}), encoding="utf-8")
+    public = public_match_plan(request_path=request)
+    assert public["selected_models"] == ["mock:café"]
+    assert public["case_count_expected"] == 1
+
+    def invariant(name, *, digest="sample"):
+        return ResumeInvariant(
+            case_id=f"round:{name}", model_id=f"mock:{name}", artifact_digest=digest,
+            suite_fingerprint=plan["suite_fingerprint"], runner_version=plan["runner_version"],
+            plan_hash=plan["plan_hash"],
+        )
+
+    path = tmp_path / "checkpoint.json"
+    checkpoint = ResumeCheckpointRecord(invariant("cafe\u0301"), "fixture.eslams")
+    write_resume_checkpoint(path, [checkpoint])
+    restored = load_resume_checkpoint(path)
+    assert should_skip_case(restored, invariant("café"))
+    assert not should_skip_case(restored, invariant("CAFÉ"))
+    assert not should_skip_case(restored, invariant("café", digest="another"))
