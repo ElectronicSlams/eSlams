@@ -43,15 +43,23 @@ from eslams.runner_session import (
     RunnerSessionCapacityError,
     RunnerSessionExists,
     RunnerSessionStore,
-    default_runner_session_store,
 )
+
+DEFAULT_APP_MAX_SESSIONS = 1024
 
 
 def create_runner_app(
     store: RunnerSessionStore | None = None, *, nonce_store: NonceStore | None = None,
     max_request_bytes: int = DEFAULT_REQUEST_BYTES,
+    max_sessions: int | None = None, idle_ttl_seconds: float | None = None,
 ) -> FastAPI:
-    session_store = store or default_runner_session_store
+    """Own one bounded session store per app unless the host supplies one."""
+    if store is not None and (max_sessions is not None or idle_ttl_seconds is not None):
+        raise ValueError("configure session limits on the supplied store")
+    session_store = store if store is not None else RunnerSessionStore(
+        max_sessions=DEFAULT_APP_MAX_SESSIONS if max_sessions is None else max_sessions,
+        idle_ttl_seconds=idle_ttl_seconds,
+    )
     if nonce_store is None:
         database = os.environ.get("ESLAMS_RUNNER_NONCE_DB")
         nonce_store = SQLiteNonceStore(database) if database else MemoryNonceStore()

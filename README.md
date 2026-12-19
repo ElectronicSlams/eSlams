@@ -526,6 +526,15 @@ fields are checked against Python fixtures in CI; see its
 
 ## Arena Session Transport
 
+Each `create_runner_app()` instance owns its session store. It admits 1,024
+sessions by default, then reports HTTP 503 without evicting live sessions.
+Set `max_sessions` and optionally `idle_ttl_seconds` on the factory to choose
+a different policy. Idle expiration is opt-in and skips leased sessions.
+
+For intentional sharing, pass the same `RunnerSessionStore` to each app and
+configure limits on the store itself. An explicitly supplied store keeps
+its own policy, including unbounded capacity if configured that way.
+
 Core v0.3.0 adds a lightweight server-to-server Arena transport for live
 Platform play. It avoids artifact export, replay export, provider setup, and
 runner-heavy startup. Platform owns auth, persistence, model calls, Durable
