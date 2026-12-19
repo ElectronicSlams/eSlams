@@ -268,7 +268,10 @@ def core_step(request: dict[str, Any]) -> dict[str, Any]:
             error=exc.to_dict(),
         )
     except Exception as exc:
-        log.warning("core_step failed for %s: %s", game_id, exc, exc_info=True)
+        log.warning(
+            "core_step failed for %s requestId=%s error=%s",
+            ascii(game_id), ascii(request_id), type(exc).__name__,
+        )
         return _error_response(
             timer=timer,
             game_id=game_id,
