@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -384,34 +385,48 @@ PROJECTION_COUNTERS = (
 )
 
 
-def project_receipt_usage(receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    """Preserve missing and mixed-reasoning usage in aggregate and group rows."""
-    totals = dict.fromkeys(PROJECTION_COUNTERS, 0)
-    separate = 0
-    reasons: set[str] = set()
-    if not receipts:
-        reasons.add("no_provider_calls")
-    for receipt in receipts:
+class ReceiptUsage:
+    """Fold one receipt at a time without retaining the underlying request data."""
+
+    def __init__(self) -> None:
+        self.totals = dict.fromkeys(PROJECTION_COUNTERS, 0)
+        self.separate = 0
+        self.reasons: set[str] = set()
+        self.count = 0
+
+    def add(self, receipt: dict[str, Any]) -> None:
+        self.count += 1
         usage = receipt.get("usage")
         if not isinstance(usage, dict) or not usage:
-            reasons.add("provider_usage_missing")
-            continue
+            self.reasons.add("provider_usage_missing")
+            return
         if not _usage_is_complete(usage) or receipt.get("usage_complete") is False:
-            reasons.add("provider_usage_incomplete")
-            continue
+            self.reasons.add("provider_usage_incomplete")
+            return
         if (usage.get("cached_input_tokens") or 0) > usage["input_tokens"]:
-            reasons.add("provider_usage_malformed")
-            continue
-        for key in totals:
-            totals[key] += usage.get(key) or 0
-            if totals[key] > 2**64 - 1:
-                reasons.add("token_count_out_of_range")
+            self.reasons.add("provider_usage_malformed")
+            return
+        for key in self.totals:
+            self.totals[key] += usage.get(key) or 0
+            if self.totals[key] > 2**64 - 1:
+                self.reasons.add("token_count_out_of_range")
         if usage["reasoning_included_in_output"] is False:
-            separate += usage.get("reasoning_tokens") or 0
-    return {
-        "usage": dict.fromkeys(PROJECTION_COUNTERS) if reasons else totals,
-        "usage_complete": not reasons,
-        "usage_unavailable_reasons": sorted(reasons),
-        "receipt_count": len(receipts),
-        "separate_reasoning_tokens": None if reasons else separate,
-    }
+            self.separate += usage.get("reasoning_tokens") or 0
+
+    def to_dict(self) -> dict[str, Any]:
+        reasons = self.reasons if self.count else {"no_provider_calls"}
+        return {
+            "usage": dict.fromkeys(PROJECTION_COUNTERS) if reasons else dict(self.totals),
+            "usage_complete": not reasons,
+            "usage_unavailable_reasons": sorted(reasons),
+            "receipt_count": self.count,
+            "separate_reasoning_tokens": None if reasons else self.separate,
+        }
+
+
+def project_receipt_usage(receipts: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Preserve missing and mixed-reasoning usage in aggregate and group rows."""
+    projection = ReceiptUsage()
+    for receipt in receipts:
+        projection.add(receipt)
+    return projection.to_dict()

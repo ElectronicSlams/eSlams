@@ -511,3 +511,8 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+Publication and official merge fold receipts from one artifact at a time.
+The publication accumulator retains totals per provider, requested model,
+resolved model and distinct cost source, plus the output rows. It releases
+each artifact's full receipts before processing the next batch.

@@ -151,3 +151,72 @@ def test_legacy_local_projection_requires_explicit_absence_of_calls():
     ):
         _reconcile_usage({**legacy, **value}, [], errors := [])
         assert errors
+
+
+def test_streamed_receipt_totals_do_not_retain_previous_rows():
+    import gc
+    import weakref
+
+    from eslams.publication_export import _PublicationReceipts
+
+    class Row(dict):
+        pass
+
+    projection = _PublicationReceipts()
+    value = Row(receipt(False))
+    value["estimated_cost"] = {"source": "fixture", "cost_usd": 0.5, "status": "ok"}
+    first = weakref.ref(value)
+    projection.add(value)
+    snapshot = projection.total.to_dict()
+    del value
+    gc.collect()
+    assert first() is None
+    projection.add(receipt())
+    assert snapshot["usage"]["total_tokens"] == 18
+    assert snapshot["pricing"]["cost_usd"] == 0.5
+    rows = projection.rows()
+    assert len(rows) == 1 and rows[0]["usage"]["total_tokens"] == 33
+    assert rows[0]["pricing"]["known_cost_usd"] == 0.5
+    assert rows[0]["pricing"]["cost_complete"] is False
+    assert rows[0]["receipt_count"] == 2
+
+
+def test_cli_publication_folds_multiple_artifacts(tmp_path):
+    from eslams.agents import MockProviderAgent
+    from eslams.runner import RunConfig, Runner
+
+    expected = 0
+    runs = tmp_path / "runs"
+    for index in range(3):
+        result = Runner().run(
+            RunConfig(
+                "tic-tac-toe", agent_1=MockProviderAgent(), run_id=f"run-{index}", output_dir=runs
+            )
+        )
+        expected += extract_provider_usage(result.artifact_path)["receipt_count"]
+    bundle = tmp_path / "bundle"
+    assert (
+        main(
+            [
+                "publish",
+                "export",
+                "--kind",
+                "uploaded-replay",
+                "--artifacts",
+                str(runs),
+                "--out",
+                str(bundle),
+            ]
+        )
+        == 0
+    )
+    assert main(["publish", "validate", str(bundle), "--json"]) == 0
+    assert main(["official", "merge", str(runs), "--out", str(tmp_path / "total.json")]) == 0
+    assert json.loads((bundle / "aggregate_usage.json").read_text())["receipt_count"] == expected
+    assert (
+        json.loads((bundle / "provider_model_rows.jsonl").read_text())["receipt_count"] == expected
+    )
+    assert (
+        json.loads((tmp_path / "total.json").read_text())["aggregate_usage"]["receipt_count"]
+        == expected
+    )

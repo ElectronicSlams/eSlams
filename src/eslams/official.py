@@ -8,7 +8,7 @@ from typing import Any
 
 from eslams.artifact_inputs import artifact_inputs
 from eslams.artifacts import ArtifactValidator, extract_provider_receipts, read_member
-from eslams.contracts.usage import project_receipt_usage
+from eslams.contracts.usage import ReceiptUsage
 from eslams.contracts.versions import OFFICIAL_RESULT_SCHEMA_VERSION
 from eslams.hashing import canonical_json
 from eslams.policy import policy_key, policy_label
@@ -17,7 +17,7 @@ from eslams.policy import policy_key, policy_label
 def merge_official_results(run_dir: Path, output_path: Path) -> Path:
     artifacts = artifact_inputs(directory=run_dir)
     rows: list[dict[str, Any]] = []
-    receipts: list[dict[str, Any]] = []
+    usage = ReceiptUsage()
     valid_count = 0
     signature_status_counts: dict[str, int] = {}
     for artifact in artifacts:
@@ -28,7 +28,8 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
         signature_status_counts[validation.signature.status] = (
             signature_status_counts.get(validation.signature.status, 0) + 1
         )
-        receipts.extend(extract_provider_receipts(artifact))
+        for receipt in extract_provider_receipts(artifact):
+            usage.add(receipt)
         rows.append(
             {
                 "artifact": str(artifact),
@@ -44,7 +45,7 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
                 "runner_signature_status": validation.signature.status,
             }
         )
-    projection = project_receipt_usage(receipts)
+    projection = usage.to_dict()
     aggregate_usage = {**projection.pop("usage"), **projection}
     payload = {
         "schema_version": OFFICIAL_RESULT_SCHEMA_VERSION,
