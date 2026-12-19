@@ -75,7 +75,7 @@ def test_preflight_distinguishes_catalogue_namespaces_from_available_adapters(mo
 def test_retry_after_beyond_explicit_deadline_preserves_receipt_without_sleeping(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr("eslams.agents.time.sleep", lambda *a: pytest.fail("must not sleep"))
-    for value in ("86400", "1e300", "Thu, 31 Dec 2099 23:59:59 GMT"):
+    for value in ("86400", "9" * 400, "Thu, 31 Dec 2099 23:59:59 GMT"):
         calls = []
 
         def response(*args, calls=calls, value=value, **kwargs):
@@ -93,11 +93,12 @@ def test_retry_after_beyond_explicit_deadline_preserves_receipt_without_sleeping
         )
         with ThreadPoolExecutor(max_workers=1) as executor:
             attempt = executor.submit(agent.act, _request())
-            with pytest.raises(TimeoutError, match="action deadline"):
+            with pytest.raises(ProviderCallError) as error:
                 attempt.result(timeout=2)
+            assert error.value.error_kind == "provider_rate_limited"
         assert calls == [1]
         assert len(agent.attempt_receipts) == 1
         assert agent.last_receipt["outcome"] == "provider_rate_limited"
         assert agent.last_receipt["retry_after_ms"] <= 86_400_000
-    for value in ("nan", "inf", "-inf", "nonsense"):
+    for value in ("nan", "inf", "-inf", "nonsense", "1e300"):
         assert _retry_after_seconds(httpx.Response(429, headers={"Retry-After": value})) is None

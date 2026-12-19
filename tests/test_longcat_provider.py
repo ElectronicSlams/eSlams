@@ -380,14 +380,14 @@ def test_invalid_rate_delay_hints_do_not_authorize_replay(hint, transport):
 def test_retry_after_header_precedes_body_hint(transport, monkeypatch):
     _, responses = transport
     responses.extend([
-        httpx.Response(429, json=_rate_error(), headers={"Retry-After": "0.25"}),
+        httpx.Response(429, json=_rate_error(), headers={"Retry-After": "1"}),
         httpx.Response(200, json=_wire()),
     ])
     delays = []
     monkeypatch.setattr("eslams.agents.sleep_with_cancellation", delays.append)
     agent = _agent(runtime_config=ProviderRuntimeConfig(max_retries=1))
     agent.act(_request())
-    assert delays == [0.25] and agent.attempt_receipts[0]["retry_after_ms"] == 250
+    assert delays == [1.0] and agent.attempt_receipts[0]["retry_after_ms"] == 1000
 
 
 def test_429_accounting_observations_are_quarantined(transport):
