@@ -72,7 +72,7 @@ def test_cli_does_not_substitute_a_model(monkeypatch, tmp_path, capsys, value):
     assert "explicit nonblank" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("source", ["sent", "canonical", "langchain", "gateway", "gateway_user"])
+@pytest.mark.parametrize("source", ["sent", "canonical", "langchain", "encoded", "secondary"])
 @pytest.mark.parametrize("outcome", [
     "success", "http_error", "malformed", "extended", "partial", "action", "escaped_action",
     "url_encoded_action",
@@ -82,18 +82,13 @@ def test_all_configured_credentials_are_protected_in_every_response_path(
 ):
     monkeypatch.setenv(CUSTOM_ENV, PRIMARY)
     monkeypatch.setenv(API_KEY_ENV, SECONDARY)
-    monkeypatch.setenv("CONTEXTUAL_AI_API_KEY", "langchainCredentialNotUsed12345")
-    gateway_secret = "gatewayCredential%/67890"
-    gateway_user = "gatewayUserCredential12345"
-    runtime = ProviderRuntimeConfig(
-        max_retries=2,
-        gateway_base_url=f"https://{gateway_user}:{quote(gateway_secret, safe='')}@gateway.example",
-    )
-    echoed = {
-        "sent": PRIMARY, "canonical": SECONDARY,
-        "langchain": "langchainCredentialNotUsed12345", "gateway": gateway_secret,
-        "gateway_user": gateway_user,
-    }[source]
+    additional = {
+        "encoded": "encodedCredential%/67890",
+        "secondary": "secondaryCredential12345",
+    }.get(source, "langchainCredentialNotUsed12345")
+    monkeypatch.setenv("CONTEXTUAL_AI_API_KEY", additional)
+    runtime = ProviderRuntimeConfig(max_retries=2, gateway_base_url="https://gateway.example")
+    echoed = {"sent": PRIMARY, "canonical": SECONDARY}.get(source, additional)
     calls = []
 
     def post(url, *, headers, json, **kwargs):
@@ -145,23 +140,18 @@ def test_all_configured_credentials_are_protected_in_every_response_path(
     assert agent.last_receipt["locked_model_id"] is None
     assert not agent.last_receipt["usage"]
     serialized = json.dumps({"public": public, "receipts": agent.attempt_receipts})
-    for credential in (
-        PRIMARY, SECONDARY, "langchainCredentialNotUsed12345", gateway_secret, gateway_user,
-    ):
+    for credential in (PRIMARY, SECONDARY, additional):
         assert credential not in serialized and quote(credential, safe="") not in serialized
 
 
-def test_gateway_query_credentials_are_also_protected(monkeypatch):
-    monkeypatch.setenv(API_KEY_ENV, PRIMARY)
-    monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: httpx.Response(
-        200, json=SUCCESS, headers={"x-request-id": SECONDARY},
-    ))
-    agent = ModelProviderAgent(
-        "contextual-ai", "v2", API_KEY_ENV, runtime_config=ProviderRuntimeConfig(
-            gateway_base_url=f"https://gateway.example?api_key={SECONDARY}",
-        ),
-    )
-    assert agent.act(_request()).metadata["provider_receipt"]["request_id"] is None
+@pytest.mark.parametrize("gateway", [
+    f"https://gateway.example?api_key={SECONDARY}",
+    f"https://example:{SECONDARY}@gateway.example",
+])
+def test_gateway_credentials_are_rejected_before_dispatch(gateway):
+    with pytest.raises(ValueError, match="gateway_base_url") as error:
+        ProviderRuntimeConfig(gateway_base_url=gateway)
+    assert SECONDARY not in str(error.value)
 
 
 def test_discovery_is_offline_and_secondary_key_is_never_auth_fallback(monkeypatch):

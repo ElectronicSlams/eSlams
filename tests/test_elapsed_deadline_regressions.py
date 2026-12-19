@@ -162,6 +162,7 @@ def test_http_bridge_works_inside_an_existing_event_loop_and_after_cancelled_cal
 def test_provider_runtime_deadline_records_failed_attempt(monkeypatch, mode):
     monkeypatch.setenv("OPENAI_API_KEY", "fake-local-key")
     with _server(mode) as (url, _):
+        monkeypatch.setattr("eslams.agents.RESPONSES_ENDPOINT", f"{url}/v1/responses")
         agent = ModelProviderAgent(
             "openai",
             "gpt-test",
@@ -170,8 +171,6 @@ def test_provider_runtime_deadline_records_failed_attempt(monkeypatch, mode):
                 timeout_ms=250,
                 read_timeout_ms=2000,
                 max_retries=2,
-                gateway_base_url=url,
-                gateway_mode="generic_base_url",
             ),
         )
         start = time.monotonic()

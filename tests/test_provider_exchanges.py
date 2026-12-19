@@ -330,7 +330,7 @@ def test_failed_attempt_unverified_usage_and_gateway(tmp_path, monkeypatch):
             "message": "synthetic rejection",
             "metadata": {"usage": {"input_tokens": 4, "output_tokens": 1}},
         },
-        "diagnostic": "sensitive-route-value",
+        "diagnostic": CREDENTIAL,
         "provider_name": "test-route",
         "endpoint_kind": "chat_completions",
     }
@@ -339,10 +339,10 @@ def test_failed_attempt_unverified_usage_and_gateway(tmp_path, monkeypatch):
         monkeypatch,
         httpx.Response(400, json=data),
         gateway_mode="platform_gateway",
-        gateway_base_url="https://example.invalid/?token=sensitive-route-value",
+        gateway_base_url="https://example.invalid/gateway",
     )
     (row,) = _rows(path)
-    assert "sensitive-route-value" not in canonical_json(row)
+    assert CREDENTIAL not in canonical_json(row)
     assert row["raw_usage"] == data["error"]["metadata"]["usage"]
     assert row["usage"]["total_tokens"] == 5
     assert row["usage"]["total_tokens_source"] == "derived_input_plus_output"

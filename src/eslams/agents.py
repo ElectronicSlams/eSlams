@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
-from urllib.parse import unquote_plus, urlparse, urlsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 import httpx
 
@@ -2501,11 +2501,14 @@ def _provider_endpoint(
     default_url: str,
     runtime_config: ProviderRuntimeConfig | None,
 ) -> str:
-    if runtime_config is None or not runtime_config.gateway_base_url:
+    if runtime_config is None or runtime_config.gateway_mode in {"disabled", "direct_provider"}:
         return default_url
-    parsed = urlparse(default_url)
-    path = parsed.path.lstrip("/")
-    return f"{runtime_config.gateway_base_url.rstrip('/')}/{path}"
+    if not runtime_config.gateway_base_url:
+        raise ValueError("gateway_base_url is required for a routed gateway_mode")
+    gateway = urlsplit(runtime_config.gateway_base_url)
+    endpoint = urlsplit(default_url)
+    path = gateway.path.rstrip("/") + "/" + endpoint.path.lstrip("/")
+    return urlunsplit((gateway.scheme, gateway.netloc, path, endpoint.query, ""))
 
 
 def _endpoint_kind(provider: str) -> str:

@@ -104,7 +104,7 @@ def test_bad_or_routed_model_rejected_before_network(model):
     ProviderRuntimeConfig(reasoning_budget_tokens=100),
     ProviderRuntimeConfig(gemini_thinking_budget=0),
     ProviderRuntimeConfig(gateway_base_url="https://example.invalid"),
-    ProviderRuntimeConfig(gateway_mode="generic_base_url"),
+    ProviderRuntimeConfig(gateway_mode="platform_gateway", gateway_base_url="https://x.example"),
     ProviderRuntimeConfig(history_window_turns=1),
     ProviderRuntimeConfig(openrouter_provider_order=("Sakana",)),
 ])
