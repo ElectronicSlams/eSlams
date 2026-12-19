@@ -868,8 +868,9 @@ From a source checkout, generate a separate registry snapshot for review:
 eslams models update --providers openai,anthropic,google,openrouter,bedrock --output model-registry.snapshot.json
 ```
 
-The updater requires a new `--output` file. A provider filter defines the snapshot
-scope; it can produce a smaller inventory. Inspect it before deliberately replacing
+The source-checkout CLI runs the updater in the command process. Stopping
+the command stops the refresh. The updater requires a new `--output` file.
+A provider filter defines the scope and can produce a smaller inventory. Inspect it before deliberately replacing
 checked-in data. It never changes the packaged registry implicitly, and a failed
 source fetch does not produce a successful partial snapshot.
 
