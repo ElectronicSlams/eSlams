@@ -178,13 +178,23 @@ remaining commitments match. They retain their compact ante-based table,
 profiled bet sizes and normalized winner shares; these scores are not net chip
 returns or a full side-pot accounting implementation.
 
-Gin Rummy 1.0.1 computes minimum deadwood from disjoint sets and ace-low runs.
-The stock reaching two cards cancels the hand only after a discard without
-knocking; cancellation awards neither seat points. The declared 80-action
-horizon also cancels without comparing unequal hands. These rules follow the
-[Gettysburg Gin Rummy competition rules](https://cs.gettysburg.edu/~tneller/games/ginrummy/eaai/gin-rummy-rules.pdf).
-This remains a seven-card, single-hand compact variant: no opening upcard passes,
-opponent layoff phase, point bonuses or multi-hand match to 100.
+Gin Rummy 1.1.0 uses a seven-card compact hand. A player who takes the
+top discard must keep that card until a later turn, including when
+knocking. A stock draw has no such restriction.
+
+For a knock, Core chooses disjoint sets and ace-low runs with minimum
+deadwood. Ties use the lowest sequence of card masks in suit and rank
+order, independent of the opponent's cards. Unless the knocker went gin,
+the defender automatically minimizes deadwood across both their own
+melds and extensions to the knocker's melds. Each card counts once. A
+defender with equal or lower deadwood undercuts the knocker. The result
+reports adjusted deadwood and the reduction in `layoff_points`. See
+[Pagat's Gin Rummy rules](https://www.pagat.com/rummy/ginrummy.html).
+
+The stock reaching two cards cancels the hand only after a discard
+without knocking. This and the 80-action horizon award neither seat
+points. The compact game omits opening passes, bonus points and a
+multi-hand match. See the [Gettysburg Gin Rummy competition rules](https://cs.gettysburg.edu/~tneller/games/ginrummy/eaai/gin-rummy-rules.pdf).
 
 Solo benchmark adapters expose only player_1. Their terminal outcome has
 `winner: null` and a boolean `success` field, while numeric reward remains in
