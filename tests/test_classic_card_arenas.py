@@ -48,7 +48,7 @@ def test_crazy_eights_pass_does_not_block_when_opponent_has_wild_eight():
     next_state = arena.apply_action(state, "player_1", "pass")
 
     assert next_state.terminal is False
-    assert next_state.legal_actions_by_player["player_2"] == ["play:8C"]
+    assert next_state.legal_actions_by_player["player_2"] == [f"play:8C:{s}" for s in "CDHS"]
 
     # Retained assertions from test_crazy_eights_allows_eight_as_wild_card.
     arena = CrazyEightsArena()
@@ -63,8 +63,9 @@ def test_crazy_eights_pass_does_not_block_when_opponent_has_wild_eight():
         outcome=None,
     )
 
-    assert state.legal_actions_by_player["player_1"] == ["play:8C"]
-    terminal = arena.apply_action(state, "player_1", "play:8C")
+    assert state.legal_actions_by_player["player_1"] == [f"play:8C:{s}" for s in "CDHS"]
+    terminal = arena.apply_action(state, "player_1", "play:8C:S")
+    assert terminal.public_state["declared_suit"] == "S"
     assert terminal.scores["player_1"] == 1.0
 
 
