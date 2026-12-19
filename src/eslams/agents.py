@@ -13,8 +13,6 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 from urllib.parse import unquote_plus, urlparse, urlsplit
 
@@ -845,10 +843,15 @@ class ModelProviderAgent:
                         self.runtime_config
                     ) and retryable:
                         retry_index += 1
-                        _sleep_before_retry(
-                            self.runtime_config,
-                            retry_after_seconds=exc.retry_after_seconds,
-                        )
+                        try:
+                            _sleep_before_retry(
+                                self.runtime_config,
+                                retry_after_seconds=exc.retry_after_seconds,
+                            )
+                        except _RetryWaitRefused:
+                            # No further attempt was made. Preserve the cause
+                            # already recorded in the physical receipt.
+                            raise exc from None
                         continue
                     raise exc from None
                 self._remember_receipt(
@@ -1691,6 +1694,8 @@ def _post_json(
             runtime_config=runtime_config, status_code=response.status_code,
             retry_after_seconds=retry_after,
         )
+        if retry_after is None and "retry-after" in response.headers:
+            receipt["retry_after_invalid"] = True
         body_retry_permitted = _capture_error_body_observations(
             response, provider=provider, receipt=receipt,
         )
@@ -1919,21 +1924,9 @@ def _provider_error_is_retryable(exc: ProviderCallError) -> bool:
 
 
 def _retry_after_seconds(response: httpx.Response) -> float | None:
-    value = response.headers.get("Retry-After") or response.headers.get("retry-after")
-    if not value:
-        return None
-    try:
-        seconds = float(value)
-        return max(0.0, seconds) if math.isfinite(seconds) else None
-    except ValueError:
-        pass
-    try:
-        parsed: datetime = parsedate_to_datetime(value)
-    except (TypeError, ValueError, IndexError, OverflowError):
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return float(max(0.0, (parsed - datetime.now(timezone.utc)).total_seconds()))
+    from eslams.providers.retry_after import retry_after_seconds
+
+    return retry_after_seconds(response)
 
 
 @contextmanager
@@ -2012,6 +2005,10 @@ def _max_retries(runtime_config: ProviderRuntimeConfig | None) -> int:
     return max(0, runtime_config.max_retries)
 
 
+class _RetryWaitRefused(TimeoutError):
+    """There is no room for a new attempt. The previous response stands."""
+
+
 def _sleep_before_retry(
     runtime_config: ProviderRuntimeConfig | None,
     *,
@@ -2021,8 +2018,10 @@ def _sleep_before_retry(
         if not math.isfinite(retry_after_seconds) or retry_after_seconds < 0:
             raise ValueError("Retry-After must be finite and non-negative")
         deadline = current_deadline()
+        if retry_after_seconds > 86_400:
+            raise _RetryWaitRefused("provider delay exceeds the receipt wait range")
         if deadline is not None and retry_after_seconds >= remaining_seconds(deadline):
-            raise TimeoutError("provider retry delay exceeds the action deadline")
+            raise _RetryWaitRefused("provider retry delay exceeds the action deadline")
         sleep_with_cancellation(retry_after_seconds)
         return
     if runtime_config is None or runtime_config.retry_backoff_ms <= 0:
@@ -2032,7 +2031,7 @@ def _sleep_before_retry(
         delay *= random.uniform(0.5, 1.5)
     deadline = current_deadline()
     if deadline is not None and delay >= remaining_seconds(deadline):
-        raise TimeoutError("configured retry delay exceeds the action deadline")
+        raise _RetryWaitRefused("configured retry delay exceeds the action deadline")
     sleep_with_cancellation(delay)
 
 

@@ -432,6 +432,20 @@ For an official case, use `--profile official-case`. A signature is necessary
 but not sufficient: fallback, agent errors, route mismatch, incomplete
 usage/cost, or a broken trace/replay/receipt join still fails validation.
 
+## Provider retry delays
+
+Core reads [HTTP Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
+as decimal seconds or an HTTP date, using UTC and the rolling 50-year rule
+for two-digit years. The syntactic leap second 23:59:60 rolls to midnight
+without consulting a leap table. This policy applies to HTTP dates only.
+Core uses the longest valid repeated header. Invalid fields leave the
+ordinary backoff in effect unless the adapter has another documented hint.
+Azure uses its millisecond header first.
+
+If the provider requests more than the one-day receipt range or a wait
+cannot fit before the action deadline, Core declines the retry and retains
+the provider error. Actual in-flight timeouts retain their timeout status.
+
 ## Elapsed deadlines
 
 `ProviderRuntimeConfig.timeout_ms` bounds each elapsed request attempt, including

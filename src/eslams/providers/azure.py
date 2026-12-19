@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 import re
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -79,12 +78,9 @@ def endpoint(runtime_config: ProviderRuntimeConfig | None = None) -> str:
 
 
 def retry_after_seconds(response: httpx.Response) -> float | None:
-    value = response.headers.get("retry-after-ms")
-    try:
-        milliseconds = float(value) if value is not None else math.nan
-    except ValueError:
-        return None
-    return milliseconds / 1000 if math.isfinite(milliseconds) and milliseconds >= 0 else None
+    from eslams.providers.retry_after import retry_after_seconds as parse_delay
+
+    return parse_delay(response, milliseconds=True)
 
 
 def is_content_filter_rejection(response: httpx.Response) -> bool:
