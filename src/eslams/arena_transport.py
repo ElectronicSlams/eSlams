@@ -664,7 +664,7 @@ def _normalize_variant(game_slug: str, variant: str | None) -> str:
     public = PUBLIC_GAME_CATALOGUE_BY_ID.get(game_slug)
     if public is None:
         raise KeyError(f"unknown public game {game_slug!r}")
-    if variant is not None and variant not in {"", public.variant}:
+    if variant is not None and variant != public.variant:
         raise ValueError(
             f"unsupported variant {variant!r} for {game_slug!r}; expected {public.variant!r}"
         )
@@ -682,10 +682,10 @@ def _normalize_players(arena_players: tuple[str, ...], players: dict[str, Any]) 
         kind = str(value.get("kind", "")).lower()
         if kind not in {"human", "model"}:
             raise ValueError(f"{player_id}.kind must be 'human' or 'model'")
-        normalized[player_id] = {
-            "kind": kind,
-            "label": str(value.get("label") or player_id),
-        }
+        label = value.get("label", player_id)
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError(f"{player_id}.label must be a nonempty string")
+        normalized[player_id] = {"kind": kind, "label": label}
     extra = sorted(set(players) - set(arena_players))
     if extra:
         raise ValueError(f"unknown player ids: {', '.join(extra)}")

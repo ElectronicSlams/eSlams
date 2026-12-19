@@ -156,6 +156,15 @@ class RunConfig:
             or (self.shard_count is not None and self.shard_index >= self.shard_count)
         ):
             raise ValueError("shard_index must be a nonnegative integer less than shard_count")
+        for name in ("verification_level", "eval_suite_version", "runner_version",
+                     "wrapper_version", "environment"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"--{name.replace('_', '-')} must be a nonempty string")
+        for name in ("suite_id", "suite_fingerprint", "plan_hash", "scoring_policy_version"):
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"--{name.replace('_', '-')} must be nonempty when provided")
         if self.run_id is not None:
             _validate_run_id(self.run_id)
         if self.case_id is not None and (
@@ -167,10 +176,8 @@ class RunConfig:
             ("model_lane_id", self.model_lane_id),
             ("run_job_id", self.run_job_id),
         ):
-            if value is not None and not value:
+            if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{name} cannot be empty")
-        if not self.environment:
-            raise ValueError("environment cannot be empty")
         _validate_failure_policy("on_agent_error", self.on_agent_error)
         _validate_failure_policy("on_illegal_action", self.on_illegal_action)
         if self.execution_profile not in EXECUTION_PROFILES:

@@ -9,6 +9,7 @@ import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from eslams.cli_values import cli_path
 from eslams.hashing import sha256_json
 from eslams.native_artifact import (
     read_native_replay,
@@ -125,13 +126,13 @@ def add_native_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     run.add_argument("--seed", type=int, default=1)
     run.add_argument("--rotate-positions", action="store_true")
     run.add_argument("--memoryless", action="store_true")
-    run.add_argument("--auction-authority-file", type=Path)
-    run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--auction-authority-file", type=cli_path)
+    run.add_argument("--out", type=cli_path, required=True)
     verify = commands.add_parser("verify", help="Validate a versioned native public journal.")
-    verify.add_argument("artifact", type=Path)
+    verify.add_argument("artifact", type=cli_path)
     replay = commands.add_parser("replay", help="Render an offline native public event journal.")
-    replay.add_argument("artifact", type=Path)
-    replay.add_argument("--out", type=Path, required=True)
+    replay.add_argument("artifact", type=cli_path)
+    replay.add_argument("--out", type=cli_path, required=True)
 
 
 def native_cli(args: argparse.Namespace) -> int:
