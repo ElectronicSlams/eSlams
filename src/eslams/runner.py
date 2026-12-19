@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from eslams.agent_versions import encode_agent_versions
 from eslams.agents import HttpAgent, ProviderCallError, create_builtin_agent
 from eslams.arena import Arena, validate_seed
 from eslams.arenas import registry
@@ -1218,10 +1219,10 @@ def _remove_latest_path(path: Path) -> None:
 
 
 def _agent_versions(agents: dict[str, Any]) -> str:
-    return ";".join(
-        f"{player_id}:{getattr(agent, 'id', 'agent')}:{getattr(agent, 'version', '1')}"
+    return encode_agent_versions([
+        [player_id, str(getattr(agent, "id", "agent")), str(getattr(agent, "version", "1"))]
         for player_id, agent in sorted(agents.items())
-    )
+    ])
 
 
 def _match_fingerprint(

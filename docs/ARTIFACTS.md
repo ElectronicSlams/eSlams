@@ -1,5 +1,15 @@
 # eSlams Artifacts
 
+## Agent identities
+
+Use `model_identity_by_player` to read exact participant IDs and versions.
+The compatibility field `agent_version` retains the legacy semicolon-separated
+`player:agent:version` representation for unambiguous values. When a delimiter
+would split an ID or a row, the writer emits `eslams.agent-versions.v2/`
+followed by a compact JSON array of `[player, agent, version]` string triples
+sorted by player. The match fingerprint uses the same representation.
+Existing ambiguous legacy strings cannot recover the original field boundaries.
+
 ## Safe export destinations and archive limits
 
 Public replay/publication exports and uploaded replay fixture generation require
