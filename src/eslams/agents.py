@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hmac
 import json
 import math
 import os
@@ -22,6 +21,8 @@ from typing import Any, Callable
 from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
@@ -162,7 +163,10 @@ _CREDENTIAL_SCOPE: ContextVar[str] = ContextVar("provider_credential_scope", def
 @contextmanager
 def _credential_scope(api_key: str) -> Iterator[None]:
     # Only an opaque, process-local tag crosses the adapter boundary.
-    tag = hmac.digest(_PROCESS_TAG, api_key.encode(), "sha256").hex()
+    tag = HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=_PROCESS_TAG,
+        info=b"eslams.provider-admission.v1",
+    ).derive(api_key.encode()).hex()
     token = _CREDENTIAL_SCOPE.set(tag)
     try:
         yield
