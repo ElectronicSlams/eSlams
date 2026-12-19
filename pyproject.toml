@@ -41,6 +41,8 @@ dev = [
   "twine>=7,<8",
   "hatchling>=1.32.4,<2",
   "editables>=0.5,<1",
+  # Keep preinstalled dev tooling current and build the source-only chess dependency.
+  "setuptools>=84.1.0,<85",
   "tomli>=2.2.1,<3; python_version < '3.11'"
 ]
 

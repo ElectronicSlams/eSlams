@@ -23,7 +23,9 @@ environment and verify its embedded source commit and offline CLI behavior.
 A fresh `python -m pip install -e ".[dev]"` includes Hatchling and supports
 `python -m build --no-isolation`. For a repeatable release check, start in
 a new virtual environment and install the hash-locked tools instead.
-Setuptools bootstraps the source-only chess dependency. Hatchling builds Core.
+Setuptools builds the source-only chess dependency. The dev extra also sets
+a minimum version so older preinstalled copies are upgraded on Python 3.10.
+Hatchling builds Core.
 
 ```bash
 python -m pip install --require-hashes --only-binary=:all: -r scripts/release_tools/bootstrap.txt
