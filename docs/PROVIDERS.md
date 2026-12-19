@@ -412,7 +412,18 @@ officially complete cost also requires a reviewed, hashed
 ```
 
 Pass the JSON file with `--rate-card-reference`. `--rate-card-id` alone is a
-diagnostic label and cannot make cost complete.
+diagnostic label and cannot make cost complete. When only a registry estimate
+is available, an absent reviewed reference produces `rate_card_reference_missing`.
+Observed breakdowns retain that estimate. A supplied reference that does not
+match the receipt produces `rate_card_reference_invalid`.
+
+Token counts and their sums must fit an unsigned 64-bit integer. USD amounts
+are summed as exact decimal values and rounded once per reported total to 12
+places, with ties rounded to even. For a breakdown, any remaining units of
+$0.000000000001 go to the largest fractional remainders, breaking ties by field
+name. Scores and bundle estimates use this same rule. Amounts above 2^53 − 1
+USD or totals that cannot round-trip through a JSON number at this precision
+are unavailable. A published estimate alone does not confer scoring eligibility.
 
 ## Secrets and Diagnostics
 

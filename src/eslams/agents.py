@@ -15,11 +15,13 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from fractions import Fraction
 from typing import Any, Callable
 from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
+from eslams.contracts.costs import rounded_usd, usd_amount, usd_breakdown
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
@@ -3061,7 +3063,6 @@ def _estimated_cost(
             "status": "cost_unavailable",
             "unavailable_reason": "provider_usage_malformed",
         }
-    rates = _pricing_rates(pricing_summary)
     input_tokens = _optional_int(usage.get("input_tokens"))
     output_tokens = _optional_int(usage.get("output_tokens"))
     if input_tokens is None or output_tokens is None:
@@ -3082,65 +3083,36 @@ def _estimated_cost(
         0,
         input_tokens - cache_read_tokens - cache_write_tokens,
     )
-    cache_read_rate = rates.get("cache_read_input_token_cost") or rates.get(
-        "input_cost_per_token",
-        0.0,
-    )
-    cache_write_rate = rates.get("cache_creation_input_token_cost") or rates.get(
-        "input_cost_per_token",
-        0.0,
-    )
-    reasoning_rate = rates.get("output_cost_per_reasoning_token") or rates.get(
-        "output_cost_per_token",
-        0.0,
-    )
     separately_billed_reasoning = reasoning_tokens if reasoning_included is False else 0
-    total = (
-        billable_uncached_input * rates.get("input_cost_per_token", 0.0)
-        + output_tokens * rates.get("output_cost_per_token", 0.0)
-        + cache_read_tokens * cache_read_rate
-        + cache_write_tokens * cache_write_rate
-        + separately_billed_reasoning * reasoning_rate
-    )
+    input_rate = pricing_summary.get("input_cost_per_token", 0.0)
+    output_rate = pricing_summary.get("output_cost_per_token", 0.0)
+    unavailable = {"status": "cost_unavailable", "unavailable_reason": "cost_out_of_range"}
+    components: dict[str, Fraction] = {}
+    for category, count, raw_rate in (
+        ("input", billable_uncached_input, input_rate),
+        ("output", output_tokens, output_rate),
+        ("cache_read_input", cache_read_tokens,
+         pricing_summary.get("cache_read_input_token_cost", input_rate)),
+        ("cache_write_input", cache_write_tokens,
+         pricing_summary.get("cache_creation_input_token_cost", input_rate)),
+        ("reasoning", separately_billed_reasoning,
+         pricing_summary.get("output_cost_per_reasoning_token", output_rate)),
+    ):
+        rate = usd_amount(raw_rate)
+        if rate is None or count > 2**64 - 1:
+            return unavailable
+        components[f"{category}_cost_usd"] = count * rate
+    total = rounded_usd(sum(components.values(), Fraction()))
+    values = usd_breakdown(components)
+    if total is None or None in values.values():
+        return unavailable
     return {
         "status": "ok",
         "source": "registry_rate_card_estimate",
         "currency": pricing_summary.get("currency", "USD"),
-        "cost_usd": round(total, 12),
-        "input_cost_usd": round(
-            billable_uncached_input * rates.get("input_cost_per_token", 0.0),
-            12,
-        ),
-        "cache_read_input_cost_usd": round(
-            cache_read_tokens * cache_read_rate,
-            12,
-        ),
-        "cache_write_input_cost_usd": round(
-            cache_write_tokens * cache_write_rate,
-            12,
-        ),
-        "output_cost_usd": round(
-            output_tokens * rates.get("output_cost_per_token", 0.0),
-            12,
-        ),
-        "reasoning_cost_usd": round(
-            separately_billed_reasoning * reasoning_rate,
-            12,
-        ),
+        "cost_usd": total,
+        **values,
         "reasoning_included_in_output": reasoning_included,
-    }
-
-
-def _pricing_rates(pricing_summary: dict[str, Any]) -> dict[str, float]:
-    return {
-        key: _optional_float(pricing_summary.get(key)) or 0.0
-        for key in (
-            "input_cost_per_token",
-            "output_cost_per_token",
-            "cache_creation_input_token_cost",
-            "cache_read_input_token_cost",
-            "output_cost_per_reasoning_token",
-        )
     }
 
 
