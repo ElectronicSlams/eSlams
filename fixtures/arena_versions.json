@@ -74,7 +74,7 @@
     },
     "first-price-sealed-bid-auction": {
       "sha256": "7561480d082273a572a8fbd9affb6a33aad3b5ec3382d0bd75af8c438f1fe0fd",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     "frozen-lake": {
       "sha256": "ab0ce78532da601d216af59e74d2b3478e1123df9b18e669bd7c9bc5ef87d79e",

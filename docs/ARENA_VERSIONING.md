@@ -67,3 +67,12 @@ changed trajectories and write candidate fingerprints with
 `--write <new-file>`. Review the diff before replacing the baseline. Never
 update a hash at the same version merely to silence a failure. Add targeted
 rules regressions when the trajectories alone do not exercise the bug.
+
+
+### First-price sealed-bid auction 1.2.0
+
+Across any 50 consecutive seeds the two values in 6 through 10 occur in
+every ordered pair, once with each seat receiving tie priority. The first
+ten seeds retain their earlier deals. This deterministic evaluation schedule
+does not hide a value from someone who knows the seed. The separate native
+auction protocol and its custody requirements are unchanged.

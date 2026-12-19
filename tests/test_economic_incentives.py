@@ -1,9 +1,28 @@
+from itertools import product
+
 import pytest
 
 from eslams.arena import registry
 from eslams.artifacts import ArtifactValidator
 from eslams.protocol import ActResponse
 from eslams.runner import RunConfig, Runner
+
+
+@pytest.mark.parametrize("start", [-69, 0, 13])
+def test_auction_covers_every_private_pair_under_both_tie_priorities(start):
+    arena = registry.create("first-price-sealed-bid-auction")
+    seen = set()
+    for seed in range(start, start + 50):
+        initial = arena.initial_state(seed)
+        first = arena.observation_for(initial, "player_1")
+        pending = arena.apply_action(initial, "player_1", 6)
+        second = arena.observation_for(pending, "player_2")
+        assert "valuations" not in first and "valuations" not in second
+        assert second["revealed_bids"] == {}
+        result = arena.apply_action(pending, "player_2", 6)
+        seen.add((first["private_value"], second["private_value"],
+                  result.outcome["allocation_winner"]))
+    assert seen == set(product(range(6, 11), range(6, 11), arena.players))
 
 
 def test_auction_preserves_signed_incentives_neutral_allocation_and_score_winners(tmp_path):

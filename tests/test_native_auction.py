@@ -32,7 +32,7 @@ def test_private_valuation_marginals_remain_uniform_and_unlinked_to_other_seat()
     assert all(sum(pair[seat] == n for pair in pairs) in range(150, 251)
                for seat in range(2) for n in range(6, 11))
     old = registry.create(ARENA)
-    assert old.version == "1.1.0" and arena.rules.version == "2.0.0-native"
+    assert old.version == "1.2.0" and arena.rules.version == "2.0.0-native"
     assert {old.initial_state(i).private_state_by_player["player_2"]["valuation"]
             for i in range(5)} == set(range(6, 11))
 
