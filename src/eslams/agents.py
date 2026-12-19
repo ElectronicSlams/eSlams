@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-import hashlib
+import hmac
 import json
 import math
 import os
@@ -155,14 +155,14 @@ _PROVIDER_SEMAPHORES: weakref.WeakValueDictionary[str, _ProviderSemaphore] = (
 )
 _PROVIDER_RATE_RESERVATIONS: dict[str, float] = {}
 _MAX_RATE_SCOPES = 4096
-_PROCESS_TAG = os.urandom(16)
+_PROCESS_TAG = os.urandom(32)
 _CREDENTIAL_SCOPE: ContextVar[str] = ContextVar("provider_credential_scope", default="")
 
 
 @contextmanager
 def _credential_scope(api_key: str) -> Iterator[None]:
     # Only an opaque, process-local tag crosses the adapter boundary.
-    tag = hashlib.blake2s(api_key.encode(), key=_PROCESS_TAG).hexdigest()
+    tag = hmac.digest(_PROCESS_TAG, api_key.encode(), "sha256").hex()
     token = _CREDENTIAL_SCOPE.set(tag)
     try:
         yield
