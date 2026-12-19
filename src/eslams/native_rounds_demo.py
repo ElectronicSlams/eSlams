@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from io import BytesIO
 from typing import Any
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
@@ -16,7 +17,8 @@ from eslams.arenas import registry
 from eslams.arenas.matrix_games import RockPaperScissorsArena
 from eslams.arenas.poker import LeducHoldemArena, LimitTexasHoldemArena, NoLimitTexasHoldemArena
 from eslams.contracts.versions import NATIVE_MANIFEST_SCHEMA_VERSION
-from eslams.hashing import canonical_json, sha256_json, sha256_text
+from eslams.hashing import canonical_json, canonical_json_with_size, sha256_json, sha256_text
+from eslams.json_tree import check_record_sequence
 from eslams.native_auction import NativeSealedBidAuction
 from eslams.native_observation import closed_fact_bytes, seat_facts
 from eslams.native_public_facts import shared_facts
@@ -81,6 +83,12 @@ class NativeEvent:
     revealed: tuple[str, ...] = ()
     reason: str | None = None
     game_facts_json: str = "{}"
+
+    @cached_property
+    def _public_record(self) -> tuple[str, tuple[int, int, int]]:
+        # The event holds only frozen scalar fields, tuples and encoded facts.
+        # Keep the externally returned dictionaries independent and mutable.
+        return canonical_json_with_size(self.public_document())
 
     def public_document(self) -> dict[str, Any]:
         return {
@@ -268,7 +276,10 @@ class NativeRoundArena:
         events = state.events if history else tuple(
             e for e in state.events if e.round_index == state.round_index
         )
-        digest = sha256_json([e.public_document() for e in events])
+        # Validate each immutable entry once, and charge the full journal at
+        # every turn. This is the same compact JSON array as sha256_json.
+        check_record_sequence(e._public_record[1] for e in events)
+        digest = sha256_text("[" + ",".join(e._public_record[0] for e in events) + "]")
         return NativeObservation(
             self.run_id, seat_id, state.round_index, state.global_actions, state.unit.turn,
             events, digest, legal, cards,

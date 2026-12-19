@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from eslams.json_tree import check_json_tree
+
 PROTOCOL_VERSION = "eslams-act-v1"
 MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_PUBLIC_EXPLANATION_BYTES = 16 * 1024
@@ -274,6 +276,7 @@ def _required_history(value: Any) -> list[dict[str, Any]]:
 def validate_json_payload(value: Any, *, max_bytes: int | None = MAX_RESPONSE_BYTES) -> None:
     """Reject invalid JSON/Unicode and oversized payloads before artifact logging."""
     try:
+        check_json_tree(value)
         encoded = json.dumps(
             value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode("utf-8")

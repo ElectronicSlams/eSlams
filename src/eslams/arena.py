@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import replace
 from typing import Any, Protocol
 
+from eslams.json_tree import check_json_tree
 from eslams.state import ArenaState
 
 
@@ -62,10 +63,10 @@ class Arena(ABC):
         return list(state.legal_actions_by_player.get(player_id, []))
 
     def is_legal(self, state: ArenaState, player_id: str, action: Any) -> bool:
-        return any(
-            _same_json_action(action, candidate)
-            for candidate in self.legal_actions_for(state, player_id)
-        )
+        choices = self.legal_actions_for(state, player_id)
+        check_json_tree(action)
+        check_json_tree(choices)
+        return any(_compare_actions(action, candidate) for candidate in choices)
 
     def failure_action(self, state: ArenaState, player_id: str, reason: str) -> Any | None:
         legal = self.legal_actions_for(state, player_id)
@@ -111,15 +112,21 @@ def solo_state(state: ArenaState) -> ArenaState:
 
 def _same_json_action(left: Any, right: Any) -> bool:
     """Compare JSON action values without Python's bool/int/float equivalence."""
+    check_json_tree(left)
+    check_json_tree(right)
+    return _compare_actions(left, right)
+
+
+def _compare_actions(left: Any, right: Any) -> bool:
     if type(left) is not type(right):
         return False
     if isinstance(left, dict):
         return left.keys() == right.keys() and all(
-            isinstance(key, str) and _same_json_action(value, right[key])
+            isinstance(key, str) and _compare_actions(value, right[key])
             for key, value in left.items()
         )
     if isinstance(left, list):
-        return len(left) == len(right) and all(_same_json_action(a, b) for a, b in zip(left, right))
+        return len(left) == len(right) and all(_compare_actions(a, b) for a, b in zip(left, right))
     if isinstance(left, float):
         return math.isfinite(left) and left == right
     return type(left) in (str, int, bool, type(None)) and left == right

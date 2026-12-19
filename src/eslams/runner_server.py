@@ -37,6 +37,7 @@ from eslams.contracts.security import (
     load_runner_auth_config,
     verify_signed_runner_request,
 )
+from eslams.json_tree import check_json_tree
 from eslams.nonce_store import MemoryNonceStore, NonceStore, NonceStoreError, SQLiteNonceStore
 from eslams.request_limits import DEFAULT_REQUEST_BYTES, RequestBodyLimitMiddleware
 from eslams.runner_session import (
@@ -240,19 +241,27 @@ def _with_signed_state(
 
 
 def _strip_private_state(value: dict[str, Any]) -> dict[str, Any]:
-    stripped: dict[str, Any] = {}
-    for key, item in value.items():
-        if key == "private_state_by_player":
-            continue
-        stripped[key] = _strip_private_value(item)
-    return stripped
+    check_json_tree(value)
+    return _filtered_state(value)
 
 
 def _strip_private_value(value: Any) -> Any:
+    check_json_tree(value)
+    return _filtered_value(value)
+
+
+def _filtered_state(value: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: _filtered_value(item) for key, item in value.items()
+        if key != "private_state_by_player"
+    }
+
+
+def _filtered_value(value: Any) -> Any:
     if isinstance(value, dict):
-        return _strip_private_state(value)
-    if isinstance(value, list):
-        return [_strip_private_value(item) for item in value]
+        return _filtered_state(value)
+    if isinstance(value, (list, tuple)):
+        return [_filtered_value(item) for item in value]
     return value
 
 

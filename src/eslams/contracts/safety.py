@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from eslams.json_tree import check_json_tree
+
 DENIED_KEY_RE = re.compile(
     r"(^|[_.-])"
     r"(private|provider|prompt|response|token|request|header|secret|api[-_]?key|debug|raw)"
@@ -27,6 +29,7 @@ class SafetyIssue:
 def scan_public_payload(payload: Any, *, root: str = "$") -> list[SafetyIssue]:
     """Recursively reject keys that can carry private/provider internals."""
 
+    check_json_tree(payload)
     issues: list[SafetyIssue] = []
     _scan(payload, root=root, issues=issues)
     return issues

@@ -8,13 +8,22 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from eslams.json_tree import check_json_tree
+
 
 def canonical_json(value: Any) -> str:
     """Return deterministic JSON for hashing and signing."""
 
-    return json.dumps(
+    return canonical_json_with_size(value)[0]
+
+
+def canonical_json_with_size(value: Any) -> tuple[str, tuple[int, int, int]]:
+    """Pair canonical text with its validated node, text and nesting counts."""
+    measured = check_json_tree(value)
+    encoded = json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     )
+    return encoded, measured
 
 
 def sha256_text(text: str) -> str:

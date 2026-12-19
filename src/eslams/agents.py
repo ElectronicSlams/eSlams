@@ -34,6 +34,7 @@ from eslams.deadlines import (
 )
 from eslams.hashing import sha256_json
 from eslams.http_io import TotalTimeout, bounded_post, response_observation
+from eslams.json_tree import check_json_tree
 from eslams.model_actions import (
     action_text_matches,
     coerce_action,
@@ -2411,6 +2412,11 @@ _SENSITIVE_RECEIPT_KEYS = {
 
 
 def _sanitize_receipt_value(value: Any) -> Any:
+    check_json_tree(value)
+    return _clean_receipt_tree(value)
+
+
+def _clean_receipt_tree(value: Any) -> Any:
     if value is None or isinstance(value, (int, bool)):
         return value
     if isinstance(value, float):
@@ -2419,14 +2425,14 @@ def _sanitize_receipt_value(value: Any) -> Any:
         redacted = re.sub(r"(?i)\bbearer\s+[^\s,;]+", "Bearer [REDACTED]", value)
         return _sanitize_url_secrets(redacted)
     if isinstance(value, list):
-        sanitized_items = [_sanitize_receipt_value(item) for item in value]
+        sanitized_items = [_clean_receipt_tree(item) for item in value]
         return [item for item in sanitized_items if item is not _DROP_RECEIPT_VALUE]
     if isinstance(value, dict):
         sanitized_dict: dict[str, Any] = {}
         for key, item in value.items():
             if not isinstance(key, str) or _sensitive_receipt_key(key):
                 continue
-            sanitized_item = _sanitize_receipt_value(item)
+            sanitized_item = _clean_receipt_tree(item)
             if sanitized_item is not _DROP_RECEIPT_VALUE:
                 sanitized_dict[key] = sanitized_item
         return sanitized_dict

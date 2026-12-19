@@ -15,6 +15,7 @@ from eslams.contracts.versions import (
     PROVIDER_RECEIPT_SCHEMA_VERSION,
 )
 from eslams.hashing import sha256_json
+from eslams.json_tree import check_json_tree
 
 PROVIDER_OUTCOMES: tuple[str, ...] = (
     "ok",
@@ -837,6 +838,11 @@ def _provider_endpoint_errors(value: object) -> list[str]:
 
 
 def _public_secret_errors(value: Any, *, path: str = "$") -> list[str]:
+    check_json_tree(value)
+    return _walk_secret_errors(value, path=path)
+
+
+def _walk_secret_errors(value: Any, *, path: str) -> list[str]:
     errors: list[str] = []
     if isinstance(value, dict):
         for key, item in value.items():
@@ -845,10 +851,10 @@ def _public_secret_errors(value: Any, *, path: str = "$") -> list[str]:
             if _sensitive_public_key(key_text):
                 errors.append(f"contains sensitive field at {item_path}")
                 continue
-            errors.extend(_public_secret_errors(item, path=item_path))
+            errors.extend(_walk_secret_errors(item, path=item_path))
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            errors.extend(_public_secret_errors(item, path=f"{path}[{index}]"))
+            errors.extend(_walk_secret_errors(item, path=f"{path}[{index}]"))
     elif isinstance(value, str):
         errors.extend(_secret_string_errors(value, path=path))
     return errors
