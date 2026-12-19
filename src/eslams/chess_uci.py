@@ -31,6 +31,27 @@ class _CallerInterrupted(Exception):
     """The synchronous caller that owns this action was interrupted."""
 
 
+class _TerminationSignal(BaseException):
+    """A POSIX termination signal interrupted the synchronous caller."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _resume_termination(signum: int, previous_handler: object) -> None:
+    """Run the caller's saved disposition after engine cleanup finishes."""
+    if callable(previous_handler):
+        previous_handler(signum, None)
+        raise SystemExit(128 + signum)
+    if previous_handler == signal.SIG_IGN:
+        return
+    if hasattr(signal, "SIG_DFL"):
+        signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+    raise SystemExit(128 + signum)
+
+
 def _kill_engine_process_group(transport: asyncio.SubprocessTransport) -> None:
     """Kill the engine and anything it started, not only the direct child (#324).
 
@@ -44,10 +65,11 @@ def _kill_engine_process_group(transport: asyncio.SubprocessTransport) -> None:
     if not isinstance(pid, int) or pid <= 0:
         return
     if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(pid)],
-            capture_output=True, check=False,
-        )
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True, check=False,
+            )
         return
     try:
         os.killpg(pid, signal.SIGKILL)
@@ -129,35 +151,73 @@ class UciChessAgent:
 
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(context.run, run_play)
-        previous_handler = None
-        installed = False
+        previous_handlers: dict[int, object] = {}
+        termination_signal: int | None = None
         if threading.current_thread() is threading.main_thread():
-            try:
-                previous_handler = signal.getsignal(signal.SIGINT)
-
-                def interrupt(signum: int, frame: object) -> None:
-                    stop.set()
-                    raise KeyboardInterrupt
-
-                signal.signal(signal.SIGINT, interrupt)
-                installed = True
-            except (OSError, ValueError):
-                installed = False
+            signal_specs = [signal.SIGINT]
+            if os.name == "posix":
+                for name in ("SIGHUP", "SIGTERM"):
+                    candidate = getattr(signal, name, None)
+                    if candidate is not None:
+                        signal_specs.append(candidate)
+            for sig in signal_specs:
+                try:
+                    previous = signal.getsignal(sig)
+                except (OSError, ValueError):
+                    continue
+                if previous == signal.SIG_IGN:
+                    continue
+                if sig == signal.SIGINT:
+                    def interrupt(
+                        signum: int, frame: object, _previous: object = previous,
+                    ) -> None:
+                        try:
+                            if callable(_previous):
+                                _previous(signum, frame)
+                                return
+                            raise KeyboardInterrupt
+                        finally:
+                            stop.set()
+                    handler = interrupt
+                else:
+                    def terminate(signum: int, frame: object) -> None:
+                        stop.set()
+                        raise _TerminationSignal(signum)
+                    handler = terminate
+                try:
+                    signal.signal(sig, handler)
+                    previous_handlers[sig] = previous
+                except (OSError, ValueError):
+                    continue
         try:
-            return future.result()
-        except BaseException:
-            stop.set()
-            raise
+            try:
+                return future.result()
+            except _TerminationSignal as exc:
+                stop.set()
+                termination_signal = exc.signum
+            except _CallerInterrupted:
+                stop.set()
+                raise KeyboardInterrupt from None
+            except BaseException:
+                stop.set()
+                raise
         finally:
-            if installed:
+            for sig, previous in previous_handlers.items():
                 with contextlib.suppress(OSError, ValueError):
-                    signal.signal(signal.SIGINT, previous_handler)
+                    signal.signal(sig, previous)
             executor.shutdown(wait=True)
+        if termination_signal is not None:
+            previous = previous_handlers.get(
+                termination_signal, getattr(signal, "SIG_DFL", None),
+            )
+            _resume_termination(termination_signal, previous)
+        return None
 
     async def _play(self, board: chess.Board) -> chess.Move | None:
         deadline = current_deadline()
         assert deadline is not None
         stop = _CALLER_STOP.get()
+        remaining_seconds(deadline)
         if stop is not None and stop.is_set():
             raise _CallerInterrupted("UCI engine action interrupted by caller")
         # Windows process creation requires SYSTEMROOT on some hosts.
@@ -173,9 +233,10 @@ class UciChessAgent:
         try:
             while True:
                 # Poll for cooperative cancellation as well as the elapsed deadline.
-                if stop is not None and stop.is_set():
-                    raise _CallerInterrupted("UCI engine action interrupted by caller")
                 timeout = min(0.05, remaining_seconds(deadline))
+                if stop is not None and stop.is_set():
+                    remaining_seconds(deadline)
+                    raise _CallerInterrupted("UCI engine action interrupted by caller")
                 done, _ = await asyncio.wait({search}, timeout=timeout)
                 if done:
                     result = search.result()
@@ -185,11 +246,18 @@ class UciChessAgent:
             search.cancel()
             # Closing a subprocess transport kills the direct child only, so kill
             # the whole engine group first: a wrapper script would otherwise leave
-            # the real engine running. Then await the transport's exit.
-            _kill_engine_process_group(transport)
-            transport.close()
-            await engine.returncode
-            await asyncio.gather(search, return_exceptions=True)
+            # the real engine running. Then await the transport's exit even if the
+            # process-tree helper itself fails (for example taskkill is absent).
+            try:
+                _kill_engine_process_group(transport)
+            except Exception:
+                pass
+            finally:
+                transport.close()
+                try:
+                    await engine.returncode
+                finally:
+                    await asyncio.gather(search, return_exceptions=True)
 
     async def _search(
         self, engine: chess.engine.UciProtocol, board: chess.Board,

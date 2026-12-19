@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -267,3 +268,202 @@ def test_runner_waits_for_interrupted_uci_cleanup(tmp_path: Path, failure: str) 
     finally:
         if trigger is not None:
             trigger.join()
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_cleanup_helper_failure_still_closes_transport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    executable = tmp_path / "fake-e2e4"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys\n"
+        "pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        print('bestmove e2e4', flush=True)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    import eslams.chess_uci as chess_uci
+
+    def failing_cleanup(transport: asyncio.SubprocessTransport) -> None:
+        raise OSError("taskkill missing")
+
+    monkeypatch.setattr(chess_uci, "_kill_engine_process_group", failing_cleanup)
+    assert UciChessAgent(executable, depth=4).act(_request()).action == "e2e4"
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_async_caller_respects_custom_sigint_handler(tmp_path: Path) -> None:
+    executable = tmp_path / "fake-hang"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    handler_called = threading.Event()
+    cancelled = threading.Event()
+
+    async def run_from_async_caller() -> RunResult:
+        previous = signal.getsignal(signal.SIGINT)
+
+        def custom_handler(signum: int, frame: object) -> None:
+            handler_called.set()
+            cancelled.set()
+
+        signal.signal(signal.SIGINT, custom_handler)
+        try:
+            return Runner().run(RunConfig(
+                arena_id="chess",
+                agent_1=UciChessAgent(executable, depth=4),
+                output_dir=tmp_path / "runs",
+                cancellation=cancelled,
+            ))
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    started = time.monotonic()
+    try:
+        result = asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    assert handler_called.is_set()
+    assert time.monotonic() - started < 5
+    assert "operator_cancelled" in result.score.invalid_reason_codes
+    assert not result.score.match_valid_for_scoring
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+@pytest.mark.parametrize("termination_signal", [signal.SIGHUP, signal.SIGTERM])
+def test_uci_caller_termination_signal_stops_engine(
+    tmp_path: Path, termination_signal: int,
+) -> None:
+    engine = tmp_path / "fake-hang"
+    engine.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    engine.chmod(0o700)
+    caller = tmp_path / "caller.py"
+    caller.write_text(
+        "import asyncio, sys\n"
+        "import chess\n"
+        "from pathlib import Path\n"
+        "from eslams import UciChessAgent\n"
+        "from eslams.deadlines import action_deadline\n"
+        "async def main():\n"
+        "    with action_deadline(30_000):\n"
+        "        UciChessAgent(Path(sys.argv[1]), depth=4)._play_sync(chess.Board())\n"
+        "asyncio.run(main())\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    source = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = source + os.pathsep + env.get("PYTHONPATH", "")
+    process = subprocess.Popen(
+        [sys.executable, str(caller), str(engine)],
+        cwd=tmp_path, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            assert process.poll() is None
+            time.sleep(0.01)
+        pid = int((tmp_path / "pid").read_text())
+        # Deliver the termination signal only to the caller process, as a job
+        # control signal does after the engine detached into its own group.
+        os.kill(process.pid, termination_signal)
+        process.wait(timeout=5)
+        assert process.returncode == -termination_signal
+        assert _wait_until_stopped(pid)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+        if process.stderr is not None:
+            process.stderr.close()
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_async_caller_respects_ignored_sigint(tmp_path: Path) -> None:
+    executable = tmp_path / "fake-hang"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+
+    async def run_from_async_caller() -> None:
+        previous = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            with pytest.raises(TimeoutError, match="action deadline"):
+                UciChessAgent(executable, depth=4).act(_request(budget=750))
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    try:
+        asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
