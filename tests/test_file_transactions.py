@@ -54,10 +54,10 @@ def test_both_benchmarks_require_explicit_replacement(tmp_path, capsys):
     assert main(["bench", *_bench(output)]) == 1
     with pytest.raises(SystemExit) as error:
         bench.main(_bench(output))
-    assert error.value.code == 2 and output.read_text() == "previous"
+    assert error.value.code == 2 and output.read_text(encoding="utf-8") == "previous"
     assert main(["bench", *_bench(output), "--overwrite"]) == 0
     assert bench.main([*_bench(output), "--overwrite"]) == 0
-    assert json.loads(output.read_text())["iterations"] == 1
+    assert json.loads(output.read_text(encoding="utf-8"))["iterations"] == 1
 
 
 def test_guard_precedes_expensive_work(tmp_path, monkeypatch, capsys):
@@ -131,7 +131,8 @@ def test_flush_failure_keeps_complete_prior_outputs(tmp_path, monkeypatch, code)
     assert output.read_bytes() == original
     assert load_resume_checkpoint(output)["records"] == []
     append_progress_event(output, {"step": 2})
-    assert [json.loads(row) for row in output.read_text().splitlines()][-1] == {"step": 2}
+    rows = output.read_text(encoding="utf-8").splitlines()
+    assert json.loads(rows[-1]) == {"step": 2}
 
 
 def test_interrupted_registry_refresh_is_retryable(tmp_path, monkeypatch):
@@ -151,7 +152,7 @@ def test_interrupted_registry_refresh_is_retryable(tmp_path, monkeypatch):
             updater.main(args)
     assert not output.exists()
     assert updater.main(args) == 0
-    assert json.loads(output.read_text())["models"]
+    assert json.loads(output.read_text(encoding="utf-8"))["models"]
 
 
 def test_progress_repairs_missing_delimiter_and_refuses_damaged_tail(tmp_path):
@@ -163,7 +164,7 @@ def test_progress_repairs_missing_delimiter_and_refuses_damaged_tail(tmp_path):
     output.write_text('{"event":1}\n{"event":2}')
     args = ["plan", "progress", "--plan", str(source), "--out", str(output)]
     assert main(args) == 0
-    rows = [json.loads(row) for row in output.read_text().splitlines()]
+    rows = [json.loads(row) for row in output.read_text(encoding="utf-8").splitlines()]
     assert rows[:2] == [{"event": 1}, {"event": 2}]
     assert rows[2]["plan_hash"] == plan["plan_hash"]
     before = output.read_bytes()
@@ -218,7 +219,7 @@ def test_direct_replay_fixture_creates_parent_and_embedded_writer_has_no_guard(t
     destination = tmp_path / "examples" / "preview.html"
     assert _write_replay(destination, [{"run_id": "preview"}]) == destination
     assert _guard(destination).is_file()
-    assert destination.read_text().startswith("<!doctype html>")
+    assert destination.read_text(encoding="utf-8").startswith("<!doctype html>")
     artifact = Runner().run(RunConfig("tic-tac-toe", output_dir=tmp_path / "runs"))
     assert (artifact.expanded_path / "replay/index.html").is_file()
     assert not list(artifact.expanded_path.rglob("*.eslams-output.lock"))
