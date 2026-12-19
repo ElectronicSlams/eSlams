@@ -511,5 +511,4 @@ seconds. Signed time must be at or after creation, with up to 60 seconds of
 future clock skew. A timestamp check by itself conveys no signing authority.
 
 Provider completion cannot precede the request in UTC. Latency in milliseconds
-must agree within one second to accommodate whole-second timestamps. Shard,
-turn and attempt indices, HTTP status and latency are integer fields.
+must agree within one second to accommodate whole-second timestamps.

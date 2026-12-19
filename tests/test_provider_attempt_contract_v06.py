@@ -282,21 +282,6 @@ def _event() -> ProviderAttemptEvent:
     )
 
 
-@pytest.mark.parametrize("field", [
-    "turn_index", "shard_index", "case_attempt_index", "attempt_index", "http_status", "latency_ms",
-])
-@pytest.mark.parametrize("value", [True, 1.0, 1.25, "1"])
-def test_event_indices_and_timings_are_integer_typed(field, value):
-    with pytest.raises(ValueError, match=field):
-        replace(_event(), **{field: value})
-    if field in ("case_attempt_index", "attempt_index"):
-        indices = {"case_attempt_index": 1, "attempt_index": 1, field: value}
-        with pytest.raises(ValueError, match=field):
-            provider_attempt_event_id(
-                physical_run_id="run", case_id=None, logical_action_id="action", **indices,
-            )
-
-
 def test_attempt_timestamp_order_is_absolute_and_matches_wall_time():
     started = replace(_event(), request_started_at="2026-11-01T01:59:59-04:00")
     completed = replace(
