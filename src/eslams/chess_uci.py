@@ -18,7 +18,7 @@ import chess.engine
 
 from eslams.agents import AgentError
 from eslams.arenas.chess import board_from_fen_and_history
-from eslams.deadlines import action_deadline, current_deadline, remaining_seconds
+from eslams.deadlines import action_deadline, check_cancelled, current_deadline, remaining_seconds
 from eslams.protocol import ActRequest, ActResponse
 
 _CALLER_STOP: ContextVar[threading.Event | None] = ContextVar(
@@ -43,7 +43,7 @@ def _resume_termination(signum: int, previous_handler: object) -> None:
     """Run the caller's saved disposition after engine cleanup finishes."""
     if callable(previous_handler):
         previous_handler(signum, None)
-        raise SystemExit(128 + signum)
+        return
     if previous_handler == signal.SIG_IGN:
         return
     if hasattr(signal, "SIG_DFL"):
@@ -211,6 +211,7 @@ class UciChessAgent:
                 termination_signal, getattr(signal, "SIG_DFL", None),
             )
             _resume_termination(termination_signal, previous)
+            check_cancelled()
         return None
 
     async def _play(self, board: chess.Board) -> chess.Move | None:

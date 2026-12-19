@@ -363,10 +363,11 @@ def test_uci_async_caller_respects_custom_sigint_handler(tmp_path: Path) -> None
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
-@pytest.mark.parametrize("termination_signal", [signal.SIGHUP, signal.SIGTERM])
+@pytest.mark.parametrize("signal_name", ["SIGHUP", "SIGTERM"])
 def test_uci_caller_termination_signal_stops_engine(
-    tmp_path: Path, termination_signal: int,
+    tmp_path: Path, signal_name: str,
 ) -> None:
+    termination_signal = getattr(signal, signal_name)
     engine = tmp_path / "fake-hang"
     engine.write_text(
         f"#!{sys.executable}\n"
@@ -422,6 +423,67 @@ def test_uci_caller_termination_signal_stops_engine(
             process.wait(timeout=5)
         if process.stderr is not None:
             process.stderr.close()
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_async_caller_respects_returning_custom_sigterm_handler(tmp_path: Path) -> None:
+    executable = tmp_path / "fake-hang"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    handler_called = threading.Event()
+    cancelled = threading.Event()
+
+    async def run_from_async_caller() -> RunResult:
+        previous = signal.getsignal(signal.SIGTERM)
+
+        def custom_handler(signum: int, frame: object) -> None:
+            handler_called.set()
+            cancelled.set()
+
+        signal.signal(signal.SIGTERM, custom_handler)
+        try:
+            return Runner().run(RunConfig(
+                arena_id="chess",
+                agent_1=UciChessAgent(executable, depth=4),
+                output_dir=tmp_path / "runs",
+                cancellation=cancelled,
+            ))
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    started = time.monotonic()
+    try:
+        result = asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    assert handler_called.is_set()
+    assert time.monotonic() - started < 5
+    assert "operator_cancelled" in result.score.invalid_reason_codes
+    assert not result.score.match_valid_for_scoring
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
+
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
 def test_uci_async_caller_respects_ignored_sigint(tmp_path: Path) -> None:
