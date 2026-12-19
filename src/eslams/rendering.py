@@ -9,6 +9,7 @@ from eslams.arena import registry as arena_registry
 from eslams.contracts.safety import scan_public_payload
 from eslams.contracts.versions import CATALOGUE_RENDERER_SCHEMA_VERSION
 from eslams.hashing import sha256_json
+from eslams.public_catalogue import PUBLIC_GAME_CATALOGUE_BY_ID
 
 RENDER_HINTS_VERSION = "render-hints-v1"
 PUBLIC_STATE_SHAPE_VERSION = "public-state-v1"
@@ -25,6 +26,7 @@ def renderer_vocabulary_rows(*, seed: int = 1) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for arena_id in arena_registry.list():
         arena = arena_registry.create(arena_id)
+        public = PUBLIC_GAME_CATALOGUE_BY_ID.get(arena_id)
         state = arena.initial_state(seed)
         legal_actions = arena.legal_actions_for(state, state.active_player)
         step_status = _step_status(arena, state, legal_actions)
@@ -48,6 +50,8 @@ def renderer_vocabulary_rows(*, seed: int = 1) -> list[dict[str, Any]]:
             {
                 "schema_version": CATALOGUE_RENDERER_SCHEMA_VERSION,
                 "game_id": arena_id,
+                "player_count": len(arena.players),
+                "variant_token": public.variant if public is not None else None,
                 "renderer_family": renderer_family(state.render_hints),
                 "renderer_kind": renderer_kind(state.render_hints),
                 "render_hints_version": RENDER_HINTS_VERSION,

@@ -57,32 +57,47 @@ def result_contract_for_topology(topology: dict[str, Any]) -> GameResultContract
             placements_allowed=False,
             evaluated_player="player_1",
         )
-    if mode == "multi_seat":
-        score_type = str(topology.get("scoreType", "placement"))
-        result_types = ("winner", "placement", "points", "chips")
-        return GameResultContract(
-            mode=mode,
-            result_types=result_types,
-            score_type=score_type,
-            winner_required=True,
-            draw_allowed=topology.get("drawAllowed") is True,
-            placements_allowed=topology.get("placementsAllowed") is True,
-        )
+    multi_seat = mode == "multi_seat"
+    draw_allowed = topology.get("drawAllowed") is True
+    placements_allowed = multi_seat and topology.get("placementsAllowed") is True
+    result_types = ["winner"]
+    if draw_allowed:
+        result_types.append("draw")
+    if placements_allowed:
+        result_types.append("placement")
+    result_types.append("points")
+    if multi_seat:
+        result_types.append("chips")
     return GameResultContract(
-        mode="head_to_head",
-        result_types=("winner", "draw", "points"),
-        score_type=str(topology.get("scoreType", "win_loss_draw")),
-        winner_required=True,
-        draw_allowed=topology.get("drawAllowed") is True,
-        placements_allowed=False,
+        mode=mode,
+        result_types=tuple(result_types),
+        score_type=str(topology.get("scoreType", "placement" if multi_seat else "win_loss_draw")),
+        winner_required=topology.get("winnerRequired") is not False,
+        draw_allowed=draw_allowed,
+        placements_allowed=placements_allowed,
     )
+
+
+def _finite_score(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def validate_result(payload: dict[str, Any], topology: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     mode = topology.get("mode")
     controlled = topology.get("controlledPlayers")
-    controlled_players = [str(item) for item in controlled] if isinstance(controlled, list) else []
+    if (
+        not isinstance(controlled, list)
+        or not controlled
+        or not all(isinstance(player, str) and player for player in controlled)
+        or len(set(controlled)) != len(controlled)
+    ):
+        return ["topology.controlledPlayers must be distinct nonempty seat names"]
     expected_version = (
         COOPERATIVE_RESULT_SCHEMA_VERSION if mode == "cooperative" else GAME_RESULT_SCHEMA_VERSION
     )
@@ -96,60 +111,77 @@ def validate_result(payload: dict[str, Any], topology: dict[str, Any]) -> list[s
     scores = payload.get("scores")
     if not isinstance(scores, dict):
         errors.append("result.scores must be an object")
-    else:
-        for player in controlled_players:
-            score = scores.get(player)
-            if not isinstance(score, (int, float)) or not math.isfinite(float(score)):
-                errors.append(f"result.scores.{player} must be finite")
+        return errors
+    if set(scores) != set(controlled):
+        errors.append("result.scores must include exactly the controlled players")
+    for player in controlled:
+        if not _finite_score(scores.get(player)):
+            errors.append(f"result.scores.{player} must be finite")
+    if errors:
+        return errors
 
+    placements = payload.get("placements")
+    if placements is not None and (
+        mode != "multi_seat" or topology.get("placementsAllowed") is not True
+    ):
+        errors.append("placements are not allowed by topology")
     if mode == "cooperative":
         if payload.get("winner") is not None or payload.get("draw") is not False:
             errors.append("cooperative result cannot name an individual winner or draw")
         if payload.get("resultType") != "score":
             errors.append("cooperative resultType must be score")
-        if (
-            isinstance(scores, dict)
-            and controlled_players
-            and any(
-                scores.get(player) != scores.get(controlled_players[0])
-                for player in controlled_players
-            )
-        ):
+        if any(scores[player] != scores[controlled[0]] for player in controlled):
             errors.append("cooperative seats must share the same team score")
     elif mode == "solo_score":
-        if payload.get("evaluatedPlayer") != topology.get("evaluatedPlayer"):
+        evaluated = topology.get("evaluatedPlayer")
+        if evaluated not in controlled or payload.get("evaluatedPlayer") != evaluated:
             errors.append("solo result evaluatedPlayer must match topology")
         if payload.get("winner") is not None:
             errors.append("solo result winner must be null")
         if payload.get("draw") is not False:
             errors.append("solo result draw must be false")
         primary_score = payload.get("primaryScore")
-        if not isinstance(primary_score, (int, float)) or not math.isfinite(float(primary_score)):
+        if not _finite_score(primary_score):
             errors.append("solo result primaryScore must be finite")
+        elif isinstance(evaluated, str) and primary_score != scores.get(evaluated):
+            errors.append("solo result primaryScore must equal the evaluated player's score")
         if payload.get("resultType") != "score":
             errors.append("solo resultType must be score")
-    elif mode == "head_to_head":
+    elif mode in ("head_to_head", "multi_seat"):
+        contract = result_contract_for_topology(topology)
         winner = payload.get("winner")
         draw = payload.get("draw")
-        if winner is not None and winner not in controlled_players:
-            errors.append("head_to_head winner must be a controlled player")
-        if winner is None and draw is not True:
-            errors.append("head_to_head winner can be null only for draw")
-        if draw is True and topology.get("drawAllowed") is not True:
-            errors.append("head_to_head draw is not allowed by topology")
-        if payload.get("resultType") not in {"winner", "draw", "points"}:
-            errors.append("head_to_head resultType is unsupported")
-    elif mode == "multi_seat":
-        winner = payload.get("winner")
-        if winner is not None and winner not in controlled_players:
-            errors.append("multi_seat winner must be a controlled player")
-        placements = payload.get("placements")
-        if placements is not None and (
-            not isinstance(placements, list) or sorted(placements) != sorted(controlled_players)
-        ):
-            errors.append("multi_seat placements must include each controlled player once")
-        if payload.get("resultType") not in {"winner", "placement", "points", "chips"}:
-            errors.append("multi_seat resultType is unsupported")
+        kind = payload.get("resultType")
+        best = max(scores.values())
+        if kind not in contract.result_types:
+            errors.append(f"{mode} resultType is unsupported")
+        if type(draw) is not bool or draw != (kind == "draw"):
+            errors.append("draw must be a boolean matching resultType")
+        if draw is True:
+            if winner is not None or not contract.draw_allowed:
+                errors.append("a draw must be allowed by topology and have no winner")
+            if sum(score == best for score in scores.values()) < 2:
+                errors.append("a draw requires at least two top-scoring seats")
+        elif winner is None:
+            if contract.winner_required or kind == "winner":
+                errors.append("a winner is required outside an allowed draw")
+        elif not isinstance(winner, str) or winner not in controlled or scores[winner] != best:
+            errors.append("winner must be a top-scoring controlled player")
+
+        if kind == "placement" and placements is None:
+            errors.append("placement results require placements")
+        if placements is not None and contract.placements_allowed:
+            if (
+                not isinstance(placements, list)
+                or not all(isinstance(player, str) for player in placements)
+                or len(placements) != len(controlled)
+                or set(placements) != set(controlled)
+            ):
+                errors.append("placements must include each controlled player once")
+            elif winner is not None and placements[0] != winner:
+                errors.append("the named winner must place first")
+            elif any(scores[a] < scores[b] for a, b in zip(placements, placements[1:])):
+                errors.append("placements must follow descending scores")
     else:
         errors.append("result topology mode is unsupported")
     return errors
