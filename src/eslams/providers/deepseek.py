@@ -7,6 +7,8 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, quote_plus
 
+from eslams._redaction import marker_order
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent, ProviderCallError
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -53,7 +55,7 @@ def credential_values(primary: str | None = None) -> tuple[str, ...]:
             values.add(value.strip())
     return tuple(sorted({variant for value in values for variant in
                          (value, quote(value, safe=""), quote_plus(value, safe=""))},
-                        key=len, reverse=True))
+                        key=marker_order))
 
 
 def has_credential_echo(value: Any, secrets: tuple[str, ...]) -> bool:

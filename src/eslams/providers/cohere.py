@@ -13,6 +13,7 @@ from urllib.parse import quote, quote_plus
 
 import httpx
 
+from eslams._redaction import marker_order, mask_values
 from eslams.provider_credentials import provider_key
 
 if TYPE_CHECKING:
@@ -62,13 +63,11 @@ def _credentials(api_key: str | None = None, api_key_env: str | None = None) -> 
         value, json.dumps(value, ensure_ascii=False)[1:-1],
         quote(value, safe=""), quote_plus(value),
     )}
-    return tuple(sorted(variants, key=len, reverse=True))
+    return tuple(sorted(variants, key=marker_order))
 
 
 def _redact_text(value: str, credentials: tuple[str, ...]) -> str:
-    for credential in credentials:
-        value = value.replace(credential, "[REDACTED]")
-    return value
+    return mask_values(value, credentials)
 
 
 def call(agent: ModelProviderAgent, api_key: str, prompt: str) -> tuple[str, dict[str, Any]]:

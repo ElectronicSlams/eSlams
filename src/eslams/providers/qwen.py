@@ -18,6 +18,7 @@ from urllib.parse import quote, quote_plus
 
 import httpx
 
+from eslams._redaction import marker_order, mask_values
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.protocol import validate_json_payload
 from eslams.provider_credentials import credential_setting
@@ -71,7 +72,7 @@ def credential_scope(environment_name: str) -> Iterator[None]:
             secret = value.strip()
             credentials.update((secret, json.dumps(secret)[1:-1],
                                 quote(secret, safe=""), quote_plus(secret)))
-    token = _CREDENTIALS.set(tuple(sorted(credentials, key=len, reverse=True)))
+    token = _CREDENTIALS.set(tuple(sorted(credentials, key=marker_order)))
     try:
         yield
     finally:
@@ -84,9 +85,7 @@ def contains_credential(value: str) -> bool:
 
 def redact(value: Any) -> Any:
     if isinstance(value, str):
-        for secret in _CREDENTIALS.get():
-            value = value.replace(secret, "[REDACTED]")
-        return value
+        return mask_values(value, _CREDENTIALS.get())
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, dict):

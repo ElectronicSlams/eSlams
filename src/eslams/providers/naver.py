@@ -10,6 +10,7 @@ import os
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import quote
 
+from eslams._redaction import marker_order, mask_values
 from eslams.contracts.provider import ProviderRuntimeConfig
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ def _credential_values(api_key: str) -> tuple[str, ...]:
     # values if a provider/gateway echoes them in unrelated response fields.
     names = (API_KEY_ENV, "NCP_CLOVASTUDIO_API_KEY", "NCP_APIGW_API_KEY")
     values = {api_key, *(os.getenv(name, "").strip() for name in names)}
-    return tuple(sorted(values - {""}, key=len, reverse=True))
+    return tuple(sorted(values - {""}, key=marker_order))
 
 
 def _without_credentials(value: Any, credentials: tuple[str, ...]) -> Any:
@@ -199,8 +200,7 @@ def call_provider(
         if exc.receipt is not None:
             exc.receipt = _without_credentials(exc.receipt, credentials)
         message = str(exc)
-        for credential in credentials:
-            message = message.replace(credential, "[REDACTED]")
+        message = mask_values(message, credentials)
         exc.args = (message,)
         raise exc from None
     except TimeoutError:

@@ -10,6 +10,8 @@ import os
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import quote, quote_plus
 
+from eslams._redaction import marker_order, mask_values
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -52,7 +54,7 @@ def credential_values(api_key: str, api_key_env: str = API_KEY_ENV) -> tuple[str
             values.add(value)
     return tuple(sorted({variant for value in values if value for variant in (
         value, quote(value, safe=""), quote_plus(value, safe=""),
-    )}, key=len, reverse=True))
+    )}, key=marker_order))
 
 
 def contains_credential(value: Any, credentials: tuple[str, ...]) -> bool:
@@ -61,9 +63,7 @@ def contains_credential(value: Any, credentials: tuple[str, ...]) -> bool:
 
 def _redact_public(value: Any, credentials: tuple[str, ...]) -> Any:
     if isinstance(value, str):
-        for secret in credentials:
-            value = value.replace(secret, "[REDACTED]")
-        return value
+        return mask_values(value, credentials)
     if isinstance(value, list):
         return [_redact_public(item, credentials) for item in value]
     if isinstance(value, dict):

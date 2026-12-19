@@ -8,6 +8,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from eslams._redaction import mask_values
 from eslams.contracts.provider import ProviderRuntimeConfig
 
 if TYPE_CHECKING:
@@ -194,10 +195,7 @@ def _exclude_credentials(receipt: dict[str, Any], *secrets: str) -> None:
 
 def _redact_credential_values(value: Any, secrets: tuple[str, ...]) -> Any:
     if isinstance(value, str):
-        for secret in secrets:
-            if secret:
-                value = value.replace(secret, "[REDACTED]")
-        return value
+        return mask_values(value, secrets)
     if isinstance(value, list):
         return [_redact_credential_values(item, secrets) for item in value]
     if isinstance(value, dict):

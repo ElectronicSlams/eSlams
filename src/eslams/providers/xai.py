@@ -16,6 +16,8 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from eslams._redaction import marker_order, mask_values
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -63,7 +65,7 @@ def credential_scope(
     values.update(value for name, value in environment.items()
                   if _CREDENTIAL_NAME.search(name.upper()) or name == environment_name)
     values.update(value.strip() for value in tuple(values))
-    token = _CREDENTIAL_VALUES.set(tuple(sorted(filter(None, values), key=len, reverse=True)))
+    token = _CREDENTIAL_VALUES.set(tuple(sorted(filter(None, values), key=marker_order)))
     try:
         yield
     finally:
@@ -79,9 +81,7 @@ def contains_credential(value: Any) -> bool:
 def scrub_text(value: str) -> str:
     values = _CREDENTIAL_VALUES.get() or ()
     marker = "" if any(secret in "[REDACTED]" for secret in values) else "[REDACTED]"
-    for secret in values:
-        value = value.replace(secret, marker)
-    return value
+    return mask_values(value, values, marker)
 
 
 def _scrub_value(value: Any) -> Any:

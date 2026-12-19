@@ -16,6 +16,8 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, quote_plus
 
+from eslams._redaction import marker_order, mask_values
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent, ProviderCallError
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -67,7 +69,7 @@ def _credential_variants(primary: str | None = None) -> tuple[str, ...]:
         variants.update((value, json.dumps(value)[1:-1],
                          json.dumps(value, ensure_ascii=False)[1:-1],
                          quote(value, safe=""), quote_plus(value, safe="")))
-    return tuple(sorted(variants - {""}, key=len, reverse=True))
+    return tuple(sorted(variants - {""}, key=marker_order))
 
 
 def contains_credential(value: str, primary: str | None = None) -> bool:
@@ -108,8 +110,7 @@ def _action_contains_credential(text: str, secrets: tuple[str, ...]) -> bool:
 
 
 def _scrub_text(value: str, secrets: tuple[str, ...]) -> str:
-    for secret in secrets:
-        value = value.replace(secret, "[REDACTED]")
+    value = mask_values(value, secrets)
     if _contains_credential_text(value, secrets):
         # JSON-escaped diagnostic text can contain a key without its literal
         # bytes. Do not return the encoded form or decode private error prose.
