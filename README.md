@@ -633,14 +633,14 @@ compact/lite arenas do not overclaim full game coverage.
 | Arena | Public Core Variant | Fidelity |
 | --- | --- | --- |
 | `chess` | `standard` | faithful |
-| `go` | `board_9x9` | faithful |
+| `go` | `core_compact_9x9_area` | compact |
 | `connect-four` | `standard` | faithful |
 | `tic-tac-toe` | `standard` | faithful |
 | `othello` | `standard` | faithful |
-| `checkers` | `standard` | faithful |
-| `shogi` | `standard` | faithful |
-| `xiangqi` | `standard` | faithful |
-| `gomoku` | `standard` | faithful |
+| `checkers` | `core_compact_red_first` | compact |
+| `shogi` | `core_compact_shogi` | compact |
+| `xiangqi` | `core_compact_xiangqi` | compact |
+| `gomoku` | `freestyle` | faithful |
 | `hex` | `standard` | faithful |
 | `mancala` | `standard` | faithful |
 | `nine-mens-morris` | `standard` | compact |

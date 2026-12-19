@@ -664,7 +664,10 @@ def _normalize_variant(game_slug: str, variant: str | None) -> str:
     public = PUBLIC_GAME_CATALOGUE_BY_ID.get(game_slug)
     if public is None:
         raise KeyError(f"unknown public game {game_slug!r}")
-    if variant is not None and variant not in {"", public.variant}:
+    # These older labels selected exactly the same rules. Canonicalize only at
+    # session creation so recorded session metadata retains its original meaning.
+    legacy = {"checkers": "standard", "go": "board_9x9", "gomoku": "standard"}
+    if variant is not None and variant not in ("", public.variant, legacy.get(game_slug)):
         raise ValueError(
             f"unsupported variant {variant!r} for {game_slug!r}; expected {public.variant!r}"
         )

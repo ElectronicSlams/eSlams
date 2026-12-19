@@ -79,6 +79,18 @@ Every game has explicit browser play, replay, official eval, renderer family,
 timeline completeness, and coming-soon or absence metadata so Platform does not
 need to invent display states.
 
+## Board variants
+
+- Checkers uses `core_compact_red_first`. The first seat controls red,
+  starts on rows 5 through 7 and makes the opening move.
+- Go uses `core_compact_9x9_area`. Two passes or 180 actions score the
+  stones on the board plus empty area surrounded by one color. There is no
+  dead-stone removal phase. White receives 6.5 komi.
+- Gomoku uses `freestyle`. Five or more in a line win, including overlines.
+
+Session start also accepts the former tokens `standard` for Checkers and
+Gomoku, and `board_9x9` for Go. New sessions record the catalogue token.
+
 ## Live Arena Session Transport
 
 Core v0.3.0 exposes fast server-to-server Arena session helpers:
