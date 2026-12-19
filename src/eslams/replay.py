@@ -34,7 +34,8 @@ def render_replay_html(
         events = _read_replay_events(root)
         scoring = _read_scoring_status(root)
     return _write_replay(
-        output, events, overwrite=overwrite, source=artifact_path, status=status, scoring=scoring
+        output, events, overwrite=overwrite, source=artifact_path, status=status, scoring=scoring,
+        public=not diagnostic,
     )
 
 
@@ -99,13 +100,15 @@ def _write_replay(
     *,
     overwrite: bool = False,
     source: Path | None = None,
+    public: bool = False,
     status: str = "Embedded preview — validate the complete artifact before trusting it.",
     scoring: dict[str, Any] | None = None,
 ) -> Path:
     payload = _script_json(events)
     scoring_payload = _script_json(scoring or _scoring_from_public_summary(None))
     return write_text_file(
-        output_path, _html(payload, status, scoring_payload), overwrite=overwrite, sources=[] if source is None else [source]
+        output_path, _html(payload, status, scoring_payload), overwrite=overwrite,
+        sources=[] if source is None else [source], public=public,
     )
 
 

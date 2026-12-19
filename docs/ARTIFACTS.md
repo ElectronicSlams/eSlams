@@ -13,6 +13,12 @@ explicit. Replay never replaces the source artifact or its members, including
 hardlink aliases. Expanded-artifact viewing writes a sibling `.replay.html`
 instead of modifying the hashed `replay/index.html` inside the artifact.
 
+On POSIX, standalone validated replay HTML and public replay and publication
+exports request 0644 files and 0755 directories. The caller's umask can remove
+permissions. Exporters copy content alone, leaving extended attributes and
+source permission bits behind. Diagnostic HTML and the embedded preview remain
+private. Windows uses the destination's ACLs.
+
 ZIP readers share limits of 64 MiB compressed, 4,096 members, 64 MiB per member
 and 256 MiB total decompressed. They check metadata before extracting and bound
 actual streamed bytes. Links, special/encrypted members, traversal, duplicate
