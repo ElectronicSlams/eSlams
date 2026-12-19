@@ -246,7 +246,8 @@ def require_session_secret() -> str:
 
     A missing, empty, short, or development-constant value fails closed.
     ``ESLAMS_ARENA_SESSION_ALLOW_DEVELOPMENT_SECRET=1`` selects the built-in
-    development secret only outside production and staging. Do not log the secret.
+    development secret only when ESLAMS_ENV is absent or names a recognized
+    local environment. Do not log the secret.
     """
 
     return _session_secret()

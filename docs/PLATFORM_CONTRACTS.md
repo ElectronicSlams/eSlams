@@ -165,8 +165,11 @@ Do not log either secret. There is no overlapping window after the previous
 pair is removed.
 
 `ESLAMS_RUNNER_REQUEST_ALLOW_UNSIGNED=1` skips signatures only for a local
-process. It is refused when `ESLAMS_ENV` is `production`, `prod`, or `staging`,
-and it does nothing once a secret is set. Do not set it on a reachable host.
+process. Both local opt-ins require `ESLAMS_ENV` to be absent or set to
+`local`, `dev` or `development` (ASCII, case insensitive, surrounding
+whitespace allowed). A configured blank or unknown name disables both.
+Configured runner credentials still take precedence. Never enable local
+opt-ins on a reachable host.
 
 HTTP responses omit `private_state_by_player` and replace the raw state
 snapshot with a signed `sessionState` envelope. Create rejects an unsigned
@@ -524,9 +527,8 @@ empty, short, or development-constant secret fails closed, including when
 `ESLAMS_ENV` is unset. Set a secret of at least 32 characters in every
 runner or container that creates or steps live Arena sessions. Signatures
 older than `ESLAMS_ARENA_SESSION_MAX_AGE_SECONDS` (default 86400) are rejected.
-`ESLAMS_ARENA_SESSION_ALLOW_DEVELOPMENT_SECRET=1` is a local opt-in and is
-ignored when `ESLAMS_ENV` is `production`, `prod`, or `staging`. Do not log the
-secret. Platform must not forward the envelope to browsers or public streams.
+`ESLAMS_ARENA_SESSION_ALLOW_DEVELOPMENT_SECRET=1` follows the local environment
+rules above. Do not log the secret. Platform must not forward the envelope to browsers or public streams.
 For the active human recipient, browser-streamable fields are the public state, display frame, action
 descriptors for the active actor, events, actor metadata, terminal/outcome
 fields, and timing.

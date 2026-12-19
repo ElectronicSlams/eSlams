@@ -13,8 +13,8 @@ Rotate by installing the current secret and key id as
 runner and callers, then removing the previous pair. Do not log the secret.
 
 ``ESLAMS_RUNNER_REQUEST_ALLOW_UNSIGNED=1`` skips signatures only for a local
-process. It is ignored when ``ESLAMS_ENV`` is ``production``, ``prod``, or
-``staging``, and it does not apply when a secret is set.
+process. It requires ``ESLAMS_ENV`` to be absent or explicitly local, dev, or
+development. It never applies when a secret is set.
 """
 
 from __future__ import annotations
