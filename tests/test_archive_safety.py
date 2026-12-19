@@ -90,7 +90,7 @@ def test_crc_failure_and_interruption_clean_materialized_directories(tmp_path: P
     path.write_bytes(data)
     output = tmp_path / "temporary-extract"
     output.mkdir()
-    monkeypatch.setattr("eslams.artifacts.tempfile.mkdtemp", lambda **_: str(output))
+    monkeypatch.setattr("eslams.private_stage.tempfile.mkdtemp", lambda **_: str(output))
 
     with pytest.raises(zipfile.BadZipFile, match="CRC"):
         _materialize(path)
