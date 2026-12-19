@@ -24,6 +24,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from eslams._paths import contains_working_directory
 from eslams.contracts.artifact import (
     VALIDATION_PROFILES,
     PublicArtifactManifest,
@@ -644,8 +645,7 @@ def _check_artifact_destination(path: Path, *, overwrite: bool) -> None:
     if not overwrite:
         raise FileExistsError(f"artifact path already exists: {path}; pass overwrite=True")
     if path.is_dir():
-        cwd = Path.cwd().resolve()
-        if cwd == path or cwd.is_relative_to(path) or (path / ".git").exists():
+        if contains_working_directory(path) or (path / ".git").exists():
             raise ValueError(f"refusing to replace working directory or Git checkout: {path}")
         manifest = path / "manifest.json"
         if manifest.is_symlink() or not manifest.is_file():
