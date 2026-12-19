@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from eslams.contracts.versions import (
     EVAL_PROGRESS_SCHEMA_VERSION,
     EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_json
+from eslams.output import read_input_text, regular_input, staged_file
 
 PROGRESS_SCHEMA_VERSION = EVAL_PROGRESS_SCHEMA_VERSION
 RESUME_CHECKPOINT_SCHEMA_VERSION = EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION
@@ -61,20 +63,27 @@ class ResumeCheckpointRecord:
         }
 
 
+class CheckpointWriteError(ValueError):
+    """A resume snapshot could not be installed."""
+
+
 def write_resume_checkpoint(path: Path, records: list[ResumeCheckpointRecord]) -> Path:
-    payload = {
-        "schema_version": RESUME_CHECKPOINT_SCHEMA_VERSION,
-        "records": [
-            record.to_dict() for record in sorted(records, key=lambda item: item.invariant.case_id)
-        ],
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
+    """Replace the entire snapshot under the output guard."""
+    try:
+        with staged_file(path, overwrite=True) as temporary:
+            ordered = sorted(records, key=lambda item: item.invariant.case_id)
+            payload = {
+                "schema_version": RESUME_CHECKPOINT_SCHEMA_VERSION,
+                "records": [record.to_dict() for record in ordered],
+            }
+            temporary.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise CheckpointWriteError(f"cannot write resume checkpoint: {exc}") from exc
     return path
 
 
 def load_resume_checkpoint(path: Path) -> dict[str, Any]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(read_input_text(path))
     if not isinstance(payload, dict):
         raise ValueError("resume checkpoint must be a JSON object")
     if payload.get("schema_version") != RESUME_CHECKPOINT_SCHEMA_VERSION:
@@ -166,10 +175,41 @@ def progress_event(
 
 
 def append_progress_event(path: Path, event: dict[str, Any]) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(canonical_json(event) + "\n")
+    destination = path.absolute()
+    with staged_file(destination, overwrite=True) as temporary, temporary.open("wb") as handle:
+        if destination.exists():
+            with regular_input(destination) as previous:
+                shutil.copyfileobj(previous, handle)
+                if _needs_line_break(previous):
+                    handle.write(b"\n")
+        handle.write((canonical_json(event) + "\n").encode("utf-8"))
     return path
+
+
+def _needs_line_break(stream: BinaryIO) -> bool:
+    """Keep a complete final object without LF and refuse an incomplete tail."""
+    end = stream.tell()
+    if not end:
+        return False
+    stream.seek(end - 1)
+    if stream.read(1) == b"\n":
+        return False
+    while end:
+        start = max(0, end - 65536)
+        stream.seek(start)
+        last = stream.read(end - start).rfind(b"\n")
+        if last >= 0:
+            stream.seek(start + last + 1)
+            break
+        end = start
+    else:
+        stream.seek(0)
+    try:
+        if not isinstance(json.load(stream), dict):
+            raise ValueError("expected a JSON object")
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("repair the incomplete final progress record before appending") from exc
+    return True
 
 
 def _latency_stats(latencies: list[int]) -> dict[str, Any]:

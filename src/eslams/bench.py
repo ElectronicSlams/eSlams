@@ -15,6 +15,7 @@ from eslams.arena import registry
 from eslams.arena_transport import deserialize_state, serialize_state
 from eslams.core_contract import observation_for_view
 from eslams.hashing import canonical_json
+from eslams.output import staged_file
 
 
 def arena_step_benchmark(
@@ -37,7 +38,10 @@ def main(argv: list[str] | None = None) -> int:
     arena_step.add_argument("--games", default="all")
     arena_step.add_argument("--positions", default="fixture")
     arena_step.add_argument("--iterations", type=int, default=1000)
-    arena_step.add_argument("--json", type=Path, required=True)
+    arena_step.add_argument(
+        "--json", type=Path, required=True, metavar="PATH", help="Write the benchmark JSON to PATH."
+    )
+    arena_step.add_argument("--overwrite", action="store_true", help="Replace benchmark JSON.")
     decision = sub.add_parser("decision-load", help="Offline native decision wire and game steps")
     decision.add_argument("--iterations", type=int, default=100)
     decision.add_argument("--concurrency", type=int, default=4)
@@ -51,17 +55,21 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "arena-step":
         games = ["all"] if args.games == "all" else [item for item in args.games.split(",") if item]
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
-        payload = {
-            "schemaVersion": "eslams.core.benchmark.v1",
-            "positions": args.positions,
-            "iterations": max(1, args.iterations),
-            "results": rows,
-        }
-        args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(
-            json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
+        try:
+            with staged_file(args.json, overwrite=args.overwrite) as temporary:
+                rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+                payload = {
+                    "schemaVersion": "eslams.core.benchmark.v1",
+                    "positions": args.positions,
+                    "iterations": max(1, args.iterations),
+                    "results": rows,
+                }
+                temporary.write_text(
+                    json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + "\n",
+                    encoding="utf-8", newline="\n",
+                )
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
         return 0
     return 1
 

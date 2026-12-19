@@ -104,9 +104,14 @@ def _write_replay(
 ) -> Path:
     payload = _script_json(events)
     scoring_payload = _script_json(scoring or _scoring_from_public_summary(None))
-    return write_text_file(
-        output_path, _html(payload, status, scoring_payload), overwrite=overwrite, sources=[] if source is None else [source]
-    )
+    text = _html(payload, status, scoring_payload)
+    if source is None:
+        # Embedded HTML is inside a private, already claimed artifact stage.
+        # Its manifest must not include a sibling output guard.
+        output_path.touch(mode=0o600, exist_ok=False)
+        output_path.write_text(text, encoding="utf-8", newline="\n")
+        return output_path.resolve()
+    return write_text_file(output_path, text, overwrite=overwrite, sources=[source])
 
 
 def _script_json(value: Any) -> str:
