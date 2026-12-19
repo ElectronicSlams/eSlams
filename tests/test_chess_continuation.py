@@ -94,7 +94,7 @@ def pins(result):
         "coreRef": "120847e60ffd3acc06fc17ad71d3b1413665163e",
         "coreSourceSha256": "1" * 64,
         "arenaSlug": "chess",
-        "arenaVersion": "1.2.0",
+        "arenaVersion": "1.3.0",
         "variantSlug": "standard",
         "runnerVersion": RUNNER_VERSION,
         "wrapperVersion": "legal_action_v1:1.0.0",
@@ -739,7 +739,7 @@ def test_incremental_receipts_must_reconcile_with_executed_suffix(tmp_path, kind
 
 @pytest.fixture(scope="module")
 def native_horizon_moves():
-    """Synthetic legal play reaching the unchanged arena's own terminal horizon."""
+    """Synthetic legal play reaching the default run budget with moves still available."""
     import random
 
     from eslams.arenas.chess import ChessArena
@@ -749,17 +749,17 @@ def native_horizon_moves():
         rng = random.Random(seed)
         state = arena.initial_state(7)
         moves = []
-        while not state.terminal:
+        while not state.terminal and state.turn < arena.max_turns:
             action = rng.choice([a for a in arena.legal_actions_for(state, state.active_player)
                                  if not a.startswith("claim-draw")])
             moves.append(action)
             state = arena.apply_action(state, state.active_player, action)
-        if state.turn == arena.max_turns and state.outcome["reason"] == "max_turns":
+        if state.turn == arena.max_turns and not state.terminal:
             return moves
     raise AssertionError("synthetic fixture did not reach the native chess horizon")
 
 
-def test_native_horizon_finishes_88_ply_source_without_rewriting_160(
+def test_native_horizon_truncates_unfinished_88_ply_source_without_rewriting_160(
     tmp_path, native_horizon_moves
 ):
     source, _ = source_run(tmp_path / "source", max_turns=160, fail_at=88,
@@ -778,10 +778,11 @@ def test_native_horizon_finishes_88_ply_source_without_rewriting_160(
     assert cont.descriptor["execution"]["maxTurns"] == 160
     assert [r.turn_id for r in agent.calls] == list(range(88, 240))
     assert len(agent.calls[0].history) == 88
-    assert child.replay_events[-1].terminal is True
-    assert child.score.outcome == {"winner": None, "reason": "max_turns"}
-    assert child.score.match_valid_for_scoring is True
-    assert "run_truncated" not in child.score.invalid_reason_codes
+    assert child.replay_events[-1].terminal is False
+    assert child.score.outcome is None and child.score.winner is None
+    assert child.score.match_valid_for_scoring is False
+    assert "run_truncated" in child.score.invalid_reason_codes
+    assert child.score.metrics["run_status"] == "truncated"
     lineage = json.loads((child.expanded_path / "continuation/lineage.json").read_text())
     assert lineage["schemaVersion"] == "chess-continuation-lineage/v2"
     assert lineage["childExecution"] == cont.child_execution
@@ -868,7 +869,8 @@ def test_repeated_continuation_uses_immediate_child_240_not_ancestor_160(
     assert lineage["descriptor"]["execution"]["maxTurns"] == 240
     assert lineage["parentLineage"]["descriptor"]["execution"]["maxTurns"] == 160
     assert lineage["parentLineage"]["childExecution"]["maxTurns"] == 240
-    assert child.score.match_valid_for_scoring is True
+    assert child.score.match_valid_for_scoring is False
+    assert "run_truncated" in child.score.invalid_reason_codes
     assert len(receipt_rows(child)) == 70
     assert len(receipt_rows(child, "continuation/source_provider_receipts.jsonl")) == 172
     assert ArtifactValidator().validate(child.artifact_path) == []

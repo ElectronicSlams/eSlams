@@ -88,3 +88,28 @@ def test_chess_threefold_repetition_survives_fen_rebuilds():
     assert state.terminal is True
     assert state.outcome == {"winner": None, "reason": "threefold_repetition"}
     assert state.scores == {"player_1": 0.5, "player_2": 0.5}
+
+
+def test_live_position_at_default_budget_can_continue_to_mate():
+    import chess
+
+    from eslams.catalogue import game_catalogue_rows
+
+    arena = ChessArena()
+    state = arena._state(
+        board=chess.Board("7k/8/1n4K1/8/8/8/8/R7 b - - 0 120"),
+        turn=arena.max_turns - 1,
+        seed=0,
+        outcome=None,
+    )
+    state = arena.apply_action(state, "player_2", "b6c4")
+    assert state.turn == 240 and not state.terminal
+    assert state.outcome is None and state.public_state["terminal_reason"] is None
+    assert state.scores == {"player_1": 0.0, "player_2": 0.0}
+    assert "a1a8" in arena.legal_actions_for(state, "player_1")
+    mate = arena.apply_action(state, "player_1", "a1a8")
+    assert mate.turn == 241 and mate.terminal
+    assert mate.outcome == {"winner": "player_1", "reason": "checkmate"}
+    row = next(r for r in game_catalogue_rows() if r["game_id"] == "chess")
+    assert "240-ply" in row["public_rules"]
+    assert "truncated" in row["public_scoring_summary"]

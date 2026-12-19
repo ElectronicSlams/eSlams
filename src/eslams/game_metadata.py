@@ -515,6 +515,17 @@ _ANIMATION_FAMILY_BY_GAME = {
 }
 
 _HELP_OVERRIDES: dict[str, GameHelp] = {
+    "chess": GameHelp(
+        objective="Checkmate the opposing king. The default 240-ply runner budget "
+                  "leaves an unfinished game unscored.",
+        turn_rules=("White moves first. Alternate one legal move per turn.",),
+        legal_action_summary="Play a UCI move or use an available draw claim.",
+        scoring_summary="Checkmate wins. An unfinished game at the run limit is truncated.",
+        win_loss_draw_summary="Only a rules-based draw awards half a point to each seat.",
+        hidden_info_summary=None,
+        first_move_tip="Choose a legal move from the current position.",
+        example_actions=({"token": "e2e4", "label": "e4", "explanation": "Advance a pawn."},),
+    ),
     "tic-tac-toe": GameHelp(
         objective="Place three marks in a row before the opponent does.",
         turn_rules=("Players alternate placing one mark in an empty cell.",),

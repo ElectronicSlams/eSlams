@@ -16,13 +16,14 @@ except Exception:  # pragma: no cover - import failure is surfaced on use
 
 class ChessArena(Arena):
     id = "chess"
-    version = "1.2.0"
+    version = "1.3.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
         "pattern": "^([a-h][1-8][a-h][1-8][qrbn]?|claim-draw(:[a-h][1-8][a-h][1-8][qrbn]?)?)$",
         "description": "UCI move, claim-draw, or claim-draw:<intended UCI move>.",
     }
+    # Default runner budget. Only the board rules can end a game.
     max_turns = 240
 
     def initial_state(self, seed: int) -> ArenaState:
@@ -84,8 +85,6 @@ class ChessArena(Arena):
         move_san = board.san(move)
         board.push(move)
         outcome = _chess_outcome(board)
-        if state.turn + 1 >= self.max_turns and outcome is None:
-            outcome = {"winner": None, "reason": "max_turns"}
         san_history = [*state.public_state.get("san_history", []), move_san]
         return self._state(
             board=board,
