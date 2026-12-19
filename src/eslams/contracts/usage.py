@@ -373,3 +373,45 @@ def no_secret_example() -> dict[str, Any]:
         cost_complete=False,
         by_seat={"player_1": {"totalTokens": 15, "costUsd": None}},
     ).to_dict()
+
+
+PROJECTION_COUNTERS = (
+    "input_tokens",
+    "output_tokens",
+    "cached_input_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+)
+
+
+def project_receipt_usage(receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Preserve missing and mixed-reasoning usage in aggregate and group rows."""
+    totals = dict.fromkeys(PROJECTION_COUNTERS, 0)
+    separate = 0
+    reasons: set[str] = set()
+    if not receipts:
+        reasons.add("no_provider_calls")
+    for receipt in receipts:
+        usage = receipt.get("usage")
+        if not isinstance(usage, dict) or not usage:
+            reasons.add("provider_usage_missing")
+            continue
+        if not _usage_is_complete(usage) or receipt.get("usage_complete") is False:
+            reasons.add("provider_usage_incomplete")
+            continue
+        if (usage.get("cached_input_tokens") or 0) > usage["input_tokens"]:
+            reasons.add("provider_usage_malformed")
+            continue
+        for key in totals:
+            totals[key] += usage.get(key) or 0
+            if totals[key] > 2**64 - 1:
+                reasons.add("token_count_out_of_range")
+        if usage["reasoning_included_in_output"] is False:
+            separate += usage.get("reasoning_tokens") or 0
+    return {
+        "usage": dict.fromkeys(PROJECTION_COUNTERS) if reasons else totals,
+        "usage_complete": not reasons,
+        "usage_unavailable_reasons": sorted(reasons),
+        "receipt_count": len(receipts),
+        "separate_reasoning_tokens": None if reasons else separate,
+    }

@@ -32,6 +32,7 @@ from eslams.contracts.artifact import (
 from eslams.contracts.provider import provider_receipt_validation_errors
 from eslams.contracts.replay import PublicReasoningRow, PublicReplayManifest, ReplayParticipant
 from eslams.contracts.safety import scan_public_payload
+from eslams.contracts.usage import project_receipt_usage
 from eslams.contracts.versions import (
     ARTIFACT_MANIFEST_SCHEMA_VERSION,
     ARTIFACT_VALIDATION_SCHEMA_VERSION,
@@ -777,32 +778,27 @@ def extract_validation_summary(path: Path) -> dict[str, Any] | None:
     return _extract_json_member(path, "validation/validation_summary.json")
 
 
-def extract_provider_usage(path: Path) -> dict[str, Any]:
-    rows = _extract_jsonl_member(path, "receipts/provider_receipts.jsonl")
-    totals = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cached_input_tokens": 0,
-        "reasoning_tokens": 0,
-        "total_tokens": 0,
-    }
-    unavailable_reasons: list[str] = []
-    for row in rows:
-        usage = row.get("usage")
-        if not isinstance(usage, dict):
-            reason = row.get("usage_unavailable_reason")
-            if isinstance(reason, str):
-                unavailable_reasons.append(reason)
+def extract_provider_receipts(path: Path) -> list[dict[str, Any]]:
+    try:
+        text = read_member(path, "receipts/provider_receipts.jsonl").decode("utf-8")
+    except (FileNotFoundError, KeyError):
+        return []
+    rows: list[dict[str, Any]] = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        if not line.strip():
             continue
-        for key in totals:
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                totals[key] += value
-    return {
-        "usage": totals,
-        "usage_unavailable_reasons": sorted(set(unavailable_reasons)),
-        "receipt_count": len(rows),
-    }
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid provider receipt on line {number}") from exc
+        if not isinstance(value, dict):
+            raise ValueError(f"provider receipt on line {number} must be an object")
+        rows.append(value)
+    return rows
+
+
+def extract_provider_usage(path: Path) -> dict[str, Any]:
+    return project_receipt_usage(extract_provider_receipts(path))
 
 
 def extract_public_manifest(path: Path) -> dict[str, Any] | None:
@@ -1377,24 +1373,6 @@ def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
     except (OSError, KeyError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
-
-
-def _extract_jsonl_member(path: Path, member: str) -> list[dict[str, Any]]:
-    try:
-        lines = read_member(path, member).decode("utf-8").splitlines()
-    except (OSError, KeyError):
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
 
 
 def _validation_report(

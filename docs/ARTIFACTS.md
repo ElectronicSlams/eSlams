@@ -449,6 +449,14 @@ Incomplete aggregates expose `known_cost_usd`, incomplete status and no complete
 `cost_usd`; they never imply an unpriced call was free. Receipt aggregation grants
 no aggregate leaderboard eligibility.
 
+The publication aggregate, its provider rows and the official merge report
+`receipt_count`, `usage_complete` and `usage_unavailable_reasons`. Token totals
+are null when there were no receipts, data is missing or counts overflow. A
+measured zero remains zero. Add `separate_reasoning_tokens` to input and output
+tokens to recover the total across providers with different reasoning rules.
+This field counts only the reasoning tokens excluded from output. Re-export
+older bundles from their original artifacts to include this evidence.
+
 ## Historical validation boundary
 
 Core 0.5.1 tightened terminal outcome and deterministic transition validation.

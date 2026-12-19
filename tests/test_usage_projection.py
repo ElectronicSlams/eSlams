@@ -1,0 +1,139 @@
+import json
+from copy import deepcopy
+
+import httpx
+import pytest
+from test_provider_wire_v06 import _fixture
+
+from eslams.artifacts import extract_provider_usage
+from eslams.cli import main
+from eslams.contracts.usage import project_receipt_usage
+from eslams.publication_export import (
+    _provider_model_rows,
+    _receipt_pricing,
+    _reconcile_usage,
+    _validate_aggregate_usage,
+)
+
+
+def test_cli_missing_usage_is_unknown_in_every_export(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    response = _fixture("openai_responses_success.json")
+    del response["usage"]
+    monkeypatch.setattr(
+        "eslams.agents.bounded_post", lambda *args, **kwargs: httpx.Response(200, json=response)
+    )
+    runs, bundle, merge = tmp_path / "runs", tmp_path / "bundle", tmp_path / "merge.json"
+    assert (
+        main(
+            [
+                "run",
+                "--arena",
+                "tic-tac-toe",
+                "--agent",
+                "openai:gpt-5-mini",
+                "--max-turns",
+                "1",
+                "--output-dir",
+                str(runs),
+            ]
+        )
+        == 0
+    )
+    score = json.loads(capsys.readouterr().out)["score"]
+    assert score["aggregate_usage"]["totalTokens"] is None
+    assert (
+        main(
+            [
+                "publish",
+                "export",
+                "--kind",
+                "uploaded-replay",
+                "--artifacts",
+                str(runs),
+                "--out",
+                str(bundle),
+            ]
+        )
+        == 0
+    )
+    assert main(["publish", "validate", str(bundle), "--json"]) == 0
+    assert main(["official", "merge", str(runs), "--out", str(merge)]) == 0
+    total = json.loads((bundle / "aggregate_usage.json").read_text())
+    group = json.loads((bundle / "provider_model_rows.jsonl").read_text())
+    official = json.loads(merge.read_text())["aggregate_usage"]
+    for row in (total, group, official):
+        assert row["receipt_count"] == 1
+        assert row["usage_complete"] is False
+        assert row["usage_unavailable_reasons"]
+        assert row.get("usage", row)["total_tokens"] is None
+
+
+def receipt(included=True):
+    return {
+        "provider": "fixture",
+        "model": "model",
+        "usage": {
+            "input_tokens": 10,
+            "cached_input_tokens": 2,
+            "output_tokens": 5,
+            "reasoning_tokens": 3,
+            "reasoning_included_in_output": included,
+            "total_tokens": 15 if included else 18,
+        },
+    }
+
+
+def test_mixed_reasoning_modes_reconcile_and_bad_totals_fail():
+    rows = [receipt(), {**receipt(False), "model": "other"}]
+    data = {**project_receipt_usage(rows), "pricing": _receipt_pricing(rows)}
+    groups = _provider_model_rows(rows)
+    assert data["usage"]["total_tokens"] == 33
+    assert data["separate_reasoning_tokens"] == 3
+    errors = []
+    _reconcile_usage(data, groups, errors)
+    assert not errors
+    for field, value in (
+        ("total_tokens", True),
+        ("total_tokens", 30),
+        ("input_tokens", -1),
+        ("cached_input_tokens", 21),
+        ("reasoning_tokens", 14),
+    ):
+        bad = deepcopy(data)
+        bad["usage"][field] = value
+        errors = []
+        _validate_aggregate_usage(bad, errors)
+        assert errors, field
+    data["usage"]["input_tokens"] += 1
+    data["usage"]["total_tokens"] += 1
+    _reconcile_usage(data, groups, errors := [])
+    assert any("disagree" in error for error in errors)
+
+
+def test_unknown_and_overflow_are_distinct_from_zero():
+    partial = project_receipt_usage([receipt(), {}])
+    assert partial["receipt_count"] == 2 and not partial["usage_complete"]
+    assert partial["usage"]["total_tokens"] is None
+    large = receipt()
+    large["usage"].update(input_tokens=2**64 - 6, total_tokens=2**64 - 1)
+    overflow = project_receipt_usage([large, large])
+    assert not overflow["usage_complete"] and overflow["usage"]["input_tokens"] is None
+    zero = {
+        "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "reasoning_included_in_output": True,
+        }
+    }
+    projected = project_receipt_usage([zero])
+    assert projected["usage_complete"] and projected["usage"]["total_tokens"] == 0
+
+
+def test_partial_receipt_row_never_silently_undercounts(tmp_path):
+    path = tmp_path / "receipts/provider_receipts.jsonl"
+    path.parent.mkdir()
+    path.write_text(json.dumps(receipt()) + '\n{"usage":', encoding="utf-8")
+    with pytest.raises(ValueError, match="line 2"):
+        extract_provider_usage(tmp_path)
