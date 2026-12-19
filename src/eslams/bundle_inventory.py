@@ -6,7 +6,7 @@ import os
 import stat
 from pathlib import Path
 
-from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS, PortableMemberNames, portable_member_path
+from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS, PortableMemberNames
 
 MAX_ENTRIES = 131_072
 MAX_TOTAL_BYTES = 1024 * 1024 * 1024
@@ -24,7 +24,7 @@ def bundle_inventory(root: Path) -> tuple[dict[str, int], set[str]]:
     """Inspect types, counts and byte limits before opening any declared paths."""
     sizes: dict[str, int] = {}
     directories: set[str] = set()
-    names = PortableMemberNames()
+    names = PortableMemberNames(MAX_ENTRIES)
     pending = [root]
     total = 0
     if not stat.S_ISDIR(root.lstat().st_mode):
@@ -35,9 +35,10 @@ def bundle_inventory(root: Path) -> tuple[dict[str, int], set[str]]:
                 if len(sizes) + len(directories) >= MAX_ENTRIES:
                     raise ValueError("publication bundle exceeds the entry limit")
                 path = Path(entry.path)
-                rel = portable_member_path(path.relative_to(root).as_posix())
-                names.add(rel)
                 info = entry.stat(follow_symlinks=False)
+                rel = names.add(path.relative_to(root).as_posix(), directory=stat.S_ISDIR(
+                    info.st_mode,
+                ))
                 if getattr(path, "is_junction", lambda: False)():
                     raise ValueError(f"junction in bundle: {rel}")
                 if stat.S_ISDIR(info.st_mode):
