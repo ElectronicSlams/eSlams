@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, field
@@ -82,9 +83,16 @@ class UciChessAgent:
         assert deadline is not None
         # Windows process creation requires SYSTEMROOT on some hosts.
         env = {key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ}
+        command = [str(self.executable)]
+        if sys.platform == "linux":
+            bootstrap = Path(__file__).resolve().with_name("_uci_linux.py")
+            command = [
+                sys.executable, "-I", "-S", "-B", str(bootstrap),
+                str(os.getpid()), str(self.executable),
+            ]
         transport, engine = await asyncio.wait_for(
             chess.engine.UciProtocol.popen(
-                [str(self.executable)], env=env, cwd=self.executable.parent,
+                command, env=env, cwd=self.executable.parent,
                 stderr=subprocess.DEVNULL,
             ),
             timeout=remaining_seconds(deadline),
