@@ -120,7 +120,7 @@ class BlackjackArena(Arena):
 class FirstPriceSealedBidAuctionArena(Arena):
     pending_action_key = "pending_bid"
     id = "first-price-sealed-bid-auction"
-    version = "1.1.0"
+    version = "1.2.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "integer",
@@ -132,7 +132,10 @@ class FirstPriceSealedBidAuctionArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        valuations = {"player_1": 6 + seed % 5, "player_2": 6 + (seed * 3) % 5}
+        # Each ten-seed block covers all five first values under both tie
+        # priorities. Rotate the second value across blocks. Every run of 50
+        # consecutive seeds covers each (first, second, priority) exactly once.
+        valuations = {"player_1": 6 + seed % 5, "player_2": 6 + (seed * 3 + seed // 10) % 5}
         return self._state(
             turn=0,
             active="player_1",
