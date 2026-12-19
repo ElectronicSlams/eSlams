@@ -192,3 +192,36 @@ def test_build_writer_requires_packaged_ref_and_actual_imported_root(installed):
             core_root=wrapper, wrapper_root=wrapper, core_ref="a" * 40,
             platform_ref="b" * 40, wrapper_version="wrapper:test", runner_version="platform:test",
         )
+
+
+@pytest.mark.parametrize("location", [".", "nested"])
+def test_source_inventory_propagates_scan_errors(tmp_path, monkeypatch, location):
+    import errno
+    import os
+
+    from eslams import continuation
+    from eslams.board_recovery import local_board_recovery_engine_identity
+
+    root = tmp_path / "core"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    (root / "continuation.py").write_text("# local source\n")
+    (nested / "module.py").write_text("# nested source\n")
+    monkeypatch.setattr(continuation, "__file__", str(root / "continuation.py"))
+    functions = (local_chess_continuation_engine_identity, local_board_recovery_engine_identity)
+    expected = build._digest(build.python_source_manifest(root))
+    for identify in functions:
+        assert identify(wrapper_version="test")["coreSourceSha256"] == expected
+
+    scandir = os.scandir
+
+    def checked_scan(directory):
+        if Path(directory) == root / location:
+            raise OSError(errno.EMFILE, "synthetic resource limit")
+        return scandir(directory)
+
+    monkeypatch.setattr(os, "scandir", checked_scan)
+    for identify in functions:
+        with pytest.raises(OSError) as failure:
+            identify(wrapper_version="test")
+        assert failure.value.errno == errno.EMFILE
