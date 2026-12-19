@@ -8,7 +8,14 @@ and its ancestors, Git checkouts, symlinks and input/output containment. They
 stage the export and install it after success. Choose a separate destination
 outside the input tree; an input or validation failure preserves existing data.
 
-Replay and golden file exports refuse existing files unless `--overwrite` is
+Single-file writers use the same persistent sibling output guard as artifact
+writers. A competing writer receives an in-use error. Leave guard files in
+place. Checkpoints replace the full snapshot. Progress appends stage a copy
+of the log with the new event, so allow space for a second copy. A complete
+final object without a newline is separated automatically. Repair an incomplete
+last object before retrying. Failed writes leave the previous file in place.
+
+Benchmark JSON, replay and golden file exports refuse existing files unless `--overwrite` is
 explicit. Replay never replaces the source artifact or its members, including
 hardlink aliases. Expanded-artifact viewing writes a sibling `.replay.html`
 instead of modifying the hashed `replay/index.html` inside the artifact.
@@ -32,7 +39,7 @@ in the manifest. Filesystem enumeration errors never produce a successful empty
 archive. Expanded artifacts reject symlink and special-file members.
 
 Artifact fixture generation writes its Runner outputs in a private temporary
-directory and installs only the requested file. Use `fixtures artifact
+directory and installs the requested file alongside its output guard. Use `fixtures artifact
 --overwrite` to explicitly regenerate an existing fixture; output filenames
 may contain spaces, Unicode and ordinary punctuation.
 
@@ -501,3 +508,10 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+
+### Retrying progress output
+
+`eslams plan progress` coalesces an immediate retry when the final record
+already contains the same canonical event. A changed record is appended.
+Python callers can opt in with `skip_identical_tail=True`.

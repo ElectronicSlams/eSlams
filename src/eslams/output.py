@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import stat
+import sys
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
-from eslams.output_lock import output_lock
+from eslams.output_lock import _exclusive, output_lock
 
 
 @contextmanager
@@ -54,6 +57,69 @@ def _require_new_destination(path: Path, *, kind: str = "directory") -> None:
 
 
 @contextmanager
+def regular_input(path: Path) -> Iterator[BinaryIO]:
+    """Refuse special files before reading and confirm the opened file."""
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"input must be a regular file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        current = os.fstat(stream.fileno())
+        if not stat.S_ISREG(current.st_mode) or not os.path.samestat(info, current):
+            raise ValueError(f"input file changed while opening: {path}")
+        yield stream
+
+
+def read_input_text(path: Path) -> str:
+    with regular_input(path) as stream:
+        return stream.read().decode("utf-8")
+
+
+def _check_file(path: Path, *, overwrite: bool) -> os.stat_result | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISDIR(info.st_mode):
+        raise IsADirectoryError(f"output is a directory: {path}")
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError("output file must not be a symlink")
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("output must be a regular file with one link")
+    if not overwrite:
+        _require_new_destination(path, kind="file")
+    if not info.st_mode & 0o222:
+        raise PermissionError("output file is read-only")
+    return info
+
+
+def _private_parents(parent: Path) -> None:
+    missing = []
+    while not parent.exists() and parent != parent.parent:
+        missing.append(parent)
+        parent = parent.parent
+    for path in reversed(missing):
+        path.mkdir(mode=0o700, exist_ok=True)
+
+
+@contextmanager
+def _file_claim(path: Path, *, overwrite: bool) -> Iterator[os.stat_result | None]:
+    guard = path.with_name(f".{path.name}.eslams-output.lock")
+    with output_lock(guard):
+        prior = _check_file(path, overwrite=overwrite)
+        if prior is None or sys.platform == "win32":
+            # On Windows the open destination itself would prevent replacement.
+            yield prior
+            return
+        # Cooperate with POSIX clients that lock the current file as well.
+        with regular_input(path) as current:
+            _exclusive(current.fileno())
+            if not os.path.samestat(prior, os.fstat(current.fileno())):
+                raise FileExistsError("output file changed during acquisition")
+            yield prior
+
+
+@contextmanager
 def staged_file(
     output: Path, *, overwrite: bool = False, sources: Sequence[Path] = ()
 ) -> Iterator[Path]:
@@ -67,25 +133,28 @@ def staged_file(
             raise ValueError("output file must be separate from every input path")
         if destination.exists() and resolved.exists() and destination.samefile(resolved):
             raise ValueError("output file must not alias an input file")
-    if destination.is_dir():
-        raise IsADirectoryError(f"output is a directory: {destination}")
-    if not overwrite:
-        _require_new_destination(destination, kind="file")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".eslams-output-", dir=destination.parent)
-    os.close(descriptor)
-    temporary = Path(name)
-    try:
-        yield temporary
-        if output.is_symlink():
-            raise ValueError("output file must not be a symlink")
-        if overwrite:
-            os.replace(temporary, destination)
-        else:
-            # Linking the completed file cannot replace a concurrent writer.
-            os.link(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if destination.name.endswith(".eslams-output.lock"):
+        raise ValueError("output file must not replace an output guard")
+    _check_file(destination, overwrite=overwrite)
+    _private_parents(destination.parent)
+    with _file_claim(destination, overwrite=overwrite) as prior:
+        descriptor, name = tempfile.mkstemp(prefix=".eslams-output-", dir=destination.parent)
+        os.close(descriptor)
+        temporary = Path(name)
+        try:
+            yield temporary
+            with temporary.open("r+b") as stream:
+                os.fsync(stream.fileno())
+            current = _check_file(destination, overwrite=overwrite)
+            if prior is None:
+                # An atomic link never replaces a newly appeared destination.
+                os.link(temporary, destination)
+            elif current is None or not os.path.samestat(prior, current):
+                raise FileExistsError("output file changed during write")
+            else:
+                os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def write_text_file(
