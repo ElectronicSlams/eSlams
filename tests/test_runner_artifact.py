@@ -334,7 +334,12 @@ def test_runner_enforces_in_process_agent_timeout(tmp_path: Path):
 
     assert ArtifactValidator().validate(result.artifact_path) == []
     # A caller deadline interrupts execution; it must not manufacture a move.
-    assert trace == [] and agent_io == []
+    assert trace == [] and result.trace_events == []
+    assert len(agent_io) == 1
+    assert "timeout" in agent_io[0]["markers"]
+    assert agent_io[0]["response"]["action"] is None
+    assert agent_io[0]["action_provenance"] is None
+    assert result.score.metrics["timeout_rate"] == 1.0
     assert "provider_timeout" in result.score.invalid_reason_codes
     assert result.score.fallback_action_count_by_player["player_1"] == 0
     assert result.score.agent_error_count_by_player["player_1"] == 1
@@ -667,3 +672,30 @@ def _refresh_manifest_hashes(artifact_path: Path) -> None:
     manifest["files"] = files
     manifest["artifact_id"] = sha256_json(files)
     manifest_path.write_text(canonical_json(manifest) + "\n", encoding="utf-8")
+
+
+def test_timeout_evidence_after_an_applied_move(tmp_path: Path):
+    def delayed(_):
+        import time
+
+        time.sleep(0.25)
+        return 2
+
+    result = Runner().run(RunConfig(
+        arena_id="tic-tac-toe",
+        agents={"player_2": FunctionAgent(delayed, id="delayed")},
+        output_dir=tmp_path, time_budget_ms=40, max_turns=3,
+    ))
+    root = result.expanded_path
+    attempts = _read_jsonl(root / "logs/agent_io.jsonl")
+    timings = json.loads((root / "timings/timings.json").read_text())["agent_io"]
+    assert len(attempts) == len(timings) == 2
+    assert len(result.trace_events) == result.score.metrics["turns"] == 1
+    assert result.score.metrics["timeout_rate"] == 0.5
+    assert attempts[1]["agent_id"] == timings[1]["agent_id"] == "delayed"
+    assert attempts[1]["turn_id"] == timings[1]["turn_id"]
+    assert "timeout" in attempts[1]["markers"]
+    assert "latency_ms" not in attempts[1]
+    assert timings[1]["latency_ms"] >= 30
+    assert not result.score.match_valid_for_scoring
+    assert ArtifactValidator().validate(root) == []
