@@ -7,9 +7,11 @@ import shutil
 import stat
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import eslams.artifact_snapshot as snapshot
 import eslams.artifacts as artifacts
 from eslams.artifact_inputs import select_artifacts
 from eslams.artifacts import ArtifactValidator, open_artifact
@@ -136,3 +138,18 @@ def test_expanded_member_reads_are_relative_to_open_directories(tmp_path, monkey
     monkeypatch.setattr(os, "open", observe)
     assert ArtifactValidator().validate_report(source).valid
     assert files == {"manifest.json", "public_result_summary.json"}
+
+
+def test_windows_snapshot_compares_change_time_within_each_api(monkeypatch):
+    monkeypatch.setattr(snapshot, "_WINDOWS", True)
+    info = {"st_ino": 15, "st_dev": 1, "st_size": 1024, "st_mode": stat.S_IFREG, "st_mtime_ns": 80}
+    path = SimpleNamespace(**info, st_ctime_ns=42)
+    handle = SimpleNamespace(**info, st_ctime_ns=85)
+    snapshot._same(path, handle, path_and_handle=True)
+    with pytest.raises(snapshot.SnapshotError):
+        snapshot._same(handle, SimpleNamespace(**info, st_ctime_ns=86))
+    with pytest.raises(snapshot.SnapshotError):
+        snapshot._same(path, SimpleNamespace(**info, st_ctime_ns=45))
+    handle.st_ino += 1
+    with pytest.raises(snapshot.SnapshotError):
+        snapshot._same(path, handle, path_and_handle=True)

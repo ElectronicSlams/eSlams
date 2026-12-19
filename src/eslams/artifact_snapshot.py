@@ -11,6 +11,7 @@ from pathlib import Path
 
 from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS, portable_member_path
 
+_WINDOWS = os.name == "nt"
 _READ = (
     os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     | getattr(os, "O_NONBLOCK", 0)
@@ -38,13 +39,20 @@ class SnapshotError(ValueError):
     """An expanded tree cannot supply a stable regular-file inventory."""
 
 
-def _same(before: os.stat_result, after: os.stat_result) -> None:
+def _same(
+    before: os.stat_result, after: os.stat_result, *, path_and_handle: bool = False,
+) -> None:
+    # On Windows the path API can expose creation time in st_ctime while
+    # fstat reports change time. Executable suffix bits are path-specific too.
+    # Compare those fields within each API on both sides of the copy.
+    mixed = path_and_handle and _WINDOWS
     if (
         not os.path.samestat(before, after)
         or before.st_size != after.st_size
-        or before.st_mode != after.st_mode
+        or stat.S_IFMT(before.st_mode) != stat.S_IFMT(after.st_mode)
         or before.st_mtime_ns != after.st_mtime_ns
-        or before.st_ctime_ns != after.st_ctime_ns
+        or (not mixed and before.st_mode != after.st_mode)
+        or (not mixed and before.st_ctime_ns != after.st_ctime_ns)
     ):
         raise SnapshotError("artifact changed during snapshot")
 
@@ -80,10 +88,11 @@ class _Entry:
         else:
             fd = os.open(self.path.name, flags, dir_fd=self.parent)
         try:
-            _same(self.info, os.fstat(fd))
+            opened = os.fstat(fd)
+            _same(self.info, opened, path_and_handle=True)
             self.confirm()
             yield fd
-            _same(self.info, os.fstat(fd))
+            _same(opened, os.fstat(fd))
             self.confirm()
         finally:
             os.close(fd)
