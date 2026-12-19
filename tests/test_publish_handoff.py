@@ -200,3 +200,36 @@ def test_server_seal_requires_all_checks_and_unchanged_artifacts(tmp_path, monke
     else:
         sealed = builder["seal"](dist, receipt_path, COMMIT)
         assert verify(sealed) == files
+
+
+@pytest.mark.parametrize("target", ["receipt", "distribution", "mismatch"])
+def test_seal_checks_sizes_before_reading(tmp_path, monkeypatch, target):
+    scripts = Path(__file__).parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    builder = runpy.run_path(str(scripts / "build_publish_bundle.py"))
+    seal = builder["seal"]
+    files = artifacts()
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for name, data in files.items():
+        (dist / name).write_bytes(data)
+    receipt = server_receipt(files, builder["REQUIRED_CHECKS"])
+    blocked = dist / V["WHEEL"]
+    if target == "receipt":
+        blocked = tmp_path / "receipt.json"
+        monkeypatch.setitem(seal.__globals__, "MAX_RECEIPT_BYTES", 1)
+    elif target == "distribution":
+        monkeypatch.setitem(seal.__globals__, "MAX_BUNDLE_BYTES", 1)
+    else:
+        blocked.write_bytes(b"changed size")
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    original = Path.open
+
+    def checked_open(self, *args, **kwargs):
+        assert self != blocked
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", checked_open)
+    with pytest.raises(ValueError, match="byte limit|size mismatch"):
+        seal(dist, path, COMMIT)

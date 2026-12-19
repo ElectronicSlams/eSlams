@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import stat
 import subprocess
 import zipfile
@@ -12,6 +13,7 @@ from pathlib import Path
 from verify_publish_bundle import (
     BUNDLE_NAME,
     MANIFEST,
+    MAX_BUNDLE_BYTES,
     PROJECT,
     SDIST,
     TAG,
@@ -29,9 +31,26 @@ REQUIRED_CHECKS = {
 }
 
 
+MAX_RECEIPT_BYTES = 128 * 1024
+
+
+def _bounded_file(path: Path, limit: int, label: str, declared: int | None = None) -> bytes:
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode), f"{label} must be a regular file")
+    require(info.st_size <= limit, f"{label} byte limit")
+    if declared is not None:
+        require(type(declared) is int and info.st_size == declared, f"{label} size mismatch")
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        require(stat.S_ISREG(opened.st_mode) and os.path.samestat(info, opened),
+                f"{label} changed before reading")
+        data = stream.read(info.st_size + 1)
+    require(len(data) == info.st_size, f"{label} changed during reading")
+    return data
+
+
 def seal(dist: Path, receipt_path: Path, commit: str) -> bytes:
-    receipt_bytes = receipt_path.read_bytes()
-    require(len(receipt_bytes) <= 128 * 1024, "verification receipt byte limit")
+    receipt_bytes = _bounded_file(receipt_path, MAX_RECEIPT_BYTES, "verification receipt")
     receipt = read_json(receipt_bytes)
     require(receipt.get("status") == "passed" and receipt.get("source_commit") == commit
             and receipt.get("version") == VERSION, "server verification identity/status")
@@ -48,7 +67,15 @@ def seal(dist: Path, receipt_path: Path, commit: str) -> bytes:
     require({p.name for p in dist.iterdir()} == {WHEEL, SDIST}, "unexpected distribution files")
     require(all((dist / name).is_file() and not (dist / name).is_symlink()
                 for name in (WHEEL, SDIST)), "distribution must be a regular file")
-    files = {name: (dist / name).read_bytes() for name in (WHEEL, SDIST)}
+    evidence = receipt.get("artifacts")
+    require(isinstance(evidence, list) and len(evidence) == 2, "artifact count")
+    sizes = {row.get("filename"): row.get("size") for row in evidence
+             if isinstance(row, dict) and isinstance(row.get("filename"), str)}
+    require(set(sizes) == {WHEEL, SDIST} and all(type(size) is int and size > 0
+                                               for size in sizes.values()), "artifact sizes")
+    require(sum(sizes.values()) <= MAX_BUNDLE_BYTES, "distribution byte limit")
+    files = {name: _bounded_file(dist / name, MAX_BUNDLE_BYTES, "distribution", sizes[name])
+             for name in (WHEEL, SDIST)}
     rows = [{"filename": name, "size": len(data), "sha256": digest(data)}
             for name, data in sorted(files.items())]
     require(receipt.get("artifacts") == rows, "artifacts changed after verification")
