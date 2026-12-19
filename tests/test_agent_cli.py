@@ -26,7 +26,7 @@ def test_agent_test_exit_and_ok_reflect_the_endpoint_behavior(
         return httpx.Response(200, json=payload, request=request)
 
     monkeypatch.setattr("eslams.agents.bounded_post", post)
-    status = main(["agent", "test", "--url", "http://local-fixture.test/act"])
+    status = main(["agent", "test", "--url", "https://local-fixture.test/act"])
     payload = json.loads(capsys.readouterr().out)
     expected = scenario == "success"
     assert payload["ok"] is expected

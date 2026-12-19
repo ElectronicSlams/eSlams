@@ -20,6 +20,7 @@ from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
+from eslams.agent_http import agent_url, check_bearer
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
@@ -199,7 +200,7 @@ class HttpAgent:
     url: str
     id: str = "http-agent"
     version: str = "1.0.0"
-    bearer_token: str | None = None
+    bearer_token: str | None = field(default=None, repr=False)
     provider: str | None = None
     model: str | None = None
     endpoint_metadata: dict[str, Any] = field(default_factory=dict)
@@ -208,6 +209,10 @@ class HttpAgent:
     _receipt_batch: tuple[object, tuple[dict[str, Any], ...]] | None = field(
         default=None, init=False, repr=False,
     )
+
+    def __post_init__(self) -> None:
+        check_bearer(self.bearer_token)
+        agent_url(self.url)
 
     def act(self, request: ActRequest) -> ActResponse:
         request = ActRequest.from_mapping(request.to_dict())
@@ -237,11 +242,14 @@ class HttpAgent:
         self.attempt_receipts = []
         self.last_receipt = None
         headers = {"content-type": "application/json"}
-        if self.bearer_token:
-            headers["authorization"] = f"Bearer {self.bearer_token}"
+        token = self.bearer_token
+        check_bearer(token)
+        endpoint = agent_url(self.url)
+        if token is not None:
+            headers["authorization"] = f"Bearer {token}"
         try:
             response = bounded_post(
-                self.url,
+                endpoint,
                 json=request.to_dict(),
                 headers=headers,
                 timeout=(request.time_budget_ms / 1000 if request.time_budget_ms is not None
