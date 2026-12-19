@@ -137,3 +137,17 @@ def test_partial_receipt_row_never_silently_undercounts(tmp_path):
     path.write_text(json.dumps(receipt()) + '\n{"usage":', encoding="utf-8")
     with pytest.raises(ValueError, match="line 2"):
         extract_provider_usage(tmp_path)
+
+
+def test_legacy_local_projection_requires_explicit_absence_of_calls():
+    usage = dict.fromkeys(project_receipt_usage([])["usage"], 0)
+    legacy = {"usage": usage, "pricing": _receipt_pricing([])}
+    errors = []
+    _reconcile_usage(legacy, [], errors)
+    assert not errors
+    for value in (
+        {"usage": {**usage, "total_tokens": False}},
+        {"pricing": _receipt_pricing([receipt()])},
+    ):
+        _reconcile_usage({**legacy, **value}, [], errors := [])
+        assert errors

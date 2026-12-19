@@ -516,6 +516,27 @@ def _validate_aggregate_usage(
 def _reconcile_usage(
     aggregate: dict[str, Any], rows: list[dict[str, Any]], errors: list[str]
 ) -> None:
+    # Early v1 local samples have no model rows or provider calls. The pricing
+    # block attests to the absence of calls, so no usage can be inferred.
+    usage = aggregate.get("usage")
+    pricing = aggregate.get("pricing")
+    no_calls = _receipt_pricing([])
+    if (
+        not rows
+        and not {
+            "usage_complete",
+            "receipt_count",
+            "usage_unavailable_reasons",
+            "separate_reasoning_tokens",
+        }.intersection(aggregate)
+        and isinstance(usage, dict)
+        and set(usage) == set(PROJECTION_COUNTERS)
+        and all(type(value) is int and value == 0 for value in usage.values())
+        and isinstance(pricing, dict)
+        and pricing == no_calls
+        and all(type(pricing[key]) is type(value) for key, value in no_calls.items())
+    ):
+        aggregate = {**aggregate, **project_receipt_usage([])}
     initial = len(errors)
     _validate_aggregate_usage(aggregate, errors)
     for index, row in enumerate(rows):

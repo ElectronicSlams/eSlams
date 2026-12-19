@@ -455,7 +455,9 @@ are null when there were no receipts, data is missing or counts overflow. A
 measured zero remains zero. Add `separate_reasoning_tokens` to input and output
 tokens to recover the total across providers with different reasoning rules.
 This field counts only the reasoning tokens excluded from output. Re-export
-older bundles from their original artifacts to include this evidence.
+older bundles from their original artifacts to include this evidence. The
+validator recognizes the original v1 sample format only when no provider rows
+exist and the pricing record explicitly reports no provider calls.
 
 ## Historical validation boundary
 
