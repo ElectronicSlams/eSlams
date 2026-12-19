@@ -40,7 +40,7 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
                 aggregate_usage[key] += value
         rows.append(
             {
-                "artifact": str(artifact),
+                "artifact": validation.artifact_id,
                 "artifact_id": validation.artifact_id,
                 "run_id": validation.run_id,
                 "arena_id": summary.get("arena_id") if summary else None,
