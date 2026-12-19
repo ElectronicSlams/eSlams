@@ -138,7 +138,23 @@ def test_cli_publish_export_and_validate(tmp_path: Path):
         )
         == 0
     )
-    assert (tmp_path / "bundle" / "object_manifest.json").exists()
+    bundle = tmp_path / "bundle"
+    assert (tmp_path / ".bundle.eslams-output.lock").is_file()
+    assert not list(bundle.rglob("*.lock"))
+    objects = json.loads((bundle / "object_manifest.json").read_text(encoding="utf-8"))
+    replay = _read_jsonl(bundle / "proof_index.jsonl")[0]["public_replay_path"]
+    expected = {
+        "aggregate_usage.json", "leaderboard_rows.jsonl", "proof_index.jsonl",
+        "provider_model_rows.jsonl", "public_manifest.jsonl",
+        f"{replay}/manifest.json", f"{replay}/public/public_manifest.json",
+        f"{replay}/public/public_result_summary.json", f"{replay}/public_reasoning/reasoning.jsonl",
+        f"{replay}/replay/replay_events.jsonl", f"{replay}/replay/display_frames.jsonl",
+        f"{replay}/replay/replay_manifest.json",
+    }
+    assert [row["path"] for row in objects["objects"]] == sorted(expected)
+    for name in ("checkpoint_manifest.json", "bundle_manifest.json"):
+        manifest = json.loads((bundle / name).read_text(encoding="utf-8"))
+        assert manifest["completed_object_count"] == len(expected)
     assert main(["publish", "validate", str(tmp_path / "bundle"), "--json"]) == 0
 
 

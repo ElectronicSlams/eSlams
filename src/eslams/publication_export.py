@@ -21,7 +21,7 @@ from eslams.contracts.versions import (
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
-from eslams.public_replay import export_public_replay, validate_public_replay
+from eslams.public_replay import _export_public_replay, validate_public_replay
 
 PUBLICATION_KINDS = ("official-proof", "battlefield-sample", "uploaded-replay")
 REQUIRED_BUNDLE_FILES: tuple[str, ...] = (
@@ -94,7 +94,10 @@ def _export_publication_bundle(
         validation = ArtifactValidator().validate_report(artifact_path, profile="auto")
         identity = str(validation.artifact_id).removeprefix("sha256:")
         public_dir = output_dir / "public_replays" / f"{index:05d}_{identity}"
-        export_public_replay(artifact_path, public_dir)
+        # The bundle owns a private staging directory under the outer output lock.
+        # Taking another persistent lock here would publish it as a data object.
+        public_dir.mkdir(parents=True, exist_ok=False)
+        _export_public_replay(artifact_path, public_dir)
         public_manifest = extract_public_manifest(artifact_path)
         if public_manifest:
             public_manifest_rows.append(public_manifest)

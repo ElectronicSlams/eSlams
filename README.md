@@ -510,7 +510,7 @@ eslams bench arena-step --games tic-tac-toe,connect-four --iterations 100
 ```
 
 The shipped public registry enables no models for Official evaluation.
-`plan official --suite public-smoke` rejects an empty selection with an actionable
+`eslams plan official --suite public-smoke --providers openai --arenas tic-tac-toe --json` rejects an empty selection with an actionable
 error. The Battlefield example above is a showcase plan and grants no Official authority.
 
 Core v0.4.0 adds `core_step` / `eslams core step` for a pure deterministic
@@ -875,7 +875,7 @@ source fetch does not produce a successful partial snapshot.
 
 Provider organizations tracked by the registry:
 
-The full CLI registry currently contains **8,762 model rows across 259 provider
+The full CLI registry currently contains **8,797 model rows across 261 provider
 namespaces**. The table below and generated inventory describe a **90-namespace
 curated subset**, rather than the full CLI registry. The curated count is source-backed: 69 organizations were in the
 original curated Core list, Cursor was added from the platform's API-discovered

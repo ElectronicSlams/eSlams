@@ -258,7 +258,7 @@ eslams providers preflight \
   --arena tic-tac-toe
 ```
 
-Its `preflight_mode` is `registry_only`. It does not prove account visibility
+Its `preflight_mode` is `configuration_only`. It does not prove account visibility
 or live invocation.
 
 Live preflight adds account model discovery where the provider exposes a Models

@@ -1,6 +1,6 @@
 # Registry inventory and curated model subset
 
-The full CLI registry has **8,762 model rows across 259 provider namespaces**. The tables below cover only the **90 curated provider/author namespaces**. The original 69 curated organizations are joined by Cursor from a platform API-discovered model row and 20 author namespaces from the release-pinned OpenRouter text-model snapshot.
+The full CLI registry has **8,797 model rows across 261 provider namespaces**. The tables below cover only the **90 curated provider/author namespaces**. The original 69 curated organizations are joined by Cursor from a platform API-discovered model row and 20 author namespaces from the release-pinned OpenRouter text-model snapshot.
 
 This file describes source-backed catalog identities, not direct-adapter or account availability. A model row means an upstream registry source or checked-in override documented the identity. `available_from_api=true` records an upstream listing or override flag; it does not attest a successful live inference. and public eSlams availability is controlled separately by the deployed platform catalog.
 
@@ -10,7 +10,7 @@ Registry snapshot: `2026-07-31T14:48:48Z`
 
 Sources: models.dev, litellm
 
-Curated-subset rows: **1925** (3 with `available_from_api=true`). Full-registry rows: **8,762**. Use `eslams models list --json` or `eslams catalogue models --json` for all rows.
+Curated-subset rows: **1875** (14 with `available_from_api=true`). Full-registry rows: **8,797**. Use `eslams models list --json` or `eslams catalogue models --json` for all rows.
 
 Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to the same canonical provider keys used by the public `/models/...` routes.
 
@@ -32,8 +32,13 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Amazon / AWS | `amazon-nova/nova-micro-v1` |
 | Amazon / AWS | `amazon-nova/nova-premier-v1` |
 | Amazon / AWS | `amazon-nova/nova-pro-v1` |
-| Ant Group | `Ling-1T` |
-| Ant Group | `Ring-1T` |
+| Ant Group | `Ling-2.6-1T` |
+| Ant Group | `Ling-2.6-flash` |
+| Ant Group | `Ling-3.0-flash` |
+| Ant Group | `Ling-3.0-flash-VL` |
+| Ant Group | `Ling-3.0-tiny` |
+| Ant Group | `Ling-3.1-flash` |
+| Ant Group | `Ring-2.6-1T` |
 | Anthropic | `claude-3-7-sonnet-20250219` |
 | Anthropic | `claude-3-haiku-20240307` |
 | Anthropic | `claude-3-opus-20240229` |
@@ -160,6 +165,7 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Databricks / MosaicML | `databricks/databricks-mpt-30b-instruct` |
 | Databricks / MosaicML | `databricks/databricks-mpt-7b-instruct` |
 | DeepSeek | `deepseek-chat` |
+| DeepSeek | `deepseek-flash` |
 | DeepSeek | `deepseek-reasoner` |
 | DeepSeek | `deepseek-v4-flash` |
 | DeepSeek | `deepseek-v4-pro` |
@@ -299,6 +305,8 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Google / DeepMind | `vertex_ai/xai/grok-4.1-fast-reasoning` |
 | Google / DeepMind | `vertex_ai/xai/grok-4.20-non-reasoning` |
 | Google / DeepMind | `vertex_ai/xai/grok-4.20-reasoning` |
+| Huawei | `openpangu-2.0-flash` |
+| Huawei | `openpangu-2.0-pro` |
 | IBM | `watsonx/bigscience/mt0-xxl-13b` |
 | IBM | `watsonx/core42/jais-13b-chat` |
 | IBM | `watsonx/google/flan-t5-xl-3b` |
@@ -328,6 +336,8 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | IBM | `watsonx/openai/gpt-oss-120b` |
 | IBM | `watsonx/sdaia/allam-1-13b-instruct` |
 | IBM | `watsonx/whisper-large-v3-turbo` |
+| Meituan | `LongCat-2.0` |
+| Meituan | `LongCat-2.5` |
 | Meta AI | `meta/muse-spark-1.1` |
 | Meta AI | `meta_llama/Llama-3.3-70B-Instruct` |
 | Meta AI | `meta_llama/Llama-3.3-8B-Instruct` |
@@ -552,103 +562,6 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Microsoft | `azure/us/o3-mini-2025-01-31` |
 | Microsoft | `azure/us/o4-mini-2025-04-16` |
 | Microsoft | `azure/whisper-1` |
-| Microsoft | `azure_ai/Cohere-embed-v3-english` |
-| Microsoft | `azure_ai/Cohere-embed-v3-multilingual` |
-| Microsoft | `azure_ai/FLUX-1.1-pro` |
-| Microsoft | `azure_ai/FLUX.1-Kontext-pro` |
-| Microsoft | `azure_ai/Llama-3.2-11B-Vision-Instruct` |
-| Microsoft | `azure_ai/Llama-3.2-90B-Vision-Instruct` |
-| Microsoft | `azure_ai/Llama-3.3-70B-Instruct` |
-| Microsoft | `azure_ai/Llama-4-Maverick-17B-128E-Instruct-FP8` |
-| Microsoft | `azure_ai/Llama-4-Scout-17B-16E-Instruct` |
-| Microsoft | `azure_ai/MAI-DS-R1` |
-| Microsoft | `azure_ai/MAI-Image-2.5` |
-| Microsoft | `azure_ai/MAI-Image-2.5-Flash` |
-| Microsoft | `azure_ai/MAI-Image-2e` |
-| Microsoft | `azure_ai/Meta-Llama-3-70B-Instruct` |
-| Microsoft | `azure_ai/Meta-Llama-3.1-405B-Instruct` |
-| Microsoft | `azure_ai/Meta-Llama-3.1-70B-Instruct` |
-| Microsoft | `azure_ai/Meta-Llama-3.1-8B-Instruct` |
-| Microsoft | `azure_ai/Phi-3-medium-128k-instruct` |
-| Microsoft | `azure_ai/Phi-3-medium-4k-instruct` |
-| Microsoft | `azure_ai/Phi-3-mini-128k-instruct` |
-| Microsoft | `azure_ai/Phi-3-mini-4k-instruct` |
-| Microsoft | `azure_ai/Phi-3-small-128k-instruct` |
-| Microsoft | `azure_ai/Phi-3-small-8k-instruct` |
-| Microsoft | `azure_ai/Phi-3.5-MoE-instruct` |
-| Microsoft | `azure_ai/Phi-3.5-mini-instruct` |
-| Microsoft | `azure_ai/Phi-3.5-vision-instruct` |
-| Microsoft | `azure_ai/Phi-4` |
-| Microsoft | `azure_ai/Phi-4-mini-instruct` |
-| Microsoft | `azure_ai/Phi-4-mini-reasoning` |
-| Microsoft | `azure_ai/Phi-4-multimodal-instruct` |
-| Microsoft | `azure_ai/Phi-4-reasoning` |
-| Microsoft | `azure_ai/claude-fable-5` |
-| Microsoft | `azure_ai/claude-haiku-4-5` |
-| Microsoft | `azure_ai/claude-opus-4-1` |
-| Microsoft | `azure_ai/claude-opus-4-5` |
-| Microsoft | `azure_ai/claude-opus-4-6` |
-| Microsoft | `azure_ai/claude-opus-4-7` |
-| Microsoft | `azure_ai/claude-opus-4-8` |
-| Microsoft | `azure_ai/claude-opus-5` |
-| Microsoft | `azure_ai/claude-sonnet-4-5` |
-| Microsoft | `azure_ai/claude-sonnet-4-6` |
-| Microsoft | `azure_ai/claude-sonnet-5` |
-| Microsoft | `azure_ai/cohere-rerank-v3-english` |
-| Microsoft | `azure_ai/cohere-rerank-v3-multilingual` |
-| Microsoft | `azure_ai/cohere-rerank-v3.5` |
-| Microsoft | `azure_ai/cohere-rerank-v4.0-fast` |
-| Microsoft | `azure_ai/cohere-rerank-v4.0-pro` |
-| Microsoft | `azure_ai/deepseek-r1` |
-| Microsoft | `azure_ai/deepseek-v3` |
-| Microsoft | `azure_ai/deepseek-v3-0324` |
-| Microsoft | `azure_ai/deepseek-v3.1` |
-| Microsoft | `azure_ai/deepseek-v3.2` |
-| Microsoft | `azure_ai/deepseek-v3.2-speciale` |
-| Microsoft | `azure_ai/deepseek-v4-flash` |
-| Microsoft | `azure_ai/deepseek-v4-pro` |
-| Microsoft | `azure_ai/doc-intelligence/prebuilt-document` |
-| Microsoft | `azure_ai/doc-intelligence/prebuilt-layout` |
-| Microsoft | `azure_ai/doc-intelligence/prebuilt-read` |
-| Microsoft | `azure_ai/embed-v-4-0` |
-| Microsoft | `azure_ai/flux.2-pro` |
-| Microsoft | `azure_ai/global/grok-3` |
-| Microsoft | `azure_ai/global/grok-3-mini` |
-| Microsoft | `azure_ai/gpt-5.4` |
-| Microsoft | `azure_ai/gpt-5.4-2026-03-05` |
-| Microsoft | `azure_ai/gpt-5.4-mini` |
-| Microsoft | `azure_ai/gpt-5.4-mini-2026-03-17` |
-| Microsoft | `azure_ai/gpt-5.4-nano` |
-| Microsoft | `azure_ai/gpt-5.4-nano-2026-03-17` |
-| Microsoft | `azure_ai/gpt-5.4-pro` |
-| Microsoft | `azure_ai/gpt-5.4-pro-2026-03-05` |
-| Microsoft | `azure_ai/gpt-5.5` |
-| Microsoft | `azure_ai/gpt-5.5-2026-04-23` |
-| Microsoft | `azure_ai/gpt-oss-120b` |
-| Microsoft | `azure_ai/grok-3` |
-| Microsoft | `azure_ai/grok-3-mini` |
-| Microsoft | `azure_ai/grok-4` |
-| Microsoft | `azure_ai/grok-4-1-fast-non-reasoning` |
-| Microsoft | `azure_ai/grok-4-1-fast-reasoning` |
-| Microsoft | `azure_ai/grok-4-fast-non-reasoning` |
-| Microsoft | `azure_ai/grok-4-fast-reasoning` |
-| Microsoft | `azure_ai/grok-code-fast-1` |
-| Microsoft | `azure_ai/jais-30b-chat` |
-| Microsoft | `azure_ai/jamba-instruct` |
-| Microsoft | `azure_ai/kimi-k2.5` |
-| Microsoft | `azure_ai/kimi-k2.6` |
-| Microsoft | `azure_ai/ministral-3b` |
-| Microsoft | `azure_ai/mistral-document-ai-2505` |
-| Microsoft | `azure_ai/mistral-document-ai-2512` |
-| Microsoft | `azure_ai/mistral-large` |
-| Microsoft | `azure_ai/mistral-large-2407` |
-| Microsoft | `azure_ai/mistral-large-3` |
-| Microsoft | `azure_ai/mistral-large-latest` |
-| Microsoft | `azure_ai/mistral-medium-2505` |
-| Microsoft | `azure_ai/mistral-nemo` |
-| Microsoft | `azure_ai/mistral-small` |
-| Microsoft | `azure_ai/mistral-small-2503` |
-| Microsoft | `azure_ai/model_router` |
 | Microsoft | `claude-fable-5` |
 | Microsoft | `claude-haiku-4-5` |
 | Microsoft | `claude-opus-4-1` |
@@ -738,6 +651,7 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | MiniMax | `MiniMax-M2.7` |
 | MiniMax | `MiniMax-M2.7-highspeed` |
 | MiniMax | `MiniMax-M3` |
+| MiniMax | `MiniMax-M3.1-Flash` |
 | MiniMax | `minimax/MiniMax-M2` |
 | MiniMax | `minimax/MiniMax-M2.1` |
 | MiniMax | `minimax/MiniMax-M2.1-lightning` |
@@ -869,6 +783,13 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Moonshot AI | `moonshot/moonshot-v1-8k-vision-preview` |
 | Moonshot AI | `moonshot/moonshot-v1-auto` |
 | Morph | `auto` |
+| Morph | `morph-dsv41flash` |
+| Morph | `morph-dsv41flash-1017` |
+| Morph | `morph-dsv41flash-abliterated` |
+| Morph | `morph-glm52-744b` |
+| Morph | `morph-glm53-744b` |
+| Morph | `morph-glm53flash` |
+| Morph | `morph-kimik31` |
 | Morph | `morph-v3-fast` |
 | Morph | `morph-v3-large` |
 | Morph | `morph/morph-v3-fast` |
@@ -954,6 +875,9 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | NVIDIA | `nvidia/synthetic-video-detector` |
 | NVIDIA | `nvidia/usdcode` |
 | NVIDIA | `nvidia/usdvalidate` |
+| NVIDIA | `nvidia_nim/nvidia/llama-3_2-nv-rerankqa-1b-v2` |
+| NVIDIA | `nvidia_nim/nvidia/nv-rerankqa-mistral-4b-v3` |
+| NVIDIA | `nvidia_nim/ranking/nvidia/llama-3.2-nv-rerankqa-1b-v2` |
 | NVIDIA | `openai/gpt-oss-120b` |
 | NVIDIA | `openai/gpt-oss-20b` |
 | NVIDIA | `openai/whisper-large-v3` |
@@ -1622,6 +1546,8 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | OpenRouter | `~openai/gpt-latest` |
 | OpenRouter | `~openai/gpt-mini-latest` |
 | OpenRouter | `~x-ai/grok-latest` |
+| Perceptron | `perceptron-mk1` |
+| Perceptron | `perceptron-mk1.5` |
 | Perplexity | `perplexity/anthropic/claude-haiku-4-5` |
 | Perplexity | `perplexity/anthropic/claude-opus-4-5` |
 | Perplexity | `perplexity/anthropic/claude-opus-4-6` |
@@ -1800,15 +1726,37 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Sakana AI | `fugu` |
 | Sakana AI | `fugu-ultra` |
 | Sakana AI | `fugu-ultra-20260615` |
+| Sakana AI | `sakana-namazu` |
+| Sakana AI | `sakana-namazu-v1.0` |
 | Sarvam AI | `sarvam-105b` |
-| Sarvam AI | `sarvam-30b` |
-| Sarvam AI | `sarvam/sarvam-m` |
+| Sarvam AI | `sarvam-105b-conversations` |
 | Sber | `gigachat/Embeddings` |
 | Sber | `gigachat/Embeddings-2` |
 | Sber | `gigachat/EmbeddingsGigaR` |
 | Sber | `gigachat/GigaChat-2-Lite` |
 | Sber | `gigachat/GigaChat-2-Max` |
 | Sber | `gigachat/GigaChat-2-Pro` |
+| Snowflake | `claude-fable-5` |
+| Snowflake | `claude-haiku-4-5` |
+| Snowflake | `claude-opus-4-7` |
+| Snowflake | `claude-opus-4-8` |
+| Snowflake | `claude-sonnet-4-5` |
+| Snowflake | `claude-sonnet-4-6` |
+| Snowflake | `deepseek-r1` |
+| Snowflake | `gemini-3.1-pro` |
+| Snowflake | `mistral-large2` |
+| Snowflake | `openai-gpt-4.1` |
+| Snowflake | `openai-gpt-5` |
+| Snowflake | `openai-gpt-5-mini` |
+| Snowflake | `openai-gpt-5-nano` |
+| Snowflake | `openai-gpt-5.1` |
+| Snowflake | `openai-gpt-5.2` |
+| Snowflake | `openai-gpt-5.4` |
+| Snowflake | `openai-gpt-5.5` |
+| Snowflake | `openai-gpt-5.6-luna` |
+| Snowflake | `openai-gpt-5.6-sol` |
+| Snowflake | `openai-gpt-5.6-terra` |
+| Snowflake | `snowflake-llama3.3-70b` |
 | Snowflake | `snowflake/claude-3-5-sonnet` |
 | Snowflake | `snowflake/claude-3-7-sonnet` |
 | Snowflake | `snowflake/claude-4-opus` |
@@ -1846,11 +1794,10 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Snowflake | `snowflake/snowflake-arctic-embed-m-v2.0` |
 | Snowflake | `snowflake/snowflake-llama-3.1-405b` |
 | Snowflake | `snowflake/snowflake-llama-3.3-70b` |
-| StepFun | `step-1-32k` |
-| StepFun | `step-2-16k` |
 | StepFun | `step-3.5-flash` |
 | StepFun | `step-3.5-flash-2603` |
 | StepFun | `step-3.7-flash` |
+| StepFun | `step-5-preview` |
 | StepFun | `step-tts-2` |
 | StepFun | `stepaudio-2.5-asr` |
 | StepFun | `stepaudio-2.5-tts` |
@@ -1876,6 +1823,8 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | xAI | `grok-4.20-multi-agent-0309` |
 | xAI | `grok-4.3` |
 | xAI | `grok-4.5` |
+| xAI | `grok-4.6` |
+| xAI | `grok-4.7` |
 | xAI | `grok-build-0.1` |
 | xAI | `grok-imagine-image` |
 | xAI | `grok-imagine-image-quality` |
@@ -1940,6 +1889,7 @@ Rows marked `available_from_api=false` are excluded. Legacy aliases normalize to
 | Zhipu AI / Z.ai | `glm-5-turbo` |
 | Zhipu AI / Z.ai | `glm-5.1` |
 | Zhipu AI / Z.ai | `glm-5.2` |
+| Zhipu AI / Z.ai | `glm-5.3` |
 | Zhipu AI / Z.ai | `glm-5v-turbo` |
 
 ## Providers with no model rows in this Core registry snapshot
@@ -1951,10 +1901,8 @@ These are still valid public catalog identities. Their current public pages and 
 | Cursor | `cursor` |
 | 01.AI | `01-ai` |
 | Baidu | `baidu` |
-| Huawei | `huawei` |
 | iFlytek | `iflytek` |
 | Kuaishou | `kuaishou` |
-| Meituan | `meituan` |
 | OpenBMB / ModelBest | `openbmb` |
 | SenseTime | `sensetime` |
 | Shanghai AI Lab | `shanghai-ai-lab` |
@@ -1990,7 +1938,6 @@ These are still valid public catalog identities. Their current public pages and 
 | Naver | `naver` |
 | Nex AGI | `nex-agi` |
 | Nous Research | `nous-research` |
-| Perceptron | `perceptron` |
 | Reka AI | `reka-ai` |
 | Relace | `relace` |
 | Salesforce AI Research | `salesforce` |
