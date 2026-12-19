@@ -113,16 +113,16 @@
       "version": "1.0.0"
     },
     "leduc-holdem": {
-      "sha256": "466c6936c7023790baecfdc0690ed358ea20e80f109e93f9dec9a0ffa588fbae",
-      "version": "1.0.1"
+      "sha256": "ae73f1fdef6a84a638c958b7b1baf7c7a0c3d83ec74f9cc773f2f3f7f8246bdb",
+      "version": "1.1.0"
     },
     "liars-dice": {
       "sha256": "5c280835eebd85be1d4e411fec26ba6e48b18a37f47af144e4dd90c69c2932e3",
       "version": "1.0.0"
     },
     "limit-texas-holdem": {
-      "sha256": "90a6991d599dd73f4b0e6ed394e12160cbc86f4929335ddcf869bf146f735ca7",
-      "version": "1.0.1"
+      "sha256": "6f2155a69d274d984a800b97aa1ffc613516a34223ef3dbf0ca17c5aa18dd4d0",
+      "version": "1.1.0"
     },
     "lunar-lander": {
       "sha256": "676dd593073b25c8ca08d81626e2915719d2eb6e8f6c538ded40e7ee97db84ed",
@@ -149,8 +149,8 @@
       "version": "1.0.0"
     },
     "no-limit-texas-holdem": {
-      "sha256": "db8c3a124a62140392dec99e7a39b6a78d3f4d16b6b5c9480ca1966770e97a03",
-      "version": "1.0.1"
+      "sha256": "3c461c45f065e701753ae7a509c8513a0c0c40caac6633283ed3dc4fe5538c94",
+      "version": "1.1.0"
     },
     "othello": {
       "sha256": "38235e1438c793d9f975b405353e909abb27ac85e80fb72d9e3ba644d9853214",
