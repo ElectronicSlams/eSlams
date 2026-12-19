@@ -45,6 +45,23 @@ and has offline REST fixture coverage.
 
 See [direct Baichuan](providers/BAICHUAN.md) for availability and accounting limits.
 
+## Runtime limits and registry snapshots
+
+In one process, native model actions share admission slots when the
+provider, model, effective endpoint URL and selected credential match.
+Changing credential or gateway gets an independent budget. No credential
+or endpoint text is kept in the rate table. Concurrent calls for one scope
+must agree on the concurrency limit. Idle semaphores are reclaimed and
+expired rate slots are pruned on admission of a new scope. A worker with
+4,096 pending rate scopes rejects a new one until capacity returns.
+
+`eslams.providers.load_provider_registry()` caches the packaged catalogue.
+Model lookups and lists return detached records, including nested pricing
+and capability fields. The public mappings are read-only.
+`eslams.providers.reload_provider_registry()` refreshes the cache for future
+lookups after packaged data changes. Existing agents keep their snapshots.
+An arena ID can be registered only once in a given `ArenaRegistry`.
+
 ## Provider Matrix
 | CLI agent | Credential environment variable | Endpoint contract | Response text path | Model identity evidence |
 | --- | --- | --- | --- | --- |

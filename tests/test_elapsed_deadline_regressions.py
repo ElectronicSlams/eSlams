@@ -11,12 +11,15 @@ import pytest
 from test_model_agents import _request
 
 from eslams.agents import (
+    RESPONSES_ENDPOINT,
     FunctionAgent,
     ModelProviderAgent,
     ProviderCallError,
+    _credential_scope,
     _httpx_timeout,
     _post_json,
     _provider_semaphore,
+    _runtime_scope,
 )
 from eslams.artifacts import ArtifactValidator
 from eslams.contracts.provider import ProviderRuntimeConfig
@@ -223,7 +226,9 @@ def test_provider_runtime_deadline_bounds_queue_retry_waits(monkeypatch):
         "OPENAI_API_KEY",
         runtime_config=ProviderRuntimeConfig(timeout_ms=50),
     )
-    semaphore = _provider_semaphore(agent.runtime_config, "openai:queue-fixture")
+    with _credential_scope("fake-local-key"):
+        scope = _runtime_scope("openai:queue-fixture", RESPONSES_ENDPOINT)
+    semaphore = _provider_semaphore(agent.runtime_config, scope)
     semaphore.acquire()
     try:
         monkeypatch.setattr(
