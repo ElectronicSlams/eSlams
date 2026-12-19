@@ -165,7 +165,12 @@ def test_runner_generates_valid_artifacts_for_final_catalog_arenas(tmp_path: Pat
         assert result.artifact_path.exists(), arena_id
         assert result.artifact_path.name.endswith(".eslams.d"), arena_id
         assert result.score.run_id == result.run_id, arena_id
-        assert result.trace_events, arena_id
+        if arena_id == "blackjack":
+            assert result.trace_events == []
+            assert result.score.outcome["reason"] == "dealer_natural"
+            assert len(result.replay_events) == 1 and result.replay_events[0].terminal
+        else:
+            assert result.trace_events, arena_id
         assert result.replay_events[0].action is None, arena_id
         if arena_id in ("tic-tac-toe", "connect-four"):
             assert result.replay_events[-1].terminal is True, arena_id

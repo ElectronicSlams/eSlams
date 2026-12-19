@@ -127,6 +127,18 @@ inside the trusted runner, obtainable from the server-side state. Public views
 omit legal action lists. Pending sealed actions and their explanations remain
 hidden until the arena reveal phase.
 
+## Blackjack naturals
+
+Blackjack 1.1.0 settles a two-card 21 on either side before requesting
+a decision. The dealer reveals both cards at settlement. A player natural
+scores one and a dealer natural scores zero. Two naturals push for 0.5.
+A natural outranks a 21 made with more cards. The solo result keeps
+`winner` null and reports the evaluated seat's score.
+
+An instant result has no hit or stand action. In a native match the
+opening event is followed immediately by the settlement, with the same
+global action index and round turn zero. Such a deal counts as one round.
+
 ## Compact Hanabi cooperative rules
 
 Hanabi 1.1.0 uses two colors, three ranks and four copies of each card, with two

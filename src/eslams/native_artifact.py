@@ -140,7 +140,8 @@ def _reader(data: bytes) -> NativeReplay:
             turn += 1
             _must(turn <= rules.max_turns)
         elif k == "round_settled":
-            _must(previous == action_kind and e["actor"] is None and settled + 1 == r)
+            instant = m["arena_id"] == "blackjack" and previous == "round_opened"
+            _must((previous == action_kind or instant) and e["actor"] is None and settled + 1 == r)
             settled += 1
             if not auction:
                 _must(_ints(e["utility"], len(seats)))
@@ -175,6 +176,13 @@ def _reader(data: bytes) -> NativeReplay:
                     _must(facts["current_prize"] == previous_facts["current_prize"]
                           and facts["points"] == previous_facts["points"])
         if k == "round_settled" and facts:
+            if m["arena_id"] == "blackjack" and turn == 0:
+                player, dealer = facts["player_hand"], facts["dealer_hand"]
+                _must(len(player) == len(dealer) == 2 and dealer[0] == facts["dealer_upcard"])
+                player_natural = sorted(player) == [10, 11]
+                dealer_natural = sorted(dealer) == [10, 11]
+                _must(player_natural or dealer_natural)
+                _must(e["utility"] == [1 + int(player_natural) - int(dealer_natural)])
             previous_facts = events[-1]["game_facts"]
             _must(all(previous_facts[key] == value for key, value in facts.items()
                       if key != "dealer_hand"))

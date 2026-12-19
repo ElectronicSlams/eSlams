@@ -273,6 +273,14 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "blackjack":
+        help_payload = replace(
+            help_payload,
+            objective="Beat the dealer without exceeding 21. A two-card 21 settles immediately.",
+            turn_rules=("Hit or stand unless a natural ends the deal. The dealer stands on 17.",),
+            scoring_summary="A natural beats a longer 21. A win scores one, a tie scores "
+                            "one half and a loss scores zero.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,

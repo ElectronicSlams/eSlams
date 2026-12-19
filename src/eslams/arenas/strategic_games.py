@@ -12,7 +12,7 @@ from eslams.state import ArenaState
 
 class BlackjackArena(Arena):
     id = "blackjack"
-    version = "1.0.1"
+    version = "1.1.0"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -26,13 +26,14 @@ class BlackjackArena(Arena):
         deck = _deck(seed)
         player = [deck.pop(), deck.pop()]
         dealer = [deck.pop(), deck.pop()]
+        natural = _natural(player) or _natural(dealer)
         return self._state(
             player_hand=player,
             dealer_hand=dealer,
             deck=deck,
             turn=0,
             seed=seed,
-            outcome=None,
+            outcome=_blackjack_outcome(player, dealer) if natural else None,
         )
 
     def observation_for(self, state: ArenaState, player_id: str) -> dict[str, Any]:
@@ -725,6 +726,10 @@ def _hand_value(hand: list[int]) -> int:
     return total
 
 
+def _natural(hand: list[int]) -> bool:
+    return len(hand) == 2 and _hand_value(hand) == 21
+
+
 def _blackjack_outcome(
     player_hand: list[int],
     dealer_hand: list[int],
@@ -733,8 +738,15 @@ def _blackjack_outcome(
 ) -> dict[str, Any]:
     player_total = _hand_value(player_hand)
     dealer_total = _hand_value(dealer_hand)
+    player_natural, dealer_natural = _natural(player_hand), _natural(dealer_hand)
     winner = None
-    if dealer_total > 21 or player_total > dealer_total:
+    if player_natural and dealer_natural:
+        reason = "both_natural"
+    elif player_natural:
+        winner, reason = "player_1", "player_natural"
+    elif dealer_natural:
+        winner, reason = "dealer", "dealer_natural"
+    elif dealer_total > 21 or player_total > dealer_total:
         winner = "player_1"
     elif dealer_total > player_total:
         winner = "dealer"

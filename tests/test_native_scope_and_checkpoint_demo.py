@@ -46,7 +46,11 @@ def test_scope_complete_native_units(game, blocks):
         for e in result.events
         if e.round_turn == 1 and e.kind in action_kinds
     }
-    assert openings == first_actions
+    settled_on_deal = {
+        e.round_index for e in result.events if e.kind == "round_settled" and e.round_turn == 0
+    }
+    assert game == "blackjack" or not settled_on_deal
+    assert first_actions == {r: actor for r, actor in openings.items() if r not in settled_on_deal}
     if game == "dou-dizhu":
         assert [e.actor for e in result.events if e.kind == "round_opened"] == [
             arena.seats[i % 3] for i in range(3 * blocks)
