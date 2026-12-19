@@ -28,9 +28,18 @@ from eslams.deadlines import (
 from eslams.protocol import ActRequest, ActResponse
 
 _CALLER_STOP: ContextVar[threading.Event | None] = ContextVar(
-    "eslams_uci_caller_stop",
-    default=None,
+    "eslams_uci_caller_stop", default=None,
 )
+
+
+def _has_loop_signal_handler(signum: int) -> bool:
+    """Whether the running asyncio loop owns a handler for this signal."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    handlers = getattr(loop, "_signal_handlers", None)
+    return isinstance(handlers, dict) and signum in handlers
 
 
 class _CallerInterrupted(Exception):
@@ -178,6 +187,9 @@ class UciChessAgent:
                         signum: int, frame: object, _previous: object = previous,
                     ) -> None:
                         if callable(_previous):
+                            if _has_loop_signal_handler(signum):
+                                stop.set()
+                                raise KeyboardInterrupt
                             try:
                                 _previous(signum, frame)
                                 check_cancelled()
@@ -197,6 +209,12 @@ class UciChessAgent:
                         signum: int, frame: object, _previous: object = previous,
                     ) -> None:
                         if callable(_previous):
+                            # A handler registered on the event loop is not
+                            # dispatched while future.result() blocks the loop.
+                            # Stop the engine instead of waiting for it to run.
+                            if _has_loop_signal_handler(signum):
+                                stop.set()
+                                raise ExecutionCancelled("execution cancelled by caller")
                             # Let a saved handler run first. A reload handler may
                             # return without requesting cancellation, in which
                             # case the search must continue undisturbed.

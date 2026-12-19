@@ -547,6 +547,57 @@ def test_uci_async_caller_stops_when_saved_handler_cancels_task(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
+def test_uci_async_caller_stops_when_loop_handler_cancels_task(tmp_path: Path) -> None:
+    executable = tmp_path / "fake-hang"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if line == 'uci':\n"
+        "        print('id name fixture')\n"
+        "        print('uciok', flush=True)\n"
+        "    elif line == 'isready':\n"
+        "        print('readyok', flush=True)\n"
+        "    elif line.startswith('go'):\n"
+        "        pathlib.Path('pid').write_text(str(os.getpid()))\n"
+        "        time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+
+    async def run_from_async_caller() -> None:
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+        assert task is not None
+        previous = signal.getsignal(signal.SIGTERM)
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+        try:
+            UciChessAgent(executable, depth=4).act(_request(budget=30_000))
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+            signal.signal(signal.SIGTERM, previous)
+
+    def interrupt_after_start() -> None:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    trigger = threading.Thread(target=interrupt_after_start)
+    trigger.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises((ExecutionCancelled, asyncio.CancelledError)):
+            asyncio.run(run_from_async_caller())
+    finally:
+        trigger.join()
+    assert time.monotonic() - started < 5
+    pid = int((tmp_path / "pid").read_text())
+    assert _wait_until_stopped(pid)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX script and PID checks")
 @pytest.mark.parametrize("signal_name", ["SIGINT", "SIGHUP", "SIGTERM"])
 def test_uci_async_caller_preserves_search_when_saved_handler_returns(
     tmp_path: Path, signal_name: str,
