@@ -38,7 +38,7 @@ def offline(monkeypatch):
     monkeypatch.delenv("DASHSCOPE_WORKSPACE_ID", raising=False)
     monkeypatch.setenv("DASHSCOPE_API_KEY", SECRET)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("unmocked POST"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("unmocked GET"))
 
 

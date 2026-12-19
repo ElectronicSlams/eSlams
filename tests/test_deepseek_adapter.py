@@ -297,7 +297,7 @@ def test_discovery_and_live_preflight_use_native_alias_and_bearer(monkeypatch):
         return httpx.Response(200, json={"object": "list", "data": [
             {"id": "deepseek-flash", "object": "model", "owned_by": "deepseek"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("deep_seek") == ["deepseek-flash"]
     result = provider_preflight("deep-seek", "deepseek-flash", "tic-tac-toe", live=True)
     assert result["ok"] and result["checks"]["usage_extraction"]
@@ -353,7 +353,7 @@ def test_cli_preflight_and_run_alias_use_native_adapter(tmp_path, capsys, monkey
 @pytest.mark.parametrize("payload,status", [({"data": [{"id": ""}]}, 200),
     ({"data": "broken"}, 200), ({"error": {"message": SECRET}}, 401)])
 def test_discovery_failures_are_typed_and_sanitized(monkeypatch, payload, status):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **kw: httpx.Response(status, json=payload))
     with pytest.raises(ProviderCallError) as caught:
         provider_models_live("deep-seek")
@@ -445,7 +445,7 @@ def test_whitespace_keepalive_is_accepted(monkeypatch):
 @pytest.mark.parametrize("model", [None, "", " ", "\t\r\n"])
 def test_missing_or_blank_models_rejected_everywhere_before_io(monkeypatch, model):
     calls = wire(monkeypatch, fixture())
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **kw: pytest.fail("invalid model must not discover"))
     with pytest.raises(ValueError, match="explicit nonblank model"):
         ModelProviderAgent("deep-seek", model, "DEEPSEEK_API_KEY")
@@ -470,7 +470,7 @@ def test_unsupported_explicit_budgets_fail_preflight_and_before_transport(
     monkeypatch, controls, live,
 ):
     calls = wire(monkeypatch, fixture())
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **kw: pytest.fail("unsupported budget must not discover"))
     runtime = ProviderRuntimeConfig(**controls, max_retries=2)
     result = provider_preflight("deep_seek", "deepseek-flash", "tic-tac-toe", live=live,
@@ -582,7 +582,7 @@ def test_secondary_canonical_key_is_redacted_with_custom_primary_environment(mon
 def test_discovery_never_returns_echoed_credentials_as_model_ids(monkeypatch):
     monkeypatch.setenv("SECONDARY_API_KEY", "secondary-discovery-key")
     for echo in [SECRET, "secondary-discovery-key"]:
-        monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, echo=echo, **kw:
+        monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, echo=echo, **kw:
                             httpx.Response(200, json={"data": [{"id": echo}]}))
         with pytest.raises(ProviderCallError) as caught:
             provider_models_live("deep-seek")

@@ -49,7 +49,7 @@ def agent(runtime=None, model=MODEL, **kwargs):
 def no_external_io(monkeypatch):
     monkeypatch.setenv("PERCEPTRON_API_KEY", KEY)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("unexpected IO"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("unexpected discovery"))
 
 
@@ -270,7 +270,7 @@ def test_models_preflight_and_cli_are_keyless_unless_live(monkeypatch, capsys):
         assert kwargs["headers"]["Authorization"] == "Bearer " + KEY
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("perceptron") == [MODEL]
     respond(monkeypatch)
     result = provider_preflight("perceptron", MODEL, "tic-tac-toe", live=True)

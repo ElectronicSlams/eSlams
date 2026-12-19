@@ -318,7 +318,7 @@ def test_aliases_live_models_cli_and_live_preflight_are_deterministic(monkeypatc
             {"id": MODEL, "object": "model", "owned_by": "xiaomi"},
         ]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert main(["providers", "models", "--provider", alias, "--live"]) == 0
     assert json.loads(capsys.readouterr().out)["models"] == [MODEL]
     result = provider_preflight(alias, MODEL, "tic-tac-toe", live=True)
@@ -338,7 +338,7 @@ def test_missing_or_invalid_credentials_do_not_submit_or_leak(monkeypatch):
 
 def test_models_discovery_classifies_region_denial_and_unknown_models(monkeypatch):
     monkeypatch.setenv("MIMO_API_KEY", KEY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         403, json={"error": {"message": "PRIVATE_REGION_SENTINEL"}},
     ))
     with pytest.raises(ProviderCallError) as caught:

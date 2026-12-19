@@ -443,7 +443,7 @@ def test_active_and_secondary_credentials_never_enter_receipts_or_actions(
 
 def test_discovery_has_no_response_or_credential_echo_path(monkeypatch):
     monkeypatch.setenv("WQ_API_KEY", "OpaqueSecondary/WithoutPrefix+17")
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *args, **kw: pytest.fail("No StreamLake discovery contract exists"))
     from eslams.provider_preflight import provider_models_result
 

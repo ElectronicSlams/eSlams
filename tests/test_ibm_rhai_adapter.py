@@ -495,7 +495,9 @@ def test_explicit_budget_rejected_without_credentials_before_discovery_or_transp
 
 @pytest.mark.parametrize("alias", ALIASES_WITH_UNDERSCORES)
 def test_discovery_remains_offline_and_excludes_credentials(monkeypatch, alias, capsys):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("unimplemented discovery GET"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("unimplemented discovery GET"),
+    )
     monkeypatch.setattr(httpx, "post", lambda *a, **k: pytest.fail("discovery auth POST"))
     assert provider_models_live(alias) is None
     assert main(["providers", "models", "--provider", alias, "--live"]) == 1

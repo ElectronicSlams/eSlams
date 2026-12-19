@@ -10,7 +10,7 @@ import random
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -400,6 +400,26 @@ def _http_error_identifier(value: Any) -> str | None:
         return None
     sanitized = _sanitize_receipt_value(value)
     return sanitized if isinstance(sanitized, str) else None
+
+
+_REQUEST_HEADERS = (
+    "x-request-id", "request-id", "x-ncp-clovastudio-request-id", "x-cloud-trace-context",
+    "x-amzn-requestid", "x-trace-id", "x-global-transaction-id", "x-tc-requestid",
+    "x-bc-request-id",
+)
+_GATEWAY_HEADERS = ("cf-aig-request-id", "x-gateway-request-id")
+
+
+def _response_identifier(
+    headers: Mapping[str, str], names: tuple[str, ...], fallback: Any = None,
+) -> str | None:
+    """Apply the same checks to every candidate before choosing the first valid ID."""
+    for name in names:
+        if name in headers:
+            identifier = _http_error_identifier(headers[name])
+            if identifier is not None:
+                return identifier
+    return _http_error_identifier(fallback) if fallback is not None else None
 
 
 def _http_error_receipt_projection(receipt: dict[str, Any], outcome: str) -> dict[str, Any]:
@@ -1670,10 +1690,19 @@ def _post_json(
                 provider=provider,
                 model=model,
             ) from exc
-    if response_handler is not None:
+    # Custom business-error handlers own their 4xx/5xx envelopes. They
+    # cannot convert an interim response or a redirect to a successful action.
+    unexpected = not response.is_success and response.status_code < 400
+    if response_handler is not None and not unexpected:
         response_handler(response)
-    if response.status_code >= 400 and handle_http_errors:
-        kind = _provider_error_kind(response.status_code)
+    if unexpected or (response.is_error and handle_http_errors):
+        kind = ("provider_response_schema_mismatch" if unexpected
+                else _provider_error_kind(response.status_code))
+        if unexpected and provider == databricks.PROVIDER_ID:
+            # Preserve the native non-200 invocation classification.
+            kind = "provider_request_rejected"
+        if provider in {"google", "gemini"} and _google_invalid_key(response):
+            kind = "provider_auth_failed"
         if provider == moonshot.PROVIDER_ID:
             kind = moonshot.http_error_kind(response, kind)
         if provider == "azure" and azure.is_content_filter_rejection(response):
@@ -1718,19 +1747,10 @@ def _post_json(
         if provider == "minimax":
             kind, body_retry_permitted = minimax_http_error(response, receipt, kind)
             receipt["outcome"] = kind
-        receipt["request_id"] = _http_error_identifier(
-            response.headers.get("x-request-id") or response.headers.get("request-id")
-            or response.headers.get("x-ncp-clovastudio-request-id")
-            or response.headers.get("x-amzn-requestid") or response.headers.get("x-trace-id")
-            or response.headers.get("x-global-transaction-id")
-            or response.headers.get("x-tc-requestid")
-            or response.headers.get("x-bc-request-id")
-            or receipt.get("request_id"),
+        receipt["request_id"] = _response_identifier(
+            response.headers, _REQUEST_HEADERS, receipt.get("request_id"),
         )
-        receipt["gateway_request_id"] = _http_error_identifier(
-            response.headers.get("cf-aig-request-id")
-            or response.headers.get("x-gateway-request-id"),
-        )
+        receipt["gateway_request_id"] = _response_identifier(response.headers, _GATEWAY_HEADERS)
         if provider in {"kuaishou", "kwaipilot"}:
             from eslams.providers.kuaishou import error_kind as kuaishou_error_kind
 
@@ -1753,6 +1773,22 @@ def _strict_provider_json(response: httpx.Response) -> Any:
             result[key] = value
         return result
     return json.loads(response.content, object_pairs_hook=unique_pairs)
+
+
+def _google_invalid_key(response: httpx.Response) -> bool:
+    """Only Google's structured reason can reclassify an ordinary HTTP 400."""
+    if response.status_code != 400:
+        return False
+    try:
+        data = _strict_provider_json(response)
+    except (ValueError, UnicodeError, RecursionError):
+        return False
+    error = data.get("error") if isinstance(data, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    return isinstance(details, list) and any(
+        isinstance(detail, dict) and detail.get("reason") == "API_KEY_INVALID"
+        for detail in details
+    )
 
 
 def _safe_rate_rejection(data: Any, status: int) -> bool:
@@ -1873,16 +1909,8 @@ def _raise_observed_transport_failure(
         outcome=kind, usage_unavailable_reason="response_body_not_verified",
         runtime_config=runtime_config, status_code=observed.status_code,
     )
-    receipt["request_id"] = _http_error_identifier(
-        headers.get("x-request-id") or headers.get("request-id")
-        or headers.get("x-ncp-clovastudio-request-id")
-        or headers.get("x-amzn-requestid") or headers.get("x-trace-id")
-        or headers.get("x-global-transaction-id") or headers.get("x-tc-requestid")
-        or headers.get("x-bc-request-id"),
-    )
-    receipt["gateway_request_id"] = _http_error_identifier(
-        headers.get("cf-aig-request-id") or headers.get("x-gateway-request-id"),
-    )
+    receipt["request_id"] = _response_identifier(headers, _REQUEST_HEADERS)
+    receipt["gateway_request_id"] = _response_identifier(headers, _GATEWAY_HEADERS)
     # An observed error status does not make an incomplete response safely
     # retryable. No body, generation, token or cost claim is inferred here.
     raise ProviderCallError(
@@ -2131,13 +2159,9 @@ def _receipt(
         "capability_sources": list(capabilities.sources),
         "provider_response_id": _http_error_identifier(provider_response_id),
         "status_code": response.status_code,
-        "request_id": _http_error_identifier(response.headers.get("x-request-id")
-        or response.headers.get("request-id")
-        or response.headers.get("x-cloud-trace-context")
-        or response.headers.get("x-bc-request-id")),
+        "request_id": _response_identifier(response.headers, _REQUEST_HEADERS),
         "gateway_mode": runtime_config.gateway_mode if runtime_config else "disabled",
-        "gateway_request_id": _http_error_identifier(response.headers.get("cf-aig-request-id")
-        or response.headers.get("x-gateway-request-id")),
+        "gateway_request_id": _response_identifier(response.headers, _GATEWAY_HEADERS),
         "usage": normalized_usage if has_usage else {},
         "usage_unavailable_reason": None if has_usage else "provider_usage_absent",
         "pricing": pricing,
@@ -3530,18 +3554,8 @@ def _response_json_with_receipt(
         )
         receipt.update(
             {
-                "request_id": _http_error_identifier(response.headers.get("x-request-id")
-                or response.headers.get("request-id")
-                or response.headers.get("x-ncp-clovastudio-request-id")
-                or response.headers.get("x-cloud-trace-context")
-                or response.headers.get("x-amzn-requestid")
-                or response.headers.get("x-trace-id")
-                or response.headers.get("x-global-transaction-id")
-                or response.headers.get("x-tc-requestid")
-                or response.headers.get("x-bc-request-id")),
-                "gateway_request_id": _http_error_identifier(
-                    response.headers.get("cf-aig-request-id")
-                    or response.headers.get("x-gateway-request-id")),
+                "request_id": _response_identifier(response.headers, _REQUEST_HEADERS),
+                "gateway_request_id": _response_identifier(response.headers, _GATEWAY_HEADERS),
                 "model_capability_known": capabilities.known,
                 "capability_sources": list(capabilities.sources),
             }

@@ -26,7 +26,7 @@ def credentials_and_no_network(monkeypatch):
     monkeypatch.setenv("PERCEPTRON_API_KEY", DEFAULT)
     monkeypatch.setenv("PERCEPTRON_SECONDARY_TOKEN", SECONDARY)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("unexpected IO"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("unexpected discovery"))
 
 
@@ -150,7 +150,7 @@ def test_discovery_never_returns_credential_echoes(monkeypatch, capsys, secret, 
             return httpx.Response(200, content=("invalid " + secret).encode())
         return httpx.Response(200, json={"data": [{"id": MODEL}, {"id": "echo-" + secret}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert main(["providers", "models", "--provider", "perceptron", "--live"]) == 1
     result = json.loads(capsys.readouterr().out)
     assert not result["ok"] and result["models"] == []

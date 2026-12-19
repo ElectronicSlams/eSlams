@@ -598,7 +598,7 @@ def test_no_discovery_endpoint_means_no_credential_or_wire_echo(monkeypatch):
         raise AssertionError("Baichuan discovery must not read credentials or call HTTP")
 
     monkeypatch.setattr("eslams.provider_preflight.provider_key", forbidden)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
     for alias in ("baichuan", "baichuan-ai", "baichuan_ai"):
         assert provider_models_live(alias) is None
         result = provider_models_result(alias)

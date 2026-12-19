@@ -26,7 +26,7 @@ SECONDARY = "opaqueSecondaryGatewayCredential8"
 @pytest.mark.parametrize("model", [None, "", " ", "\t\n", 42, [], {}])
 def test_missing_or_blank_requested_ids_fail_at_construction_and_preflight(monkeypatch, model):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     with pytest.raises(ProviderCallError, match="explicit model ID") as error:
         ModelProviderAgent("mistral", model, KEY)
@@ -107,7 +107,7 @@ def test_unsupported_budgets_fail_before_credentials_discovery_or_transport(
 ):
     monkeypatch.delenv(KEY, raising=False)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     runtime = ProviderRuntimeConfig(**{field: value})
     agent = _agent(runtime_config=runtime)
@@ -216,7 +216,7 @@ def test_discovery_transport_errors_discard_credential_containing_context(monkey
     def get(*a, **k):
         raise error_type(f"echo {PRIMARY} {SECONDARY}")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("mistral")
     assert failure.value.__context__ is None and failure.value.__cause__ is None
@@ -290,7 +290,7 @@ def test_transport_errors_and_partial_header_observations_do_not_retain_credenti
 def test_discovery_rejects_credential_contaminated_model_ids(monkeypatch, secret):
     monkeypatch.setenv(KEY, PRIMARY)
     monkeypatch.setenv("SECONDARY_API_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": f"model-{secret}"}]},
     ))
     with pytest.raises(ProviderCallError) as failure:
@@ -310,7 +310,7 @@ def test_discovery_retains_credential_redaction_across_environment_rotation(monk
         monkeypatch.setenv("SECONDARY_API_KEY", "rotatedSecondaryValue")
         return httpx.Response(200, json={"data": [{"id": secret}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("mistral")
     assert failure.value.error_kind == "provider_response_schema_mismatch"
@@ -323,7 +323,7 @@ def test_discovery_diagnostics_never_echo_credentials_from_malformed_or_error_bo
 ):
     monkeypatch.setenv(KEY, PRIMARY)
     monkeypatch.setenv("SECONDARY_API_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         code, content=f'{{"echo":"{PRIMARY} {SECONDARY}'.encode(), headers={
             "x-request-id": PRIMARY, "cf-aig-request-id": SECONDARY,
         },
@@ -357,7 +357,7 @@ def test_live_preflight_and_cli_discovery_do_not_expose_either_credential(monkey
     _post(monkeypatch, httpx.Response(200, json=payload, headers={"x-request-id": SECONDARY}))
     monkeypatch.setenv(KEY, PRIMARY)
     monkeypatch.setenv("SECONDARY_API_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": PRIMARY}]},
     ))
     assert main(["providers", "models", "--provider", "mistral", "--live"]) == 1

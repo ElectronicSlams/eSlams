@@ -152,7 +152,7 @@ def test_preflight_rejects_explicit_foreign_budget_before_discovery(
 ):
     calls = install_wire(monkeypatch)
     gets = []
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: gets.append(1))
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: gets.append(1))
     result = provider_preflight(alias, "mercury-2", "tic-tac-toe", live=live,
         runtime_config=ProviderRuntimeConfig(**{control: 0}))
     assert not result["ok"] and not result["readiness"]["configuration_ready"]
@@ -378,7 +378,7 @@ def test_discovery_and_mock_live_preflight(monkeypatch, alias):
         gets.append((url, kwargs))
         return httpx.Response(200, json={"data": [{"id": "mercury-2.5"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == ["mercury-2.5"]
     result = provider_preflight(alias, "mercury-2.5", "tic-tac-toe", live=True)
     assert result["ok"] and result["checks"]["usage_extraction"]
@@ -391,7 +391,7 @@ def test_discovery_and_mock_live_preflight(monkeypatch, alias):
     (429, {"error": {"message": PRIVATE}}), (503, {"error": {"message": PRIVATE}}),
     (200, {"data": [{"id": None}]}), (200, [])])
 def test_discovery_failure_is_sanitized(monkeypatch, status, body):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: httpx.Response(status, json=body))
     with pytest.raises(ProviderCallError) as caught:
         provider_models_live("inception-labs")
@@ -507,7 +507,7 @@ def test_credential_in_assistant_text_is_rejected_without_action_or_artifact_lea
 def test_discovery_does_not_return_echoed_credentials(monkeypatch, credential):
     monkeypatch.setenv("INCEPTION_API_KEY", PRIMARY)
     monkeypatch.setenv("ANOTHER_PROVIDER_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
         httpx.Response(200, json={"data": [{"id": f"model-{credential}"}]}))
     with pytest.raises(ProviderCallError) as caught:
         provider_models_live("inception")

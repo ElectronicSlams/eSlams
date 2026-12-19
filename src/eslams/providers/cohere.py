@@ -13,6 +13,7 @@ from urllib.parse import quote, quote_plus
 
 import httpx
 
+from eslams import http_io
 from eslams.provider_credentials import provider_key
 
 if TYPE_CHECKING:
@@ -300,7 +301,7 @@ def models_live() -> list[str]:
     cursors: set[str] = set()
     for _ in range(20):
         try:
-            response = httpx.get(
+            response = http_io.bounded_get(
                 MODELS_ENDPOINT, headers={"Authorization": f"Bearer {key}",
                                           "Accept": "application/json"},
                 params=dict(params), timeout=20.0,
@@ -315,7 +316,7 @@ def models_live() -> list[str]:
                 "Cohere model discovery transport failed", error_kind="provider_transport_error",
                 provider=PROVIDER_ID,
             ) from None
-        if response.is_error:
+        if not response.is_success:
             raise core.ProviderCallError(
                 f"Cohere model discovery returned HTTP {response.status_code}",
                 status_code=response.status_code, provider=PROVIDER_ID,

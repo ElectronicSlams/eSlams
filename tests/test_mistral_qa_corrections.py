@@ -56,7 +56,7 @@ def test_documented_model_effort_restrictions_fail_before_discovery_or_transport
 ):
     monkeypatch.setenv(KEY, "OpaqueMistralPrimaryNovember")
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("submission"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     runtime = ProviderRuntimeConfig(reasoning_effort=effort)
     for live in (False, True):

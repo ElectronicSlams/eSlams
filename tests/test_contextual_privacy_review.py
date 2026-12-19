@@ -33,7 +33,7 @@ def test_preflight_rejects_blank_ids_for_every_registry_spelling(
 ):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("discovery"),
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("discovery"),
     )
     with pytest.raises(ValueError, match="explicit nonblank"):
         provider_preflight(provider, model, "tic-tac-toe", live=live)
@@ -48,7 +48,7 @@ def test_preflight_rejects_blank_ids_for_every_registry_spelling(
 def test_preflight_rejects_explicit_reasoning_before_any_io(monkeypatch, provider, control, live):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("discovery"),
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("discovery"),
     )
     with pytest.raises(ValueError, match="no reasoning controls"):
         provider_preflight(provider, "v2", "tic-tac-toe", live=live,
@@ -169,7 +169,7 @@ def test_discovery_is_offline_and_secondary_key_is_never_auth_fallback(monkeypat
     monkeypatch.setenv("CONTEXTUAL_AI_API_KEY", SECONDARY)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("discovery"),
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("discovery"),
     )
     assert provider_models_live("contextual-ai") is None
     result = provider_preflight("contextual-ai", "v2", "tic-tac-toe", live=True)

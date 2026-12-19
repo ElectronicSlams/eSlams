@@ -9,6 +9,7 @@ from urllib.parse import unquote_plus
 
 import httpx
 
+from eslams import http_io
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.model_actions import extract_json
 from eslams.protocol import MAX_RESPONSE_BYTES, validate_json_payload
@@ -89,7 +90,7 @@ def discover_models(api_key: str) -> list[str]:
 
     credentials = _credentials(api_key)
     try:
-        response = httpx.get(MODELS_ENDPOINT, headers={"Accept": "application/json"},
+        response = http_io.bounded_get(MODELS_ENDPOINT, headers={"Accept": "application/json"},
                              params={}, timeout=20.0)
     except httpx.TimeoutException:
         raise ProviderCallError("Perplexity model discovery timed out",
@@ -98,7 +99,7 @@ def discover_models(api_key: str) -> list[str]:
         raise ProviderCallError("Perplexity model discovery transport failed",
                                 error_kind="provider_transport_error",
                                 provider=PROVIDER_ID) from None
-    if response.is_error:
+    if not response.is_success:
         code = response.status_code
         kind = ("provider_auth_failed" if code == 401 else
                 "provider_permission_failed" if code == 403 else

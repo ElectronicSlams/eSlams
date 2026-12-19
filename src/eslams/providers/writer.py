@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
+from eslams import http_io
+
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
     from eslams.contracts.provider import ProviderRuntimeConfig
@@ -99,7 +101,7 @@ def models_live() -> list[str]:
     response: httpx.Response | None = None
     failure_kind = "provider_transport_error"
     try:
-        response = httpx.get(MODELS_ENDPOINT, headers={"Accept": "application/json",
+        response = http_io.bounded_get(MODELS_ENDPOINT, headers={"Accept": "application/json",
             "Authorization": f"Bearer {key}"}, params={}, timeout=20.0)
     except httpx.TimeoutException:
         failure_kind = "provider_timeout"
@@ -108,7 +110,7 @@ def models_live() -> list[str]:
     if response is None:
         raise ProviderCallError("Writer model discovery transport failed",
             error_kind=failure_kind, provider=PROVIDER_ID)
-    if response.is_error:
+    if not response.is_success:
         status = response.status_code
         kind = ("provider_auth_failed" if status in {401, 403} else
                 "provider_rate_limited" if status == 429 else

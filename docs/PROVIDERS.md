@@ -262,8 +262,12 @@ Its `preflight_mode` is `registry_only`. It does not prove account visibility
 or live invocation.
 
 Live preflight adds account model discovery where the provider exposes a Models
-API, one bounded inference, legal-action parsing, and normalized usage
-extraction:
+API, one inference, legal-action parsing, and normalized usage extraction.
+A supplied `--time-budget-ms` covers all discovery pages and inference together.
+Each discovery page is read incrementally with a one MiB maximum. A page
+that exceeds this limit fails discovery, and no partial model list is returned.
+Catalogue visibility remains advisory unless `--strict-catalogue` is set.
+An expired preflight budget prevents inference even in advisory mode.
 
 ```bash
 eslams providers preflight \

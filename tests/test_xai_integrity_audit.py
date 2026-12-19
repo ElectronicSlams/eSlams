@@ -38,7 +38,7 @@ def test_missing_requested_model_fails_in_agent_and_preflight(monkeypatch, provi
         pytest.fail("invalid configuration must not discover or submit")
 
     monkeypatch.setattr("eslams.agents.bounded_post", unexpected)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", unexpected)
+    monkeypatch.setattr("eslams.http_io.bounded_get", unexpected)
     with pytest.raises(ValueError, match="explicit nonblank model"):
         ModelProviderAgent(provider, model, "XAI_API_KEY")
     for live in (False, True):
@@ -67,7 +67,7 @@ def test_unsupported_budgets_fail_configuration_preflight_before_discovery(
         pytest.fail("unsupported controls must not discover or submit")
 
     monkeypatch.setattr("eslams.agents.bounded_post", unexpected)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", unexpected)
+    monkeypatch.setattr("eslams.http_io.bounded_get", unexpected)
     runtime = ProviderRuntimeConfig(**{field: 0})
     result = provider_preflight("x-ai", "grok-4.7", "tic-tac-toe", live=live,
                                 runtime_config=runtime)
@@ -226,7 +226,7 @@ def test_credentials_never_enter_completed_run_artifacts(monkeypatch, credential
 def test_discovery_does_not_return_credential_model_ids_or_error_text(
     monkeypatch, credentials, status,
 ):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         status, json={"data": [{"id": PRIMARY}, {"id": "grok-" + SECONDARY}],
                       "error": PRIMARY + SECONDARY},
     ))
@@ -245,7 +245,7 @@ def test_discovery_malformed_and_transport_errors_suppress_private_context(
         kind = httpx.ReadTimeout if fault == "timeout" else httpx.ConnectError
         raise kind(PRIMARY + SECONDARY)
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("xai")
     assert_private_values_absent(traceback.format_exception(failure.value))

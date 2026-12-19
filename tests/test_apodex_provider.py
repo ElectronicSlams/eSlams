@@ -134,7 +134,7 @@ def test_rejects_missing_or_non_core_model_before_network(monkeypatch, model):
 ])
 def test_rejects_unsupported_controls_in_dispatch_and_preflight(monkeypatch, runtime):
     install_post(monkeypatch, AssertionError("network forbidden"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("no discovery"))
     with pytest.raises(ValueError, match="Apodex"):
         agent(runtime_config=runtime)
@@ -376,7 +376,7 @@ def test_error_work_observations_veto_retry(monkeypatch, extra):
 
 
 def test_cli_dispatch_offline_preflight_and_blank_ids(monkeypatch, capsys):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("offline"))
     for value in ("apodex", "apodex:", "apodex:   "):
         with pytest.raises(ValueError, match="explicit nonblank"):
@@ -399,7 +399,7 @@ def test_live_preflight_and_discovery_are_only_mocked(monkeypatch):
         assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET}"
         return httpx.Response(200, json={"data": [{"id": m} for m in CORE_MODELS]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("apodex") == sorted(CORE_MODELS)
     calls = install_post(monkeypatch, httpx.Response(200, json=wire()))
     result = provider_preflight("apodex", CORE_MODELS[0], "connect-four", live=True)
@@ -408,7 +408,7 @@ def test_live_preflight_and_discovery_are_only_mocked(monkeypatch):
     assert result["readiness"]["inference"] == "succeeded"
     assert set(calls[0][1]["json"]) == {"model", "messages", "stream"}
     assert calls[0][1]["timeout"].read is None
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": SECRET}]},
     ))
     with pytest.raises(ProviderCallError) as failure:

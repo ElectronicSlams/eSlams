@@ -150,7 +150,7 @@ def test_no_discovery_endpoint_is_guessed_or_credential_bearing_response_exposed
     def network(*args, **kwargs):
         pytest.fail("Krutrim has no verified Models API")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", network)
+    monkeypatch.setattr("eslams.http_io.bounded_get", network)
     assert provider_models_live("krutrim") is None
     result = provider_models_result("krutrim")
     assert result["ok"] is False and result["models"] == []

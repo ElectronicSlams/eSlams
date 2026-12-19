@@ -46,7 +46,7 @@ def assert_private(value):
 def test_explicit_budgets_rejected_in_preflight_before_any_network(monkeypatch, live, options):
     monkeypatch.setenv("CLOVASTUDIO_API_KEY", SECRET)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     config = ProviderRuntimeConfig(**options)
     with pytest.raises(ValueError, match="NAVER does not support reasoning token budgets"):
@@ -146,7 +146,7 @@ def test_partial_native_ids_scrub_all_credentials(monkeypatch, name, status):
 
 def test_discovery_exposes_no_credentials_and_never_uses_network(monkeypatch):
     configure(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("network"))
     assert provider_models_live("naver") is None
     result = provider_models_result("naver")

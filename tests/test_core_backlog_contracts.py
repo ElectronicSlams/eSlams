@@ -13,7 +13,7 @@ from eslams.provider_preflight import provider_preflight
 
 def _live_mock(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key")
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
         lambda *a, **kw: httpx.Response(200, json={"data": [{"id": "gpt-5-mini"}]}))
     calls = []
     def post(*args, **kwargs):
@@ -58,7 +58,7 @@ def test_action_deadline_does_not_round_up_operator_budget(monkeypatch):
 @pytest.mark.parametrize("field", ["time_budget_ms", "max_output_tokens"])
 @pytest.mark.parametrize("bad", [0, -1, True, 1.5])
 def test_invalid_preflight_policies_fail_before_discovery_or_inference(monkeypatch, field, bad):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **kw: pytest.fail("invalid policy reached discovery"))
     monkeypatch.setattr("eslams.agents.bounded_post",
                         lambda *a, **kw: pytest.fail("invalid policy reached inference"))

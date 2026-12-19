@@ -277,7 +277,7 @@ def test_models_discovery_and_live_preflight_aliases(alias, monkeypatch, wire, c
         assert headers["Authorization"] == f"Bearer {KEY}"
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == [MODEL]
     assert main(["providers", "models", "--provider", alias, "--live"]) == 0
     assert json.loads(capsys.readouterr().out)["models"] == [MODEL]
@@ -315,7 +315,7 @@ def test_invalid_accounting_is_unavailable_in_receipts_and_preflight(usage, wire
     assert agent.last_receipt["usage"] == {}
     assert agent.last_receipt["usage_unavailable_reason"] == "provider_usage_malformed"
     assert agent.last_receipt["estimated_cost"]["status"] == "cost_unavailable"
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         httpx.Response(200, json={"data": [{"id": MODEL}]}))
     result = provider_preflight("reka", MODEL, "tic-tac-toe", live=True)
     assert result["ok"] and not result["checks"]["usage_extraction"]
@@ -379,7 +379,7 @@ def test_truncation_artifact_keeps_usage_without_action_or_private_trace(wire, t
 @pytest.mark.parametrize("model", [None, "", " ", "\t\r\n"])
 def test_explicit_model_is_required_by_constructor_and_preflight(alias, model, monkeypatch):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         pytest.fail("discovery"))
     with pytest.raises(ValueError, match="explicit nonblank model"):
         _agent(provider=alias, model=model)
@@ -410,7 +410,7 @@ def test_cli_cannot_silently_choose_a_reka_model(alias, suffix, monkeypatch, cap
 def test_explicit_reasoning_budgets_fail_preflight_and_before_transport(alias, control, wire,
                                                                        monkeypatch):
     payload, calls = wire
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         pytest.fail("discovery must not precede configuration validation"))
     runtime = ProviderRuntimeConfig(**control)
     for live in (False, True):
@@ -569,7 +569,7 @@ def test_custom_primary_environment_and_secondary_discovery_ids_are_private(wire
     agent = ModelProviderAgent("reka", MODEL, "CUSTOM_ACCESS")
     agent.act(_request())
     _assert_private(agent)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         httpx.Response(200, json={"data": [{"id": SECONDARY_KEY}]}))
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("reka")

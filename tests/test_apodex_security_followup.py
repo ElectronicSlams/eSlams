@@ -31,7 +31,7 @@ def echoed_key(monkeypatch, request):
 @pytest.mark.parametrize("live", [False, True])
 def test_missing_models_fail_preflight_and_dispatch_without_network(monkeypatch, model, live):
     monkeypatch.setenv("APODEX_API_KEY", SECRET)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("no discovery"))
     install_post(monkeypatch, AssertionError("no inference"))
     result = provider_preflight("apodex", model, "tic-tac-toe", live=live)
@@ -57,7 +57,7 @@ def test_explicit_reasoning_controls_fail_preflight_and_reconfigured_agent(
     monkeypatch.setenv("APODEX_API_KEY", SECRET)
     subject = agent()
     runtime = replace(subject.runtime_config, **{field: value})
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("no discovery"))
     calls = install_post(monkeypatch, AssertionError("no inference"))
     result = provider_preflight("apodex", "apodex-1.1", "tic-tac-toe", live=live,
@@ -146,7 +146,7 @@ def test_discovery_cli_does_not_publish_echoes(monkeypatch, capsys, echoed_key, 
         httpx.Response(200, text="not JSON " + echoed_key) if body_kind == "malformed" else
         httpx.Response(401, text=echoed_key)
     )
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: response)
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: response)
     assert main(["providers", "models", "--provider", "apodex", "--live"]) == 1
     result = json.loads(capsys.readouterr().out)
     assert echoed_key not in json.dumps(result)

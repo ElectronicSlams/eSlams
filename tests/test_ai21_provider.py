@@ -49,7 +49,7 @@ def offline(monkeypatch):
         pytest.fail("Unexpected network access")
 
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
-    monkeypatch.setattr(httpx, "get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
 
 
 def respond(monkeypatch, payload, *, status=200, headers=None):

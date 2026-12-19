@@ -364,7 +364,7 @@ def test_cli_live_discovery_and_preflight_use_native_endpoint(monkeypatch, capsy
         discovery_calls.append((url, kwargs))
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert main(["providers", "models", "--provider", provider, "--live"]) == 0
     assert json.loads(capsys.readouterr().out)["models"] == [MODEL]
     assert main(["providers", "preflight", "--provider", provider, "--model", MODEL,
@@ -386,7 +386,7 @@ def test_cli_live_discovery_and_preflight_use_native_endpoint(monkeypatch, capsy
 ])
 def test_discovery_failures_are_diagnostic_and_private(monkeypatch, response, kind):
     monkeypatch.setenv(KEY, "fixture-secret-mistral")
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **kw: response)
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **kw: response)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("mistral")
     assert failure.value.error_kind == kind and PRIVATE not in str(failure.value)

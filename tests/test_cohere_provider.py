@@ -37,7 +37,7 @@ def offline(monkeypatch):
         raise AssertionError("unexpected network access")
 
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
-    monkeypatch.setattr(httpx, "get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
 
 
 def agent(model="command-a-03-2025", **kwargs):
@@ -452,7 +452,7 @@ def test_discovery_pages_native_shape_and_live_preflight(monkeypatch, capsys):
                 "page_token" in kwargs["params"] else fixture("cohere_models.json"))
         return httpx.Response(200, json=data)
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("COHERE_AI") == ["command-a-03-2025", "command-r7b-12-2024"]
     assert calls[0][0] == "https://api.cohere.com/v1/models"
     assert calls[0][1]["params"] == {"endpoint": "chat", "page_size": "1000"}
@@ -476,7 +476,9 @@ def test_discovery_pages_native_shape_and_live_preflight(monkeypatch, capsys):
 ])
 def test_discovery_rejects_partial_or_malformed_pagination(monkeypatch, second):
     pages = iter([fixture("cohere_models.json"), second])
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(200, json=next(pages)))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(200, json=next(pages)),
+    )
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("cohere")
     assert failure.value.error_kind == "provider_response_schema_mismatch"
@@ -488,7 +490,7 @@ def test_discovery_rejects_partial_or_malformed_pagination(monkeypatch, second):
     (499, "provider_cancelled"), (503, "provider_unavailable"),
 ])
 def test_discovery_http_failures_return_sanitized_diagnostics(monkeypatch, status, kind):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         status, json={"message": "fixture-cohere-key private error"},
     ))
     with pytest.raises(ProviderCallError) as failure:
@@ -506,7 +508,7 @@ def test_discovery_transport_failure_is_sanitized(monkeypatch, error, kind):
     def get(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("cohere")
     assert failure.value.error_kind == kind
@@ -521,7 +523,7 @@ def test_discovery_page_limit_never_returns_partial_success(monkeypatch):
         return httpx.Response(200, json={"models": [{"name": "model"}],
                                         "next_page_token": f"page-{len(calls)}"})
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError, match="20-page limit"):
         provider_models_live("cohere")
     assert len(calls) == 20

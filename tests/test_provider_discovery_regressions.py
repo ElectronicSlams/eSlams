@@ -44,7 +44,7 @@ def test_live_discovery_diagnoses_failures_and_preserves_a_real_empty_result(mon
                 raise response
             return response
 
-        monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+        monkeypatch.setattr("eslams.http_io.bounded_get", get)
         assert main(["providers", "models", "--provider", "openai", "--live"]) == 1
         result = json.loads(capsys.readouterr().out)
         assert result["error"]["error_class"] == kind
@@ -59,7 +59,7 @@ def test_live_discovery_diagnoses_failures_and_preserves_a_real_empty_result(mon
         assert not preflight["ok"] and preflight["checks"]["account_model_visible"] is None
         assert preflight["error"]["error_class"] == kind
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get",
+        "eslams.http_io.bounded_get",
         lambda *a, **k: httpx.Response(200, json={"data": []}),
     )
     assert main(["providers", "models", "--provider", "openai", "--live"]) == 0
@@ -99,7 +99,7 @@ def test_discovery_follows_anthropic_and_gemini_pages_before_testing_visibility(
             json={"models": [{"name": "models/gemini-2.5-flash"}, {"name": "models/model-first"}]},
         )
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("anthropic") == ["claude-haiku-4-5-20251001", "model-first"]
     assert provider_models_live("gemini") == ["gemini-2.5-flash", "model-first"]
     assert len(calls) == 4
@@ -135,7 +135,7 @@ def test_broken_pagination_never_turns_partial_results_into_false_invisibility(m
             calls.append(1)
             return httpx.Response(200, json=page)
 
-        monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+        monkeypatch.setattr("eslams.http_io.bounded_get", get)
         result = provider_preflight(
             "anthropic", "claude-haiku-4-5-20251001", "tic-tac-toe", live=True,
             strict_catalogue=True,
@@ -147,7 +147,7 @@ def test_broken_pagination_never_turns_partial_results_into_false_invisibility(m
 
 def test_strict_catalogue_retired_models_fail_before_network_and_default_is_active(monkeypatch):
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("must not discover")
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("must not discover")
     )
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("must not infer"))
     for live in (False, True):
@@ -168,7 +168,7 @@ def test_gpt5_preflight_preserves_native_defaults_without_framework_caps(monkeyp
     monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
     for model in ("gpt-5-mini", "gpt-5-nano"):
         monkeypatch.setattr(
-            "eslams.provider_preflight.httpx.get",
+            "eslams.http_io.bounded_get",
             lambda *a, model=model, **k: httpx.Response(200, json={"data": [{"id": model}]}),
         )
         requests = []
@@ -239,7 +239,7 @@ def test_discovery_never_publishes_a_credential_echo_as_a_model_id(monkeypatch, 
     monkeypatch.setenv("OPENAI_API_KEY", secret)
     echoed = secret if encoding == "plain" else "".join(f"%{ord(c):02x}" for c in secret)
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get",
+        "eslams.http_io.bounded_get",
         lambda *a, **k: httpx.Response(200, json={"data": [{"id": f"gpt-5-mini-20{echoed}"}]}),
     )
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("must not infer"))

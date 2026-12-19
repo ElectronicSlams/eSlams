@@ -358,7 +358,7 @@ def test_transport_errors_are_never_replayed(monkeypatch, failure, expected):
 
 def test_live_preflight_uses_one_native_call_and_no_discovery_guess(monkeypatch):
     calls = wire(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("no documented Models API"))
     result = provider_preflight("hunyuan", "hunyuan-a13b", "tic-tac-toe", live=True)
     assert result["ok"]

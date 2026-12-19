@@ -125,7 +125,9 @@ def test_unverified_controls_rejected_in_adapter_and_offline_preflight(settings,
 
 def test_configuration_preflight_cli_is_offline(monkeypatch, capsys):
     monkeypatch.delenv("RELACE_API_KEY", raising=False)
-    monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected discovery"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **kw: pytest.fail("unexpected discovery"),
+    )
     assert main(["providers", "preflight", "--provider", "relace", "--model", MODEL,
                  "--arena", "tic-tac-toe"]) == 0
     data = json.loads(capsys.readouterr().out)
@@ -142,7 +144,7 @@ def test_explicit_models_discovery_and_live_preflight_are_mocked(wire, monkeypat
             {"id": MODEL, "object": "model", "owned_by": "relace"},
         ]})
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_preflight("relace", MODEL, "tic-tac-toe", live=True)
     assert result["ok"] and result["checks"]["usage_extraction"]
     assert calls[0][0] == relace.MODELS_ENDPOINT
@@ -329,7 +331,7 @@ def test_non200_status_is_not_a_successful_completion(status, wire):
 
 
 def test_discovery_rejects_secret_model_ids(wire, monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **kw: httpx.Response(
         200, json={"data": [{"id": SECRET}]},
     ))
     with pytest.raises(ProviderCallError):
@@ -387,7 +389,9 @@ def test_real_safe_transport_partial_body_sanitizes_header_evidence(monkeypatch,
 
 @pytest.mark.parametrize("model", [None, "", " ", "\t"])
 def test_blank_model_preflight_fails_before_discovery(model, wire, monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected discovery"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **kw: pytest.fail("unexpected discovery"),
+    )
     with pytest.raises(ValueError, match="explicit nonblank"):
         provider_preflight("relace", model, "tic-tac-toe", live=True)
     assert not wire["calls"]
@@ -396,7 +400,9 @@ def test_blank_model_preflight_fails_before_discovery(model, wire, monkeypatch):
 @pytest.mark.parametrize("budget", [0, 1, 4096])
 def test_explicit_budget_revalidated_before_transport_and_live_discovery(budget, wire, monkeypatch):
     runtime = ProviderRuntimeConfig(reasoning_budget_tokens=budget)
-    monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected discovery"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **kw: pytest.fail("unexpected discovery"),
+    )
     with pytest.raises(ValueError, match="controls are unverified"):
         provider_preflight("relace", MODEL, "tic-tac-toe", live=True, runtime_config=runtime)
     selected = agent()
@@ -428,7 +434,7 @@ def test_secondary_credential_is_private_across_boundaries(boundary, wire, monke
             {"action": 1, "public_explanation": SECONDARY},
         )
     else:
-        monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(
+        monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **kw: httpx.Response(
             200, json={"data": [{"id": SECONDARY}]},
         ))
         with pytest.raises(ProviderCallError):
@@ -505,7 +511,7 @@ def test_discovery_credential_snapshot_survives_environment_rotation(wire, monke
         monkeypatch.setenv("RELACE_SECONDARY_KEY", "rotated-secondary")
         return httpx.Response(200, json={"data": [{"id": SECONDARY}]})
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as caught:
         provider_models_live("relace")
     assert SECONDARY not in str(caught.value)

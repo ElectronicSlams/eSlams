@@ -268,7 +268,7 @@ def test_aliases_cli_preflight_dispatch_and_discovery(monkeypatch, wire, capsys,
         assert kwargs["headers"]["Authorization"] == "Bearer rcai-fixture-credential"
         return httpx.Response(200, json={"data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == [MODEL]
     assert provider_preflight(alias, MODEL, "tic-tac-toe", live=True)["ok"] is True
     assert main(["providers", "models", "--provider", alias, "--live"]) == 0
@@ -292,7 +292,7 @@ def test_nonblank_exact_model_required_for_direct_agent_and_cli(model, alias):
 def test_preflight_rejects_blank_model_before_any_network(monkeypatch, live, model):
     monkeypatch.setenv("ARCEE_API_KEY", "fixture-primary-key")
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("inference"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     result = provider_preflight("arcee_ai", model, "tic-tac-toe", live=live)
     assert result["ok"] is False
@@ -313,7 +313,7 @@ def test_preflight_rejects_explicit_controls_before_discovery_or_inference(
 ):
     monkeypatch.setenv("ARCEE_API_KEY", "fixture-primary-key")
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("inference"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     result = provider_preflight("arcee", MODEL, "tic-tac-toe", live=live,
                                 runtime_config=ProviderRuntimeConfig(**controls))

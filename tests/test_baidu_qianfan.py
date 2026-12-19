@@ -60,7 +60,7 @@ def install(monkeypatch, payload=None, status=200, headers=None):
 @pytest.mark.parametrize("alias", ALIASES)
 def test_aliases_reach_registry_cli_preflight_and_native_dispatch(monkeypatch, alias, capsys):
     calls = install(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("offline preflight must not discover"))
     assert load_provider_registry().resolve(alias, MODEL).provider == "baidu"
     native = _provider_agent(f"{alias}:{MODEL}")
@@ -368,7 +368,7 @@ def test_models_discovery_and_explicit_live_preflight_use_exact_qianfan_names(mo
         assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET}"
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == [MODEL]
     result = provider_preflight(alias, MODEL, "tic-tac-toe", live=True)
     assert result["ok"] and result["checks"]["account_model_visible"] is True

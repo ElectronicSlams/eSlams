@@ -255,7 +255,7 @@ def test_preflight_no_implicit_network_then_explicit_discovery_and_inference(mon
         assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET}"
         return httpx.Response(200, json={"data": [{"id": "sakana-namazu-v1.0"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_preflight("sakana", "sakana-namazu-v1.0", "tic-tac-toe")
     assert result["ok"] and result["checks"]["adapter_available"]
     assert calls == [] and gets == []
@@ -266,7 +266,7 @@ def test_preflight_no_implicit_network_then_explicit_discovery_and_inference(mon
 
 def test_discovery_credential_echo_rejected(monkeypatch):
     monkeypatch.setenv("SAKANA_API_KEY", SECRET)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": SECRET}]},
     ))
     with pytest.raises(ProviderCallError) as failure:
@@ -428,7 +428,7 @@ def test_primary_and_secondary_credentials_never_enter_published_fields(monkeypa
 def test_discovery_rejects_both_configured_credentials(monkeypatch, echo):
     monkeypatch.setenv("SAKANA_API_KEY", SECRET)
     monkeypatch.setenv("SAKANA_SECONDARY_API_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": f"prefix-{echo}"}]},
     ))
     with pytest.raises(ProviderCallError) as failure:
@@ -440,7 +440,7 @@ def test_discovery_rejects_both_configured_credentials(monkeypatch, echo):
 @pytest.mark.parametrize("live", [False, True])
 def test_missing_and_blank_models_fail_before_preflight_network(monkeypatch, model, live):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("inference"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     with pytest.raises(ValueError, match="explicit nonblank model ID"):
         provider_preflight("sakana", model, "tic-tac-toe", live=live)
@@ -455,7 +455,7 @@ def test_explicit_unsupported_budgets_fail_preflight_and_before_transport(
 ):
     monkeypatch.setenv("SAKANA_API_KEY", SECRET)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("inference"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     config = ProviderRuntimeConfig(**{field: budget})
     for live in (False, True):
@@ -504,7 +504,7 @@ def test_discovery_failures_never_expose_either_configured_credential(monkeypatc
         return httpx.Response(500, json={"error": {"message": echo}},
                               headers={"x-request-id": echo})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("sakana")
     assert SECRET not in str(failure.value) and SECONDARY not in str(failure.value)
