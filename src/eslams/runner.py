@@ -1236,6 +1236,12 @@ def _match_fingerprint(
             "seed": config.seed,
             "max_turns": max_turns,
             "agent_version": _agent_versions(agents),
+            "arena_version": arena.version,
+            "wrapper_version": config.wrapper_version,
+            "runner_version": config.runner_version,
+            "scoring_policy_version": config.scoring_policy_version or f"{arena.id}-score:1.0.0",
+            "eval_suite_version": config.eval_suite_version,
+            "time_budget_ms": config.time_budget_ms,
             "failure_policies": {
                 "on_agent_error": config.on_agent_error,
                 "on_illegal_action": config.on_illegal_action,

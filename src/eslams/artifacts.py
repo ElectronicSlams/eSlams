@@ -15,7 +15,7 @@ import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +24,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from eslams.artifact_identity import execution_identity, identity_errors, known_verification
 from eslams.contracts.artifact import (
     VALIDATION_PROFILES,
     PublicArtifactManifest,
@@ -475,7 +476,11 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         destination = artifact_dir / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
-    _write_json(artifact_dir / "timings/timings.json", _timings_sidecar(build))
+    created_at = utc_now_iso()
+    _write_json(
+        artifact_dir / "timings/timings.json",
+        {**_timings_sidecar(build), "artifact_created_at": created_at},
+    )
     _write_json(
         artifact_dir / "environment/lockfile.json",
         {"python": ">=3.9", "package": "eslams-core"},
@@ -520,9 +525,15 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
             notes=["Artifact id is recorded in manifest.json to avoid recursive hashing."],
         ).to_dict(),
     )
+    metadata = {
+        "time_source": "system_utc",
+        "artifact_writer": "eslams-core",
+        **build.run_metadata,
+    }
     _write_json(
         artifact_dir / "validation/validation_summary.json",
         {
+            "execution_identity": execution_identity(vars(build), metadata),
             "schema_version": ARTIFACT_VALIDATION_SCHEMA_VERSION,
             "artifact": "see-manifest",
             "profile": "runner_bundle",
@@ -559,7 +570,7 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         artifact_version=ARTIFACT_VERSION,
         artifact_id=artifact_id,
         run_id=build.run_id,
-        created_at=utc_now_iso(),
+        created_at=created_at,
         agent_version=build.agent_version,
         arena_version=build.arena_version,
         wrapper_version=build.wrapper_version,
@@ -607,11 +618,7 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         scoring_safety_reason=build.score.scoring_safety_reason,
         runner_signature_status="signed" if signing_key is not None else "unsigned",
         model_identity_by_player=_model_identity_by_player(build.agent_version),
-        run_metadata={
-            "time_source": "system_utc",
-            "artifact_writer": "eslams-core",
-            **build.run_metadata,
-        },
+        run_metadata=metadata,
         public_exports={
             "public_manifest": "public/public_manifest.json",
             "public_result_summary": "public/public_result_summary.json",
@@ -884,6 +891,14 @@ class ArtifactValidator:
             and manifest_schema_version != ARTIFACT_MANIFEST_SCHEMA_VERSION
         ):
             errors.append("manifest.manifest_schema_version is unsupported")
+        if profile != "public_replay_package":
+            errors.extend(identity_errors(
+                artifact_dir, manifest, {item.name for item in fields(ArtifactManifest)}
+            ))
+        elif any(k.startswith("verification_level") for k in manifest) and not known_verification(
+            manifest
+        ):
+            errors.append("unsupported verification_level in public replay package")
         file_entries = manifest.get("files")
         if not isinstance(file_entries, list):
             errors.append("manifest.files must be a list")
@@ -915,11 +930,12 @@ class ArtifactValidator:
         errors.extend(_validate_file_table(artifact_dir, manifest, file_entries))
         recovery_present = ((artifact_dir / "recovery").exists()
                             or manifest.get("artifact_kind") == "recovered_position"
-                            or manifest.get("run_metadata", {}).get("execution_mode")
-                            == "unscored_recovered_position")
+                            or (isinstance(manifest.get("run_metadata"), dict)
+                                and manifest["run_metadata"].get("execution_mode")
+                                == "unscored_recovered_position"))
         if recovery_present and profile == "public_replay_package":
             errors.append("recovered positions require the separate unscored publication reader")
-        if profile != "public_replay_package":
+        if profile != "public_replay_package" and isinstance(manifest.get("run_metadata"), dict):
             from eslams.continuation import validate_continuation_artifact
 
             if recovery_present:
@@ -1416,7 +1432,10 @@ def _validation_report(
         or "grandslam" in "".join(char for char in value.lower() if char.isalnum())
         for value in (level, level_key, level_label) if value
     )
-    if privileged and (errors or not signature.verified):
+    privileged = privileged or bool(level and level.endswith(" Verified"))
+    if (privileged and (errors or not signature.verified)) or (
+        manifest and any((level, level_key, level_label)) and not known_verification(manifest)
+    ):
         level, level_key, level_label = "Untrusted", "untrusted", "Untrusted"
     return ArtifactValidationReport(
         errors=errors,
