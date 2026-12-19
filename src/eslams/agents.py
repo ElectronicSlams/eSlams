@@ -1696,7 +1696,8 @@ def _post_json(
     if response_handler is not None and not unexpected:
         response_handler(response)
     if unexpected or (response.is_error and handle_http_errors):
-        kind = _provider_error_kind(response.status_code)
+        kind = ("provider_response_schema_mismatch" if unexpected
+                else _provider_error_kind(response.status_code))
         if provider in {"google", "gemini"} and _google_invalid_key(response):
             kind = "provider_auth_failed"
         if provider == moonshot.PROVIDER_ID:
