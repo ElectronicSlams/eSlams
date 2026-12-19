@@ -103,16 +103,27 @@ def core_step(request: dict[str, Any]) -> dict[str, Any]:
     request_id = _optional_str(request.get("requestId")) or "core-step"
     game_id = _optional_str(request.get("gameId")) or ""
     ruleset_version = _optional_str(request.get("rulesetVersion")) or DEFAULT_RULESET_VERSION
-    deadline_ms = _optional_positive_int(request.get("deadlineMs"))
     previous_state_hash: str | None = None
     legal_hash_before: str | None = None
-    action_digest = action_hash(request.get("action"))
+    # Unencodable requests do not have a canonical action to hash.
+    action_digest = action_hash(None)
 
     try:
         _validate_core_contract_version(request)
-        _check_payload_size(request)
-        include_observation = bool(request.get("includeObservation", True))
-        include_replay_event = bool(request.get("includeReplayEvent", True))
+        try:
+            _check_payload_size(request)
+            action_digest = action_hash(request.get("action"))
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            raise CoreStepError(
+                "schema_mismatch", "Core step requires finite UTF-8 JSON",
+                stage="validate_request", recoverable=False,
+            ) from None
+        try:
+            deadline_ms, include_observation, include_replay_event = step_options(request)
+        except ValueError as exc:
+            raise CoreStepError(
+                "schema_mismatch", str(exc), stage="validate_request", recoverable=False,
+            ) from None
         include_legal_actions = _include_legal_actions(request.get("includeLegalActions"))
         observation_view = _observation_view(request.get("observationView"))
 
@@ -646,7 +657,7 @@ def _validate_core_contract_version(request: dict[str, Any]) -> None:
 
 
 def _check_payload_size(request: dict[str, Any]) -> None:
-    payload_size = len(canonical_json(request))
+    payload_size = len(canonical_json(request).encode("utf-8"))
     if payload_size > DEFAULT_PAYLOAD_SIZE_LIMIT_BYTES:
         raise CoreStepError(
             "payload_too_large",
@@ -694,12 +705,18 @@ def _optional_str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _optional_positive_int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int) and value > 0:
-        return value
-    return None
+def step_options(request: dict[str, Any]) -> tuple[int | None, bool, bool]:
+    """Read the same typed options for in-process steps and HTTP sessions."""
+    deadline = request.get("deadlineMs")
+    if deadline is not None and (type(deadline) is not int or deadline < 1):
+        raise ValueError("deadlineMs must be a positive integer or null")
+    observation = request.get("includeObservation", True)
+    replay = request.get("includeReplayEvent", True)
+    if type(observation) is not bool:
+        raise ValueError("includeObservation must be a boolean")
+    if type(replay) is not bool:
+        raise ValueError("includeReplayEvent must be a boolean")
+    return deadline, observation, replay
 
 
 def _elapsed_ms(start_ns: int) -> int:

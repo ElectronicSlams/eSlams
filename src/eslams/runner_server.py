@@ -37,6 +37,7 @@ from eslams.contracts.security import (
     load_runner_auth_config,
     verify_signed_runner_request,
 )
+from eslams.core_contract import step_options
 from eslams.nonce_store import MemoryNonceStore, NonceStore, NonceStoreError, SQLiteNonceStore
 from eslams.request_limits import DEFAULT_REQUEST_BYTES, RequestBodyLimitMiddleware
 from eslams.runner_session import (
@@ -104,13 +105,15 @@ def create_runner_app(
     def step(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             _require_arena_signing()
+            deadline, observation, replay = step_options(payload)
             response = session_store.step(
                 session_id=session_id,
                 action=payload.get("action"),
                 actor_id=_optional_str(payload.get("actorId")),
                 request_id=_optional_str(payload.get("requestId") or payload.get("turnId")),
-                deadline_ms=_optional_positive_int(payload.get("deadlineMs")),
-                include_observation=bool(payload.get("includeObservation", True)),
+                deadline_ms=deadline,
+                include_observation=observation,
+                include_replay_event=replay,
                 include_legal_actions=str(payload.get("includeLegalActions") or "compact"),
                 include_signed_state=True,
             )
@@ -283,8 +286,3 @@ def _optional_int(value: Any, *, default: int) -> int:
     if type(value) is not int:
         raise ValueError("runner integer fields must be integers, not booleans or strings")
     return value
-
-
-def _optional_positive_int(value: Any) -> int | None:
-    parsed = _optional_int(value, default=0)
-    return parsed if parsed > 0 else None
