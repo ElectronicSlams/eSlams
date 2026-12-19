@@ -22,6 +22,7 @@ from eslams.native_rounds_demo import (
 )
 from eslams.native_scope_demo import NATIVE_SCOPE
 from eslams.output import staged_file, write_text_file
+from eslams.zip_layout import archive_errors, validate_layout
 
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 _MANIFEST = {
@@ -78,13 +79,14 @@ def _ints(obj: Any, length: int, *, nonnegative: bool = False) -> bool:
 
 def _reader(data: bytes) -> NativeReplay:
     _must(len(data) <= MAX_ARCHIVE_BYTES)
-    with ZipFile(BytesIO(data)) as z:
+    with archive_errors(), ZipFile(BytesIO(data)) as z:
         files = z.infolist()
         _must([f.filename for f in files] == ["manifest.json", "public/events.jsonl"])
         _must(all(f.compress_type == ZIP_STORED and not f.flag_bits & 1
                   and stat.S_IFMT(f.external_attr >> 16) in (0, stat.S_IFREG)
                   for f in files))
         _must(sum(f.file_size for f in files) <= MAX_ARCHIVE_BYTES)
+        validate_layout(z, archive_limit=MAX_ARCHIVE_BYTES)
         manifest = z.read(files[0]).decode("utf-8")
         stream = z.read(files[1]).decode("utf-8")
     _must(manifest.endswith("\n") and stream.endswith("\n"))

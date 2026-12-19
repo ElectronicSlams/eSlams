@@ -8,6 +8,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from eslams.zip_layout import archive_errors, validate_layout
+
 
 @dataclass(frozen=True)
 class ArchiveLimits:
@@ -31,7 +33,7 @@ def extract_archive(
     """Read bounded ZIP metadata, then extract only allowed members."""
     if path.stat().st_size > limits.archive_bytes:
         raise ValueError("artifact archive exceeds the compressed-byte limit")
-    with zipfile.ZipFile(path) as archive:
+    with archive_errors(), zipfile.ZipFile(path) as archive:
         confined_extract(archive, destination, limits=limits)
 
 
@@ -89,6 +91,7 @@ def confined_extract(
         if target.exists() or target.is_symlink():
             raise ValueError("artifact archive member would overwrite an existing path")
 
+    validate_layout(archive, archive_limit=limits.archive_bytes)
     actual_total = 0
     for member, relative in rows:
         target = root / relative
