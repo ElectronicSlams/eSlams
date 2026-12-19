@@ -65,8 +65,12 @@ def python_source_manifest(root: Path, *, protected: bool = False) -> dict[str, 
         _protected(root, directory=True)
     _require(root.is_dir() and not root.is_symlink(), "source root unavailable")
     result = {}
-    # Inspect every directory explicitly: pathlib glob must not hide symlinks.
-    for directory, dirs, files in os.walk(root, followlinks=False):
+
+    def fail_scan(error: OSError) -> None:
+        # os.walk otherwise silently omits an unreadable directory.
+        raise error
+
+    for directory, dirs, files in os.walk(root, followlinks=False, onerror=fail_scan):
         here = Path(directory)
         for name in dirs:
             child = here / name

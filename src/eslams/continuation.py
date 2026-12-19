@@ -215,11 +215,9 @@ def local_chess_continuation_engine_identity(*, wrapper_version: str) -> dict[st
     immutable build attestation. Platform must issue/verify that attestation when
     provisioning a production runner; local-development is not a release pin.
     """
-    root = Path(__file__).resolve().parent
-    files = {
-        path.relative_to(root).as_posix(): digest_bytes(path.read_bytes())
-        for path in sorted(root.rglob("*.py"))
-    }
+    from eslams.continuation_build import python_source_manifest
+
+    files = python_source_manifest(Path(__file__).resolve().parent)
     return {
         "schemaVersion": ENGINE_VERSION,
         "coreVersion": CORE_PACKAGE_VERSION,
