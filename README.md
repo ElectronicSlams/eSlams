@@ -749,6 +749,9 @@ eslams validate runs/stockfish-demo.eslams
 eslams replay runs/stockfish-demo.eslams --output runs/stockfish-demo.html
 ```
 
+Each UCI response line, including the final `bestmove`, must end with a newline
+before the engine exits. A partial line at EOF does not complete a move.
+
 Use the same `uci:` syntax with `--opponent` for Black or with
 `--seat-agent PLAYER=AGENT`. The Python entry point is
 `UciChessAgent(Path("/absolute/path/to/stockfish"), depth=8)`, which you can

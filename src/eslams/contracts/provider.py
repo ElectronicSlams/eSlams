@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
@@ -689,17 +690,17 @@ def provider_receipt_validation_errors(payload: dict[str, Any]) -> list[str]:
     if case_attempt_index == 1 and attempt_kind == "case_retry":
         errors.append("provider receipt initial case cannot use case_retry")
     status = payload.get("status")
-    if status not in {"started", "completed", "failed"}:
+    if status not in ("started", "completed", "failed"):
         errors.append("provider receipt status is unsupported")
     outcome = payload.get("outcome")
     if (outcome == "ok" and status != "completed") or (
         outcome != "ok" and status == "completed"
     ):
         errors.append("provider receipt status contradicts outcome")
-    if outcome == "ok" and status_code is not None and not 200 <= status_code <= 299:
+    if outcome == "ok" and type(status_code) is int and not 200 <= status_code <= 299:
         errors.append("provider receipt ok outcome contradicts HTTP status")
     for name in ("wire_parse_status", "action_parse_status"):
-        if payload.get(name) not in {"ok", "failed", "not_attempted"}:
+        if payload.get(name) not in ("ok", "failed", "not_attempted"):
             errors.append(f"provider receipt {name} is unsupported")
 
     usage = payload.get("usage")
@@ -731,8 +732,7 @@ def provider_receipt_validation_errors(payload: dict[str, Any]) -> list[str]:
     if cost_value is not None and (
         isinstance(cost_value, bool)
         or not isinstance(cost_value, (int, float))
-        or not math.isfinite(float(cost_value))
-        or float(cost_value) < 0
+        or not 0 <= cost_value <= sys.float_info.max
     ):
         errors.append("provider receipt cost_usd must be finite and non-negative")
     cost_claim = payload.get("cost_complete") is True
@@ -766,9 +766,9 @@ def provider_receipt_validation_errors(payload: dict[str, Any]) -> list[str]:
 
     resolved_model = payload.get("locked_model_id")
     identity_source = payload.get("model_identity_source")
-    trusted_identity_sources = {"provider_response", "pinned_endpoint"}
+    trusted_identity_sources = ["provider_response", "pinned_endpoint"]
     if provider == "mock":
-        trusted_identity_sources.add("mock_attested")
+        trusted_identity_sources.append("mock_attested")
     if (resolved_model is None) != (identity_source is None) or identity_source is not None and (
         not isinstance(resolved_model, str)
         or not resolved_model
@@ -905,7 +905,10 @@ def _sensitive_public_key(key: str) -> bool:
 def _normalized_usage_errors(value: Any, *, require_complete: bool) -> list[str]:
     if not isinstance(value, dict):
         return ["usage must be an object"]
-    errors = [str(item) for item in value.get("usage_validation_errors", []) if item]
+    raw_errors = value.get("usage_validation_errors", [])
+    if not isinstance(raw_errors, list) or not all(isinstance(item, str) for item in raw_errors):
+        return ["usage_validation_errors must be a list of strings"]
+    errors = [item for item in raw_errors if item]
     tokens: dict[str, int | None] = {}
     for name in (
         "input_tokens",

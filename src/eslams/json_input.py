@@ -1,0 +1,83 @@
+"""Strict UTF-8 JSON and physical-line JSONL readers for Core inputs."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+MAX_JSON_DEPTH = 128
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _finite(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("non-finite JSON number")
+    return number
+
+
+def check_json_shape(value: Any, depth: int = 0) -> None:
+    """Enforce a portable depth and Unicode boundary before recursive consumers."""
+    if isinstance(value, str):
+        value.encode("utf-8")
+    elif isinstance(value, (list, dict)):
+        if depth >= MAX_JSON_DEPTH:
+            raise ValueError(f"JSON nesting exceeds {MAX_JSON_DEPTH} levels")
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if isinstance(key, str):
+                    key.encode("utf-8")
+                check_json_shape(item, depth + 1)
+        else:
+            for item in value:
+                check_json_shape(item, depth + 1)
+
+
+def strict_json(raw: bytes | str) -> Any:
+    try:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        value = json.loads(
+            text,
+            object_pairs_hook=_unique_fields,
+            parse_constant=_finite,
+            parse_float=_finite,
+        )
+        check_json_shape(value)
+        return value
+    except RecursionError as exc:
+        raise ValueError(f"JSON nesting exceeds {MAX_JSON_DEPTH} levels") from exc
+    except UnicodeError as exc:
+        raise ValueError("JSON must be valid UTF-8") from exc
+
+
+def read_json(path: Path) -> Any:
+    try:
+        return strict_json(path.read_bytes())
+    except ValueError as exc:
+        raise ValueError(f"{path.name} is invalid JSON: {exc}") from exc
+
+
+def iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
+    """Only LF terminates a record. Unicode separators inside strings are data."""
+    with path.open("rb") as stream:
+        for number, line in enumerate(stream, start=1):
+            if not line.strip(b" \t\r\n"):
+                continue
+            try:
+                row = strict_json(line)
+            except ValueError as exc:
+                raise ValueError(f"{path.name} line {number} is invalid JSON: {exc}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"{path.name} line {number} must be a JSON object")
+            yield row

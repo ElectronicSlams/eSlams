@@ -1,0 +1,151 @@
+"""Strict member checks use local records with no external provider activity."""
+
+import errno
+import json
+
+import pytest
+
+from eslams.agents import MockProviderAgent
+from eslams.artifacts import (
+    ArtifactValidator,
+    extract_provider_usage,
+    extract_public_manifest,
+    extract_validation_summary,
+)
+from eslams.cli import main
+from eslams.contracts.provider import provider_receipt_validation_errors
+from eslams.json_input import MAX_JSON_DEPTH, iter_jsonl, strict_json
+from eslams.runner import RunConfig, Runner
+
+
+@pytest.fixture
+def artifact(tmp_path):
+    return (
+        Runner()
+        .run(RunConfig("tic-tac-toe", agent_1=MockProviderAgent(), output_dir=tmp_path / "runs"))
+        .artifact_path
+    )
+
+
+@pytest.mark.parametrize(
+    "raw,reason",
+    [
+        (b'{"seat":1,"seat":2}', "duplicate"),
+        (b'{"seat":1,"se\\u0061t":2}', "duplicate"),
+        (b'{"amount":1e999}', "non-finite"),
+        (b'{"score":NaN}', "non-finite"),
+        (b'{"score":-Infinity}', "non-finite"),
+        (b'{"score":Infinity}', "non-finite"),
+        (b'{"note":"\\ud800"}', "UTF-8"),
+        (b"\xff", "UTF-8"),
+    ],
+)
+def test_strict_input_rejects_ambiguous_json(raw, reason):
+    with pytest.raises(ValueError, match=reason):
+        strict_json(raw)
+
+
+def test_jsonl_unicode_and_eof_are_handled_as_physical_records(tmp_path):
+    path = tmp_path / "example.jsonl"
+    path.write_text('{"label":"one\u2028two"}\n{"label":"three"}', encoding="utf-8")
+    assert list(iter_jsonl(path)) == [{"label": "one\u2028two"}, {"label": "three"}]
+    path.write_bytes(b'{}\n{"label":')
+    with pytest.raises(ValueError, match="line 2"):
+        list(iter_jsonl(path))
+
+
+@pytest.mark.parametrize(
+    "member,data",
+    [
+        ("scores/score.json", b'{"score":NaN}'),
+        ("scores/metrics.json", b'{"average":1e999}'),
+        ("environment/lockfile.json", b""),
+        ("broadcast/vod_metadata.json", b"not JSON"),
+        ("manifest.json", b'{"run_metadata":null,"files":[]}'),
+        ("replay/replay_manifest.json", b'{"schema_version":"future"}'),
+        ("public/public_result_summary.json", b'{"schema_version":"future"}'),
+        (
+            "validation/validation_summary.json",
+            b'{"schema_version":"eslams.artifact.validation.v1","valid":false}',
+        ),
+        ("logs/errors.jsonl", b'{"event":'),
+        ("traces/agent_visible_trace.jsonl", b'{}\n{"event":'),
+        ("receipts/provider_receipts.jsonl", b'{"schema_version":"future"}'),
+        ("replay/display_frames.jsonl", b"\xff"),
+    ],
+)
+def test_validate_reports_member_errors_as_json(artifact, capsys, member, data):
+    (artifact / member).write_bytes(data)
+    assert main(["validate", str(artifact), "--summary-json"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert not result["valid"] and not result["scoring_eligible"]
+    assert any(member in issue or "run_metadata" in issue for issue in result["errors"])
+
+
+def test_complete_receipt_required_at_end_of_file(artifact):
+    path = artifact / "receipts/provider_receipts.jsonl"
+    with path.open("ab") as stream:
+        stream.write(b'{"usage":')
+    with pytest.raises(ValueError, match="line"):
+        extract_provider_usage(artifact)
+    assert any("line" in e for e in ArtifactValidator().validate(artifact))
+
+
+def test_depth_limit_is_checked_before_replay(artifact, tmp_path, capsys):
+    depth = MAX_JSON_DEPTH + 1
+    (artifact / "manifest.json").write_text("[" * depth + "]" * depth)
+    assert main(["validate", str(artifact), "--summary-json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert "nesting" in report["errors"][0]
+    assert main(["replay", str(artifact), "--output", str(tmp_path / "view.html")]) == 1
+    assert "nesting" in capsys.readouterr().err
+
+
+def test_malformed_receipt_shapes_return_contract_errors(artifact):
+    path = artifact / "receipts/provider_receipts.jsonl"
+    receipt = next(iter_jsonl(path))
+    assert not provider_receipt_validation_errors(receipt)
+    for field, value in [
+        ("status", []),
+        ("status_code", ""),
+        ("wire_parse_status", {}),
+        ("usage", {"usage_validation_errors": None}),
+    ]:
+        assert provider_receipt_validation_errors({**receipt, field: value})
+
+
+@pytest.mark.parametrize(
+    "extract", [extract_public_manifest, extract_validation_summary, extract_provider_usage]
+)
+def test_resource_errors_are_not_absent_evidence(artifact, monkeypatch, extract):
+    def unavailable(*args, **kwargs):
+        raise OSError(errno.EMFILE, "fixture resource limit")
+
+    monkeypatch.setattr("pathlib.Path.open", unavailable)
+    with pytest.raises(OSError) as exc:
+        extract(artifact)
+    assert exc.value.errno == errno.EMFILE
+
+
+def test_bundle_nonfinite_input_returns_structured_report(artifact, tmp_path, capsys):
+    bundle = tmp_path / "bundle"
+    assert (
+        main(
+            [
+                "publish",
+                "export",
+                "--kind",
+                "uploaded-replay",
+                "--artifact",
+                str(artifact),
+                "--out",
+                str(bundle),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    (bundle / "aggregate_usage.json").write_text('{"pricing":{"cost_usd":1e999}}')
+    assert main(["publish", "validate", str(bundle), "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["valid"] and any("non-finite" in s for s in report["errors"])

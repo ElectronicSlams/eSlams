@@ -37,15 +37,20 @@ from eslams.contracts.versions import (
     ARTIFACT_VALIDATION_SCHEMA_VERSION,
     CORE_PACKAGE_VERSION,
     OFFICIAL_RESULT_SCHEMA_VERSION,
+    PROVIDER_RECEIPT_SCHEMA_VERSION,
+    REPLAY_DISPLAY_FRAME_SCHEMA_VERSION,
     REPLAY_MANIFEST_SCHEMA_VERSION,
+    REPLAY_PUBLIC_SCHEMA_VERSION,
     RUNNER_VERSION,
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl, read_json, strict_json
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
+from eslams.provider_exchanges import VERSION as EXCHANGE_VERSION
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
 from eslams.zip_extract import extract_archive, portable_member_path
@@ -809,6 +814,52 @@ def extract_public_manifest(path: Path) -> dict[str, Any] | None:
     return _extract_json_member(path, "public/public_manifest.json")
 
 
+_MEMBER_SCHEMAS = {
+    "public/public_manifest.json": ARTIFACT_MANIFEST_SCHEMA_VERSION,
+    "public/public_result_summary.json": OFFICIAL_RESULT_SCHEMA_VERSION,
+    "scores/official_result.json": OFFICIAL_RESULT_SCHEMA_VERSION,
+    "validation/validation_summary.json": ARTIFACT_VALIDATION_SCHEMA_VERSION,
+    "replay/replay_manifest.json": REPLAY_MANIFEST_SCHEMA_VERSION,
+    "replay/replay_events.jsonl": REPLAY_PUBLIC_SCHEMA_VERSION,
+    "replay/display_frames.jsonl": REPLAY_DISPLAY_FRAME_SCHEMA_VERSION,
+    "receipts/provider_receipts.jsonl": PROVIDER_RECEIPT_SCHEMA_VERSION,
+    "timings/timings.json": "eslams.timings.v1",
+    PROVIDER_EXCHANGES: EXCHANGE_VERSION,
+}
+
+
+def _check_member_json(artifact_dir: Path) -> list[str]:
+    """Check even sidecars without a dedicated consumer before evaluating claims."""
+    errors: list[str] = []
+    for path in _artifact_file_paths(artifact_dir):
+        rel = path.relative_to(artifact_dir).as_posix()
+        if rel == "manifest.json" or path.suffix not in (".json", ".jsonl"):
+            continue
+        version = _MEMBER_SCHEMAS.get(rel)
+        try:
+            if path.suffix == ".jsonl":
+                for number, row in enumerate(iter_jsonl(path), start=1):
+                    if version and row.get("schema_version") != version:
+                        errors.append(f"{rel} row {number} schema_version is unsupported")
+                        break
+                continue
+            payload = read_json(path)
+            if rel in ("continuation/source_prefix.json", "recovery/source_prefix.json"):
+                if not isinstance(payload, list):
+                    errors.append(f"{rel} must be an array")
+            elif not isinstance(payload, dict):
+                errors.append(f"{rel} must be a JSON object")
+            elif version and payload.get("schema_version") != version:
+                errors.append(f"{rel} schema_version is unsupported")
+            elif rel == "validation/validation_summary.json" and (
+                payload.get("valid") is not True or payload.get("errors") != []
+            ):
+                errors.append(f"{rel} must record a successful write without errors")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel}: {exc}")
+    return errors
+
+
 class ArtifactValidator:
     def validate(self, path: Path, *, profile: str = "runner_bundle") -> list[str]:
         return self.validate_report(path, profile=profile).errors
@@ -859,8 +910,8 @@ class ArtifactValidator:
                 artifact_dir=artifact_dir,
             )
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+            manifest = read_json(manifest_path)
+        except (OSError, ValueError) as exc:
             return _validation_report(
                 errors=[*errors, f"manifest is invalid JSON: {exc}"],
                 signature=SignatureValidationStatus(status="not_checked"),
@@ -885,34 +936,30 @@ class ArtifactValidator:
         ):
             errors.append("manifest.manifest_schema_version is unsupported")
         file_entries = manifest.get("files")
-        if not isinstance(file_entries, list):
+        if isinstance(file_entries, list):
+            errors.extend(_validate_file_table(artifact_dir, manifest, file_entries))
+        else:
             errors.append("manifest.files must be a list")
-            signature_status, signature_errors = _validate_runner_signature(
-                artifact_dir,
-                manifest,
-                manifest_path,
-            )
-            errors.extend(signature_errors)
-            replay_status, replay_errors = _profile_replay_validation(
-                artifact_dir,
-                manifest,
-                profile,
-            )
-            errors.extend(replay_errors)
-            errors.extend(
-                _profile_specific_errors(artifact_dir, manifest, profile, signature_status)
-            )
-            errors.extend(_public_safety_errors(artifact_dir, profile))
+        malformed = _check_member_json(artifact_dir)
+        if not isinstance(manifest.get("run_metadata", {}), dict):
+            malformed.append("manifest.run_metadata must be an object")
+        if malformed or not isinstance(file_entries, list):
             return _validation_report(
-                errors=errors,
-                signature=signature_status,
-                deterministic_replay=replay_status,
+                errors=[*errors, *malformed],
+                signature=SignatureValidationStatus(status="not_checked"),
+                deterministic_replay=DeterministicReplayValidationStatus(status="invalid"),
                 profile=profile,
                 source_path=source_path,
                 artifact_dir=artifact_dir,
                 manifest=manifest,
             )
-        errors.extend(_validate_file_table(artifact_dir, manifest, file_entries))
+        receipt_path = artifact_dir / "receipts/provider_receipts.jsonl"
+        if receipt_path.is_file():
+            for number, row in enumerate(iter_jsonl(receipt_path), start=1):
+                problems = provider_receipt_validation_errors(row)
+                if problems:
+                    errors.append(f"provider_receipts.jsonl row {number}: {problems[0]}")
+                    break
         recovery_present = ((artifact_dir / "recovery").exists()
                             or manifest.get("artifact_kind") == "recovered_position"
                             or manifest.get("run_metadata", {}).get("execution_mode")
@@ -973,8 +1020,8 @@ def _normalize_validation_profile(profile: str, artifact_dir: Path) -> str:
         manifest_path = artifact_dir / "manifest.json"
         if manifest_path.exists():
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
+                manifest = read_json(manifest_path)
+            except (OSError, ValueError):
                 return "runner_bundle"
             if not isinstance(manifest, dict):
                 return "runner_bundle"
@@ -1126,7 +1173,7 @@ def _profile_specific_errors(
         if (artifact_dir / PROVIDER_EXCHANGES).exists():
             errors.append("public replay package contains private provider exchanges")
         artifact_profile = manifest.get("artifact_profile")
-        if artifact_profile not in {None, "public_replay_package", "uploaded_replay"}:
+        if artifact_profile not in (None, "public_replay_package", "uploaded_replay"):
             errors.append("public replay package has incompatible artifact_profile")
     return errors
 
@@ -1341,8 +1388,7 @@ def _public_safety_errors(artifact_dir: Path, profile: str) -> list[str]:
         if not path.exists():
             continue
         if path.suffix == ".jsonl":
-            rows = _read_public_jsonl(path)
-            for row_index, row in enumerate(rows):
+            for row_index, row in enumerate(iter_jsonl(path)):
                 for issue in scan_public_payload(row, root=f"{rel}[{row_index}]"):
                     errors.append(f"unsafe public payload key in {rel}: {issue.path} ({issue.key})")
             continue
@@ -1356,45 +1402,25 @@ def _public_safety_errors(artifact_dir: Path, profile: str) -> list[str]:
     return errors
 
 
-def _read_public_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            rows.append({"invalid_json_line": line_number})
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
-
-
 def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
     try:
-        payload = json.loads(read_member(path, member).decode("utf-8"))
-    except (OSError, KeyError, json.JSONDecodeError):
+        payload = strict_json(read_member(path, member))
+    except (FileNotFoundError, KeyError):
         return None
-    return payload if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        raise ValueError(f"{member} must be a JSON object")
+    return payload
 
 
 def _extract_jsonl_member(path: Path, member: str) -> list[dict[str, Any]]:
-    try:
-        lines = read_member(path, member).decode("utf-8").splitlines()
-    except (OSError, KeyError):
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
+    with open_artifact(path) as root:
+        target, error = _confine_artifact_member(root, member)
+        if target is None:
+            raise ValueError(error)
         try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
+            return list(iter_jsonl(target))
+        except FileNotFoundError:
+            return []
 
 
 def _validation_report(
@@ -1956,25 +1982,11 @@ def _validate_deterministic_replay(
 
 
 def _read_jsonl(path: Path, errors: list[str]) -> list[dict[str, Any]] | None:
-    rows: list[dict[str, Any]] = []
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
-        errors.append(f"{path.relative_to(path.parents[2]).as_posix()} cannot be read: {exc}")
+        return list(iter_jsonl(path))
+    except (ValueError, OSError) as exc:
+        errors.append(f"{path.name} cannot be read: {exc}")
         return None
-    for line_number, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            errors.append(f"{path.name} line {line_number} is invalid JSON: {exc}")
-            return None
-        if not isinstance(row, dict):
-            errors.append(f"{path.name} line {line_number} must be a JSON object")
-            return None
-        rows.append(row)
-    return rows
 
 
 def _artifact_arena_id(
