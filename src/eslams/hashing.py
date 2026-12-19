@@ -8,10 +8,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from eslams.json_tree import check_json_tree
+
 
 def canonical_json(value: Any) -> str:
     """Return deterministic JSON for hashing and signing."""
 
+    check_json_tree(value)
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     )

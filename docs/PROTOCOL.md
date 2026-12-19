@@ -76,6 +76,13 @@ eslams providers preflight --provider openai --model gpt-5-mini --arena tic-tac-
 
 ## Response limits and validation
 
+Python objects supplied as JSON use string keys at every level. Canonical
+serialization and recursive checks accept at most 128 nested containers,
+one million expanded values (including containers) and 67,108,864 text
+characters across keys and string values. Shared containers count once per
+occurrence. Cycles are invalid. These limits leave the smaller wire byte
+limits in effect.
+
 Agent and provider HTTP response bodies must use identity encoding and fit within
 1 MiB. Core requests `Accept-Encoding: identity` and rejects compressed replies
 before reading or decompressing them. HTTP transport/status failures remain
