@@ -763,6 +763,11 @@ chess runs with local agents on both seats. The executable runs with the
 current user's privileges and a
 minimal environment, so use an executable and engine assets you have verified.
 
+On Linux, Core asks the kernel to terminate the direct engine if the calling
+thread dies unexpectedly. Use a regular, unprivileged engine executable.
+The parent-death setting applies to the direct process only. It cannot
+guarantee cleanup of detached helpers or on other operating systems.
+
 ## Provider Support
 
 The [native Cohere adapter](https://github.com/ElectronicSlams/eSlams/blob/main/docs/providers/cohere.md) adds
