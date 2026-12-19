@@ -147,7 +147,7 @@ class ShogiArena(Arena):
     """Compact Shogi adapter with legal movement, captures, drops, and promotion choices."""
 
     id = "shogi"
-    version = "1.0.1"
+    version = "1.1.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -215,8 +215,6 @@ class ShogiArena(Arena):
             board[sr][sc] = None
             board[er][ec] = _shogi_promote(piece) if promote else piece
 
-        if outcome is None and state.turn + 1 >= self.max_turns:
-            outcome = _material_outcome(board, "max_turns", _SHOGI_VALUES)
         return self._state(
             board=board,
             hands=hands,
@@ -246,6 +244,9 @@ class ShogiArena(Arena):
         if outcome is None and not legal:
             outcome = {"winner": _other(active), "reason": "no_legal_moves"}
             terminal = True
+        elif outcome is None and turn >= self.max_turns:
+            outcome = {"winner": None, "reason": "max_turns"}
+            terminal = True
         public_hands = {player: dict(sorted(hands[player].items())) for player in self.players}
         return ArenaState(
             state_id=f"state_{turn:06d}",
@@ -273,7 +274,7 @@ class XiangqiArena(Arena):
     """Compact Xiangqi adapter with palace, river, cannon, and flying-general rules."""
 
     id = "xiangqi"
-    version = "1.0.1"
+    version = "1.1.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -310,8 +311,6 @@ class XiangqiArena(Arena):
             outcome = {"winner": player_id, "reason": "general_captured"}
         board[sr][sc] = None
         board[er][ec] = piece
-        if outcome is None and state.turn + 1 >= self.max_turns:
-            outcome = _material_outcome(board, "max_turns", _XIANGQI_VALUES)
         return self._state(
             board=board,
             turn=state.turn + 1,
@@ -338,6 +337,9 @@ class XiangqiArena(Arena):
         legal = [] if terminal else _xiangqi_legal_actions(board, active)
         if outcome is None and not legal:
             outcome = {"winner": _other(active), "reason": "no_legal_moves"}
+            terminal = True
+        elif outcome is None and turn >= self.max_turns:
+            outcome = {"winner": None, "reason": "max_turns"}
             terminal = True
         return ArenaState(
             state_id=f"state_{turn:06d}",
@@ -393,29 +395,9 @@ def _win_scores(outcome: dict[str, Any] | None) -> dict[str, float]:
     return {winner: 1.0, _other(winner): 0.0}
 
 
-def _material_outcome(board: Board, reason: str, values: dict[str, int]) -> dict[str, Any]:
-    material = {"player_1": 0, "player_2": 0}
-    for row in board:
-        for cell in row:
-            if cell is None:
-                continue
-            owner = _piece_owner(cell)
-            material[owner] += values.get(_piece_base(cell).upper(), 0)
-    winner = None
-    if material["player_1"] > material["player_2"]:
-        winner = "player_1"
-    elif material["player_2"] > material["player_1"]:
-        winner = "player_2"
-    return {"winner": winner, "reason": reason, "material": material}
-
-
 def _piece_owner(piece: str) -> str:
     core = piece[1:] if piece.startswith("+") else piece
     return "player_1" if core.isupper() else "player_2"
-
-
-def _piece_base(piece: str) -> str:
-    return piece[1:] if piece.startswith("+") else piece
 
 
 def _owned_piece(piece: str, player_id: str) -> str:
@@ -539,7 +521,6 @@ def _go_empty_region(board: Board, row: int, col: int) -> tuple[set[Point], set[
 
 # Shogi helpers
 
-_SHOGI_VALUES = {"K": 1000, "R": 8, "B": 7, "G": 6, "S": 5, "N": 3, "L": 3, "P": 1}
 _PROMOTABLE = {"P", "L", "N", "S", "B", "R"}
 
 
@@ -807,7 +788,6 @@ def _shogi_drop_allowed(board: Board, piece: str, row: int, col: int, player_id:
 
 # Xiangqi helpers
 
-_XIANGQI_VALUES = {"G": 1000, "R": 9, "H": 4, "E": 2, "A": 2, "C": 5, "S": 1}
 
 
 def _xiangqi_initial_board() -> Board:

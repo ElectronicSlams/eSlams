@@ -702,9 +702,11 @@ Aliens descend once per twelve actions. A public-observation tracking policy can
 clear all 1,225 possible initial formations within 28 actions, making the full
 score attainable across the seeded layout support.
 
-Backgammon 1.1.0 retains the compact five-checker game and 160-action episode
-limit. Legal moves enforce maximum dice use, the larger-die rule when only one
-number can be played, and bearing off an overshoot only from the farthest checker.
+Backgammon 1.2.0 keeps the compact five-checker game and 160-action episode
+limit. An unfinished race at that limit draws even if one player has borne
+off more checkers. Legal moves enforce maximum dice use, the larger-die rule
+when only one number can be played, and bearing off an overshoot only from
+the farthest checker.
 When the remaining roll is blocked, `pass` records a turn transition and the next
 seat's fresh roll; each pass counts toward the episode limit. Both seats can pass
 without producing an empty-action live state.

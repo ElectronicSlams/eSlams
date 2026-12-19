@@ -18,7 +18,7 @@ Board = list[Point]
 
 class BackgammonArena(Arena):
     id = "backgammon"
-    version = "1.1.0"
+    version = "1.2.0"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -116,7 +116,7 @@ class BackgammonArena(Arena):
     ) -> ArenaState:
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
-            outcome = _race_outcome(borne_off, reason="turn_limit")
+            outcome = {"winner": None, "reason": "turn_limit", "borne_off": borne_off}
         legal = [] if terminal else _legal_backgammon_actions(board, bar, borne_off, active, dice)
         if not terminal and not legal:
             # A blocked roll is an explicit bounded transition, even if both seats
@@ -305,14 +305,6 @@ def _backgammon_outcome(borne_off: dict[str, int]) -> dict[str, Any] | None:
         if count >= CHECKERS:
             return {"winner": player, "reason": "all_checkers_borne_off", "borne_off": borne_off}
     return None
-
-
-def _race_outcome(borne_off: dict[str, int], *, reason: str) -> dict[str, Any]:
-    if borne_off["player_1"] == borne_off["player_2"]:
-        winner = None
-    else:
-        winner = "player_1" if borne_off["player_1"] > borne_off["player_2"] else "player_2"
-    return {"winner": winner, "reason": reason, "borne_off": borne_off}
 
 
 def _scores(outcome: dict[str, Any] | None, borne_off: dict[str, int]) -> dict[str, float]:
