@@ -195,6 +195,9 @@ class FunctionAgent:
         return ActResponse(action=value)
 
 
+MAX_HTTP_ATTEMPT_RECEIPTS = 64
+
+
 @dataclass
 class HttpAgent:
     url: str
@@ -295,7 +298,8 @@ class HttpAgent:
             raw_attempts = [receipt] if isinstance(receipt, dict) else []
         if not _valid_http_attempts(raw_attempts):
             raise ProviderCallError(
-                "invalid attempt_receipts: expected distinct attempts numbered from 1",
+                f"invalid attempt_receipts: expected at most {MAX_HTTP_ATTEMPT_RECEIPTS} "
+                "distinct attempts numbered from 1",
                 error_kind="provider_response_schema_mismatch",
                 provider=self.provider,
                 model=self.model,
@@ -394,7 +398,7 @@ class HttpAgent:
 
 
 def _valid_http_attempts(rows: Any) -> bool:
-    if not isinstance(rows, list):
+    if not isinstance(rows, list) or len(rows) > MAX_HTTP_ATTEMPT_RECEIPTS:
         return False
     seen: set[tuple[str, str]] = set()
     for index, row in enumerate(rows, start=1):

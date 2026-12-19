@@ -6,7 +6,12 @@ import httpx
 import pytest
 from test_provider_wire_v06 import _fixture
 
-from eslams.agents import HttpAgent, MockProviderAgent, ModelProviderAgent
+from eslams.agents import (
+    MAX_HTTP_ATTEMPT_RECEIPTS,
+    HttpAgent,
+    MockProviderAgent,
+    ModelProviderAgent,
+)
 from eslams.artifacts import ArtifactValidator
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.runner import RunConfig, Runner
@@ -108,3 +113,25 @@ def test_remote_multi_attempt_without_latency_does_not_invent_timing(tmp_path, m
     result = run_http(tmp_path, monkeypatch, rows)
     assert timings(result) == [0, None]
     assert ArtifactValidator().validate(result.artifact_path) == []
+
+
+def test_callback_attempt_limit_publishes_once_or_not_at_all(tmp_path, monkeypatch):
+    sizes = []
+    publish = HttpAgent._publish_receipts
+
+    def observe(agent, rows):
+        sizes.append(len(rows))
+        publish(agent, rows)
+
+    monkeypatch.setattr(HttpAgent, "_publish_receipts", observe)
+    limit = MAX_HTTP_ATTEMPT_RECEIPTS
+    rows = [{"attempt_index": number} for number in range(1, limit + 1)]
+    allowed = run_http(tmp_path / "allowed", monkeypatch, rows)
+    assert sizes == [limit]
+    assert allowed.score.aggregate_usage["receiptCount"] == limit
+    assert ArtifactValidator().validate(allowed.artifact_path) == []
+    refused = run_http(tmp_path / "refused", monkeypatch, [*rows, {"attempt_index": limit + 1}])
+    assert sizes == [limit]
+    assert refused.score.aggregate_usage["receiptCount"] == 0
+    assert "provider_response_schema_mismatch" in refused.score.invalid_reason_codes
+    assert ArtifactValidator().validate(refused.artifact_path) == []

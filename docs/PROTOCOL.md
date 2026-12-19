@@ -90,6 +90,10 @@ before they enter traces; a caller's own allocation inside a Python agent is
 outside the HTTP transport limit. Rejected responses follow the selected runner
 failure policy and produce a diagnostic artifact with scoring disabled.
 
+An HTTP callback can supply up to 64 ordered attempt receipts in one response.
+Core checks the count and indexes before normalizing them, then publishes the
+complete batch once. A rejected batch contributes no partial usage.
+
 Model-provider transport retries and action-repair attempts are separately
 configured in `ProviderRuntimeConfig` and recorded in the attempt ledger. That
 provider behavior does not promise a retry for arbitrary HTTP `/act` agents.
