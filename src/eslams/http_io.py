@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import os
+import ssl
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -61,6 +64,48 @@ def _network_loop() -> asyncio.AbstractEventLoop:
             thread.start()
             _NETWORK_LOOP = loop
         return _NETWORK_LOOP
+
+
+@lru_cache(maxsize=1)
+def _trusted_context(process_id: int) -> ssl.SSLContext:
+    """Reuse only immutable trust settings, never cookies or credentials."""
+    return httpx.create_ssl_context(trust_env=False)
+
+
+async def _warm_transport(context: ssl.SSLContext) -> None:
+    # Initialize the HTTP backend without opening a connection or keeping state.
+    async with httpx.AsyncHTTPTransport(verify=context, trust_env=False):
+        pass
+
+
+@lru_cache(maxsize=1)
+def _warm_for_process(process_id: int) -> None:
+    loop = _network_loop()
+    startup = _warm_transport(_trusted_context(process_id))
+    try:
+        ready = asyncio.run_coroutine_threadsafe(startup, loop)
+    except BaseException:
+        startup.close()
+        raise
+    try:
+        while True:
+            remaining = remaining_seconds(current_deadline())
+            try:
+                ready.result(timeout=0.1 if remaining is None else min(0.1, remaining))
+                return
+            except concurrent.futures.TimeoutError:
+                if ready.done():
+                    ready.result()
+                    return
+    except BaseException:
+        ready.cancel()
+        raise
+
+
+def prepare_agent_http() -> None:
+    """Prepare process-local networking before measuring a remote action."""
+    check_cancelled()
+    _warm_for_process(os.getpid())
 
 
 def bounded_post(
@@ -127,7 +172,10 @@ async def _bounded_post(
     async with _NETWORK_CAPACITY:
         request_headers = {**headers, "Accept-Encoding": "identity"}
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            httpx.AsyncClient(
+                timeout=timeout, trust_env=False, follow_redirects=False,
+                verify=_trusted_context(os.getpid()),
+            ) as client,
             client.stream("POST", url, headers=request_headers, json=json, data=data) as response,
         ):
             if _observed is not None:

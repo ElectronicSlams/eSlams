@@ -1,6 +1,5 @@
 import asyncio
 import json
-import ssl
 import threading
 import time
 from contextlib import contextmanager
@@ -21,7 +20,7 @@ from eslams.agents import (
 from eslams.artifacts import ArtifactValidator
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.deadlines import action_deadline
-from eslams.http_io import TotalTimeout, bounded_post
+from eslams.http_io import TotalTimeout, bounded_post, prepare_agent_http
 from eslams.runner import RunConfig, Runner
 
 
@@ -72,14 +71,11 @@ def _server(mode, *, received=None):
 
 
 @pytest.mark.parametrize("mode", ["headers", "trickle"])
-def test_total_http_deadline_cancels_slow_headers_and_trickled_body_in_worker(mode, monkeypatch):
+def test_total_http_deadline_cancels_slow_headers_and_trickled_body_in_worker(mode):
     # This test checks closure of an established socket. Loading the trust store
     # can consume the entire deadline before a socket exists on a busy host.
     # Prepare it outside the timed invocation; retain real HTTPX and TCP I/O.
-    original_client = httpx.AsyncClient
-    trust_context = ssl.create_default_context()
-    monkeypatch.setattr("eslams.http_io.httpx.AsyncClient",
-                        lambda **kwargs: original_client(verify=trust_context, **kwargs))
+    prepare_agent_http()
     received = threading.Event()
     with _server(mode, received=received) as (url, disconnected):
         failures = []
@@ -113,7 +109,7 @@ def test_total_deadline_during_client_setup_does_not_imply_server_received_reque
         def __init__(self, **kwargs):
             entered.set()
             assert release.wait(2)
-            super().__init__(verify=False, **kwargs)  # Loopback HTTP only.
+            super().__init__(**kwargs)
 
         async def __aexit__(self, *args):
             try:

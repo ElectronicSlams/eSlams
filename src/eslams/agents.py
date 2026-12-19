@@ -33,7 +33,7 @@ from eslams.deadlines import (
     sleep_with_cancellation,
 )
 from eslams.hashing import sha256_json
-from eslams.http_io import TotalTimeout, bounded_post, response_observation
+from eslams.http_io import TotalTimeout, bounded_post, prepare_agent_http, response_observation
 from eslams.model_actions import (
     action_text_matches,
     coerce_action,
@@ -214,6 +214,7 @@ class HttpAgent:
         # Token and batch change together; a timeout before this assignment
         # cannot attribute an old invocation's receipt to the new request.
         self._receipt_batch = (current_receipt_invocation() or object(), ())
+        prepare_agent_http()
         with action_deadline(request.time_budget_ms):
             return self._act(request)
 
@@ -272,7 +273,7 @@ class HttpAgent:
             raise ProtocolError("agent response must be valid JSON") from exc
         except ExecutionCancelled:
             raise
-        except httpx.TimeoutException as exc:
+        except (httpx.TimeoutException, TimeoutError) as exc:
             raise TimeoutError("agent timed out") from exc
         except Exception as exc:
             raise ProviderCallError(

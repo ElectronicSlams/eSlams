@@ -4,6 +4,13 @@ The first-class agent integration is `POST /act`.
 
 The request is strict and versioned with `protocol_version: "eslams-act-v1"`. Agents receive only their allowed observation, a legal action list, public history according to the memory policy, and a time budget. The arena owns legality. The runner owns retries, failures, traces, scoring, artifacts, and replay generation.
 
+For the built-in HTTP agent the runner initializes its process-local network
+loop, verified TLS context and HTTP backend before starting the action clock.
+Each action still gets a fresh client. Request dispatch, body reading and
+response handling count toward the deadline. An existing outer deadline or
+cancellation remains in effect. HTTP agent actions run on a bounded worker,
+so the action timer does not interrupt event loop construction.
+
 Required response field:
 
 ```json
