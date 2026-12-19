@@ -74,6 +74,21 @@ Run a no-spend provider preflight:
 eslams providers preflight --provider openai --model gpt-5-mini --arena tic-tac-toe
 ```
 
+## Provider gateway routing
+
+`ProviderRuntimeConfig()` selects direct routing. Setting only
+`gateway_base_url` selects `generic_base_url` and records that mode in
+the receipt. Both `generic_base_url` and `platform_gateway` require a base.
+Explicit `disabled` or `direct_provider` settings reject a supplied base.
+Individual adapters can impose stricter restrictions on supported modes.
+
+Supply an absolute HTTPS URL with an ASCII host and an optional path prefix,
+such as `https://gateway.example/team`. Credentials, query parameters,
+fragments, whitespace and relative path segments are rejected. The gateway
+keeps its origin and prefix when Core appends the provider endpoint path.
+A configured gateway receives provider requests and credentials. Choose the
+destination carefully. This option does not change HTTP agent routing.
+
 ## Response limits and validation
 
 Agent and provider HTTP response bodies must use identity encoding and fit within

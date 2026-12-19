@@ -131,7 +131,8 @@ def test_native_rejects_missing_or_routed_identity(model):
 @pytest.mark.parametrize("runtime", [
     {"reasoning_effort": "high"}, {"reasoning_budget_tokens": 0},
     {"gemini_thinking_budget": -1}, {"openrouter_provider_order": ("Novita",)},
-    {"gateway_base_url": "https://example.com"}, {"gateway_mode": "generic_base_url"},
+    {"gateway_base_url": "https://example.com"},
+    {"gateway_mode": "platform_gateway", "gateway_base_url": "https://router.example"},
     {"gateway_auth_mode": "provided_header"},
     {"bedrock_region": "eu-west-1"},
 ])

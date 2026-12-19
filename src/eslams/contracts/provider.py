@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from ipaddress import IPv6Address
 from typing import Any, Literal
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from eslams.contracts.integrity import ATTEMPT_KINDS
 from eslams.contracts.pricing import PriceCardReference, validate_price_card_reference
@@ -93,6 +94,45 @@ GATEWAY_AUTH_MODES: tuple[str, ...] = (
 )
 
 
+def _validate_gateway_base(value: object) -> None:
+    message = "gateway_base_url requires absolute HTTPS without credentials, query or fragment"
+    if (
+        not isinstance(value, str) or not value.isascii() or not value.isprintable()
+        or any(char in value for char in " \\?#")
+    ):
+        raise ValueError(message)
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise ValueError(message) from None
+    if (
+        parsed.scheme != "https" or not host or parsed.username is not None or port == 0
+        or parsed.netloc.endswith(":") or "%" in parsed.netloc
+    ):
+        raise ValueError(message)
+    if ":" in host:
+        try:
+            IPv6Address(host)
+        except ValueError:
+            raise ValueError(message) from None
+        if not re.fullmatch(r"\[[0-9a-fA-F:.]+\](?::[0-9]+)?", parsed.netloc):
+            raise ValueError(message)
+    elif not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", parsed.netloc) or any(
+        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+        for part in host.split(".")
+    ):
+        raise ValueError(message)
+    for part in parsed.path.split("/"):
+        decoded = unquote(part)
+        if (
+            decoded in {".", ".."} or not decoded.isprintable() or "\\" in decoded
+            or "/" in decoded or re.search(r"%(?![0-9A-Fa-f]{2})", part)
+        ):
+            raise ValueError(message)
+
+
 @dataclass(frozen=True)
 class ProviderRuntimeConfig:
     timeout_ms: int | None = None
@@ -105,7 +145,7 @@ class ProviderRuntimeConfig:
     concurrency_limit: int = 1
     rate_limit_per_minute: int | None = None
     gateway_base_url: str | None = None
-    gateway_mode: str = "direct_provider"
+    gateway_mode: str | None = None
     gateway_auth_mode: str = "disabled"
     reasoning_effort: str | None = None
     history_window_turns: int | None = None
@@ -143,8 +183,17 @@ class ProviderRuntimeConfig:
             raise ValueError("rate_limit_per_minute must be a positive integer or null")
         if not isinstance(self.retry_jitter, bool):
             raise ValueError("retry_jitter must be boolean")
+        if self.gateway_base_url is not None:
+            _validate_gateway_base(self.gateway_base_url)
+        if self.gateway_mode is None:
+            # A URL on its own has historically opted in to gateway routing.
+            mode = "generic_base_url" if self.gateway_base_url is not None else "direct_provider"
+            object.__setattr__(self, "gateway_mode", mode)
         if self.gateway_mode not in GATEWAY_MODES:
-            raise ValueError(f"unsupported gateway_mode {self.gateway_mode!r}")
+            raise ValueError("unsupported gateway_mode")
+        routed = self.gateway_mode in {"generic_base_url", "platform_gateway"}
+        if routed != (self.gateway_base_url is not None):
+            raise ValueError("gateway_mode and gateway_base_url disagree")
         if self.gateway_auth_mode not in GATEWAY_AUTH_MODES:
             raise ValueError(f"unsupported gateway_auth_mode {self.gateway_auth_mode!r}")
         if self.reasoning_effort is not None and (

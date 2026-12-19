@@ -108,7 +108,8 @@ def test_cli_does_not_supply_a_default_model(value):
     {"reasoning": "enabled"}, {"reasoning": "disabled"}, {"reasoning_effort": "high"},
     {"reasoning_budget_tokens": 1000}, {"gemini_thinking_budget": -1},
     {"history_window_turns": 1}, {"gateway_base_url": "https://router.example"},
-    {"gateway_mode": "generic_base_url"}, {"openrouter_provider_order": ("test",)},
+    {"gateway_mode": "platform_gateway", "gateway_base_url": "https://router.example"},
+    {"openrouter_provider_order": ("test",)},
 ])
 def test_unsupported_settings_fail_before_transport(config, monkeypatch):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("network"))
