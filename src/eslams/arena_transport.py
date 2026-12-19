@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -52,6 +53,10 @@ MAX_ACTION_LIMIT = 200
 _ACTION_CURSOR_PREFIX = "ep2"
 _ACTION_CURSOR_DOMAIN = b"eslams.arena.legal-actions-cursor.v2\n"
 log = logging.getLogger(__name__)
+
+
+class StatePayloadError(ValueError):
+    """A state field cannot be represented by the Core wire contract."""
 
 
 class StateHashMismatch(ValueError):
@@ -125,11 +130,31 @@ def deserialize_session_state(payload: dict[str, Any], strict_hash: bool = True)
     return deserialize_state(_decode_session_envelope(payload), strict_hash=strict_hash)
 
 
-def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> ArenaState:
-    provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
-    state = ArenaState(
+def _state_score(value: Any) -> float:
+    if type(value) is int and abs(value) > 2**53 - 1:
+        raise StatePayloadError("integer score outside the safe integer range")
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise StatePayloadError("scores must be finite JSON numbers")
+    return float(value) if value else 0.0
+
+
+def _read_state(payload: dict[str, Any]) -> ArenaState:
+    turn, terminal = payload["turn"], payload["terminal"]
+    metadata = payload.get("metadata", {})
+    scores = payload["scores"]
+    if type(turn) is not int or turn < 0:
+        raise StatePayloadError("turn must be a nonnegative integer")
+    if type(terminal) is not bool:
+        raise StatePayloadError("terminal must be a boolean")
+    if not isinstance(metadata, dict):
+        raise StatePayloadError("metadata must be an object")
+    if "seed" in metadata and type(metadata["seed"]) is not int:
+        raise StatePayloadError("metadata.seed must be an integer")
+    if not isinstance(scores, dict):
+        raise StatePayloadError("scores must be an object")
+    return ArenaState(
         state_id=str(payload["state_id"]),
-        turn=int(payload["turn"]),
+        turn=turn,
         active_player=str(payload["active_player"]),
         public_state=_dict(payload["public_state"]),
         private_state_by_player={
@@ -140,14 +165,24 @@ def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> Aren
             str(key): _list(value)
             for key, value in _dict(payload["legal_actions_by_player"]).items()
         },
-        scores={str(key): float(value) for key, value in _dict(payload["scores"]).items()},
-        terminal=bool(payload["terminal"]),
+        scores={str(key): _state_score(value) for key, value in scores.items()},
+        terminal=terminal,
         outcome=_optional_dict(payload.get("outcome")),
         rng_commitment=str(payload["rng_commitment"]),
         render_hints=_dict(payload["render_hints"]),
-        metadata=_dict(payload.get("metadata", {})),
+        metadata=metadata,
         state_hash=None,
     )
+
+
+def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> ArenaState:
+    try:
+        state = _read_state(payload)
+    except StatePayloadError:
+        raise
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        raise StatePayloadError("invalid or unencodable arena state") from None
+    provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
     canonical_hash = str(state.state_hash)
     if provided_hash is None or provided_hash == canonical_hash:
         return state
