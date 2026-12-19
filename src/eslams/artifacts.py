@@ -48,7 +48,7 @@ from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
-from eslams.zip_extract import extract_archive, portable_member_path
+from eslams.zip_extract import PortableMemberNames, extract_archive, portable_member_path
 
 ARTIFACT_VERSION = "eslams-artifact-v1"
 RUNNER_SIGNATURE_VERSION = "eslams-runner-signature-v2"
@@ -2134,6 +2134,7 @@ def _artifact_file_paths(artifact_dir: Path) -> list[Path]:
     def raise_on_walk_error(error: OSError) -> None:
         raise error
 
+    names = PortableMemberNames()
     for root, directories, filenames in os.walk(
         artifact_dir, onerror=raise_on_walk_error, followlinks=False
     ):
@@ -2141,11 +2142,16 @@ def _artifact_file_paths(artifact_dir: Path) -> list[Path]:
             path = Path(root) / name
             if not stat.S_ISDIR(path.lstat().st_mode):
                 raise ValueError(f"artifact directory must not be a symlink: {path}")
+            names.add(path.relative_to(artifact_dir).as_posix(), directory=True)
         for name in filenames:
             path = Path(root) / name
             if not stat.S_ISREG(path.lstat().st_mode):
                 raise ValueError(f"artifact member must be a regular file: {path}")
             paths.append(path)
+    for path in paths:
+        names.add(path.relative_to(artifact_dir).as_posix())
+        if path.lstat().st_nlink > 1:
+            raise ValueError("artifact member must not be a hard link")
     return sorted(paths)
 
 
