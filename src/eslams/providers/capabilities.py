@@ -6,6 +6,7 @@ disabled unless a model record explicitly enables them.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -57,6 +58,12 @@ class ModelCapabilities:
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any]) -> ModelCapabilities:
+        for field_name in ("pricing", "http_agent_payload_guidance"):
+            if field_name in value:
+                try:
+                    json.dumps(value[field_name], allow_nan=False)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ValueError(f"{field_name} must contain finite JSON values") from exc
         modalities = value.get("modalities")
         if not isinstance(modalities, dict):
             modalities = {"input": ["text"], "output": ["text"]}

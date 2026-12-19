@@ -1754,18 +1754,7 @@ def _read_session_file(path: Path) -> dict[str, Any]:
 def _read_price_card_reference(path: Path | None) -> PriceCardReference | None:
     if path is None:
         return None
-    value = _read_json_file(path)
-    return PriceCardReference(
-        rate_card_id=str(value.get("rateCardId") or ""),
-        rate_card_hash=str(value.get("rateCardHash") or ""),
-        provider=str(value.get("provider") or ""),
-        model=str(value.get("model") or ""),
-        currency=str(value.get("currency") or ""),
-        source_uri=str(value.get("sourceUri") or ""),
-        effective_at=(str(value["effectiveAt"]) if value.get("effectiveAt") is not None else None),
-        retrieved_at=(str(value["retrievedAt"]) if value.get("retrievedAt") is not None else None),
-        complete=value.get("complete") is True,
-    )
+    return PriceCardReference.from_mapping(_read_json_file(path))
 
 
 def _json_arg(value: str, name: str) -> dict[str, Any]:
