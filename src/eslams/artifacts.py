@@ -42,7 +42,7 @@ from eslams.contracts.versions import (
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
-from eslams.output_lock import output_lock
+from eslams.output_lock import OutputClaim, output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
@@ -379,7 +379,7 @@ def write_artifact(
     destinations = [expanded_artifact_path(output_path)]
     if archive:
         destinations.append(archive_artifact_path(output_path))
-    with _staged_artifact_outputs(destinations, overwrite=overwrite) as staged:
+    with _staged_artifact_outputs(destinations, overwrite=overwrite) as (staged, claims):
         artifact_dir = staged / "payload.eslams.d"
         _write_artifact_directory(build, artifact_dir)
         outputs = [(artifact_dir, destinations[0].resolve())]
@@ -389,7 +389,7 @@ def write_artifact(
             if build.provider_exchanges:
                 staged_archive.chmod(0o600)
             outputs.append((staged_archive, destinations[1].resolve()))
-        _install_artifact_outputs(outputs, overwrite=overwrite)
+        _install_artifact_outputs(outputs, overwrite=overwrite, claims=claims)
     return destinations[-1].resolve()
 
 
@@ -658,29 +658,37 @@ def _check_artifact_destination(path: Path, *, overwrite: bool) -> None:
 
 
 @contextmanager
-def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[Path]:
+def _staged_artifact_outputs(
+    paths: list[Path], *, overwrite: bool
+) -> Iterator[tuple[Path, list[OutputClaim]]]:
     # Lock both canonical names: directory-only and archive writers must contend.
     with ExitStack() as ownership:
+        claims = []
         for raw in sorted(paths):
             _check_artifact_destination(raw, overwrite=overwrite)
             path = raw.resolve()
             path.parent.mkdir(parents=True, exist_ok=True)
             lock = path.with_name(f".{path.name}.eslams-output.lock")
-            ownership.enter_context(output_lock(lock))
+            claims.append(ownership.enter_context(output_lock(lock)))
         for raw in paths:
             _check_artifact_destination(raw, overwrite=overwrite)
         with tempfile.TemporaryDirectory(
             prefix=".eslams-artifact-", dir=paths[0].resolve().parent
         ) as name:
-            yield Path(name)
+            yield Path(name), claims
 
-def _install_artifact_outputs(outputs: list[tuple[Path, Path]], *, overwrite: bool) -> None:
+
+def _install_artifact_outputs(
+    outputs: list[tuple[Path, Path]], *, overwrite: bool, claims: list[OutputClaim]
+) -> None:
     # Each installed path is complete. A directory and ZIP cannot be renamed in
     # one filesystem operation; preserve old outputs to roll back a failed pair.
     backups: dict[Path, Path] = {}
     installed: list[Path] = []
     try:
         for source, destination in outputs:
+            for claim in claims:
+                claim.check()
             _check_artifact_destination(destination, overwrite=overwrite)
             if destination.exists():
                 backup = destination.with_name(f".{destination.name}.eslams-backup-{uuid4().hex}")
@@ -690,6 +698,8 @@ def _install_artifact_outputs(outputs: list[tuple[Path, Path]], *, overwrite: bo
                     # Keep an existing archive continuously available to readers.
                     os.link(destination, backup)
                 backups[destination] = backup
+            for claim in claims:
+                claim.check()
             if not overwrite and source.is_file():
                 os.link(source, destination)
                 installed.append(destination)

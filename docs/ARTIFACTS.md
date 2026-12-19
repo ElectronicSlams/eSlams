@@ -21,6 +21,15 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
+Output guards are persistent files. Use a single writer account or arrange
+read and write access to an idle guard with its owner. Leave its name and inode
+in place. Active markers carry the local writer PID, start time and claim ID.
+They are advisory diagnostics. Only the OS lock establishes ownership.
+Writers check the marker and inode before installation and close inherited
+guard handles after a POSIX fork. They stop waiting for a stalled POSIX lock
+call after one second. This limit covers the lock call alone. Use trusted local
+storage with advisory locking and controlled write access to parent directories.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate
