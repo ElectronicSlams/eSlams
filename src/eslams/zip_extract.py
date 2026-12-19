@@ -20,8 +20,8 @@ class ArchiveLimits:
 
 
 DEFAULT_ARCHIVE_LIMITS = ArchiveLimits()
-_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
-    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in "0123456789¹²³"
 }
 
 
@@ -52,7 +52,7 @@ def confined_extract(
     if len(members) > limits.members:
         raise ValueError("artifact archive exceeds the member-count limit")
     declared_total = 0
-    seen: set[str] = set()
+    names = PortableMemberNames()
     files: set[str] = set()
     rows: list[tuple[zipfile.ZipInfo, str]] = []
     if destination.is_symlink():
@@ -61,9 +61,7 @@ def confined_extract(
     for member in members:
         relative = _member_path(member)
         identity = unicodedata.normalize("NFC", relative).casefold()
-        if identity in seen:
-            raise ValueError("artifact archive contains aliased or duplicate members")
-        seen.add(identity)
+        names.add(relative)
         if member.file_size < 0 or member.file_size > limits.member_bytes:
             raise ValueError("artifact archive exceeds the per-member byte limit")
         declared_total += member.file_size
@@ -128,9 +126,42 @@ def portable_member_path(name: str, *, directory: bool = False) -> str:
         part in ("", ".", "..")
         or part != part.rstrip(" .")
         or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
-        or part.split(".", 1)[0].upper() in _RESERVED_NAMES
+        or part.split(".", 1)[0].rstrip(" ").upper() in _RESERVED_NAMES
+        or _ambiguous_component(part)
         or len(part.encode("utf-8")) > 240
         for part in parts
     ):
         raise ValueError("unsafe artifact archive path")
     return relative
+
+
+def _ambiguous_component(part: str) -> bool:
+    if part.isascii():
+        return "\x7f" in part
+    if any(unicodedata.category(ch) in {"Cf", "Cc", "Zl", "Zp"} for ch in part):
+        return True
+    # Keep non-Latin filenames usable while refusing a mixed-script identifier.
+    for token in part.split("."):
+        scripts = {unicodedata.name(ch, "").partition(" ")[0] for ch in token if ch.isalpha()}
+        if "LATIN" in scripts and scripts.intersection({"CYRILLIC", "GREEK"}):
+            return True
+    return False
+
+
+class PortableMemberNames:
+    """Require one spelling for each path prefix and one entry per full name."""
+
+    def __init__(self) -> None:
+        self._spellings: dict[tuple[int, str], tuple[int, str]] = {}
+        self._entries: set[int] = set()
+
+    def add(self, relative: str) -> None:
+        parent = 0
+        for part in relative.split("/"):
+            key = (parent, unicodedata.normalize("NFC", part).casefold())
+            parent, spelling = self._spellings.setdefault(key, (len(self._spellings) + 1, part))
+            if spelling != part:
+                raise ValueError("artifact contains aliased or duplicate members")
+        if parent in self._entries:
+            raise ValueError("artifact contains aliased or duplicate members")
+        self._entries.add(parent)

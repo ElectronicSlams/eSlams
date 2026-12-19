@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from eslams.artifacts import (
     extract_public_manifest,
     read_member,
 )
+from eslams.bundle_inventory import CONTROL_FILES, bundle_inventory
 from eslams.contracts.versions import (
     PUBLICATION_BUNDLE_SCHEMA_VERSION,
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
@@ -22,6 +24,7 @@ from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
 from eslams.public_replay import export_public_replay, validate_public_replay
+from eslams.zip_extract import PortableMemberNames, portable_member_path
 
 PUBLICATION_KINDS = ("official-proof", "battlefield-sample", "uploaded-replay")
 REQUIRED_BUNDLE_FILES: tuple[str, ...] = (
@@ -190,7 +193,19 @@ def _export_publication_bundle(
 def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
     """Validate a deterministic publication bundle without storage credentials."""
 
-    bundle_dir = bundle_dir.resolve()
+    try:
+        return _validate_inventory(bundle_dir.resolve())
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {
+            "schema_version": PUBLICATION_VALIDATION_SCHEMA_VERSION,
+            "bundle_dir": str(bundle_dir), "kind": None, "valid": False, "status": "invalid",
+            "object_count": 0, "projection_chunk_count": 0, "object_manifest_hash": None,
+            "statement_projection_hash": None, "errors": [str(exc)],
+        }
+
+
+def _validate_inventory(bundle_dir: Path) -> dict[str, Any]:
+    sizes, directories = bundle_inventory(bundle_dir)
     errors: list[str] = []
     for required in REQUIRED_BUNDLE_FILES:
         if not (bundle_dir / required).is_file():
@@ -216,6 +231,9 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
         errors.append("bundle_manifest.json has unknown publication kind")
 
     validated_object_count = 0
+    names = PortableMemberNames()
+    listed: set[str] = set()
+    parents: set[str] = set()
     for index, row in enumerate(object_rows):
         if not isinstance(row, dict):
             errors.append(f"object manifest row {index} is not an object")
@@ -226,17 +244,29 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
         if not isinstance(rel_path, str) or not isinstance(expected_sha, str):
             errors.append(f"object manifest row {index} is missing path or sha256")
             continue
-        path = _safe_bundle_path(bundle_dir, rel_path, errors)
-        if path is None:
+        try:
+            names.add(portable_member_path(rel_path))
+        except ValueError as exc:
+            errors.append(f"object manifest row {index}: {exc}")
             continue
-        if not path.is_file():
+        if rel_path in CONTROL_FILES:
+            errors.append(f"reserved control file in object manifest: {rel_path}")
+            continue
+        if rel_path not in sizes:
             errors.append(f"object missing from bundle: {rel_path}")
             continue
-        if sha256_file(path) != expected_sha:
-            errors.append(f"object hash mismatch: {rel_path}")
-        if not isinstance(expected_bytes, int) or path.stat().st_size != expected_bytes:
+        listed.add(rel_path)
+        parents.update(p.as_posix() for p in Path(rel_path).parents if p.parts)
+        if type(expected_bytes) is not int or sizes[rel_path] != expected_bytes:
             errors.append(f"object size mismatch: {rel_path}")
+            continue
+        if sha256_file(bundle_dir / rel_path) != expected_sha:
+            errors.append(f"object hash mismatch: {rel_path}")
+            continue
         validated_object_count += 1
+
+    for extra in sorted((sizes.keys() - CONTROL_FILES - listed) | (directories - parents)):
+        errors.append(f"unlisted object in bundle: {extra}")
 
     object_manifest_hash = sha256_json(object_rows)
     _compare_field(
@@ -296,8 +326,9 @@ def validate_publication_bundle(bundle_dir: Path) -> dict[str, Any]:
     if not proof_rows:
         errors.append("publication bundle requires at least one proof row")
     identities = [row.get("artifact_id") for row in proof_rows]
-    if any(not isinstance(value, str) or not value for value in identities):
-        errors.append("proof rows require artifact identities")
+    if any(not isinstance(value, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+           for value in identities):
+        errors.append("proof rows require complete lowercase SHA-256 artifact identities")
     if len({value for value in identities if isinstance(value, str)}) != len(identities):
         errors.append("duplicate proof artifact identity")
     _compare_field(
@@ -352,7 +383,7 @@ def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | No
 
 def _object_manifest(output_dir: Path) -> list[dict[str, Any]]:
     rows = []
-    for path in sorted(output_dir.rglob("*")):
+    for path in sorted(output_dir.rglob("*"), key=lambda p: p.relative_to(output_dir).as_posix()):
         if not path.is_file() or path.name == "object_manifest.json":
             continue
         rows.append(
@@ -411,13 +442,11 @@ def _read_bundle_jsonl(path: Path, errors: list[str]) -> list[dict[str, Any]]:
 
 
 def _safe_bundle_path(bundle_dir: Path, rel_path: str, errors: list[str]) -> Path | None:
-    path = (bundle_dir / rel_path).resolve()
     try:
-        path.relative_to(bundle_dir)
+        return bundle_dir / portable_member_path(rel_path)
     except ValueError:
-        errors.append(f"object path escapes bundle: {rel_path}")
+        errors.append("unsafe object path in bundle")
         return None
-    return path
 
 
 def _compare_field(
@@ -427,7 +456,7 @@ def _compare_field(
     label: str,
     errors: list[str],
 ) -> None:
-    if payload.get(field) != expected:
+    if type(payload.get(field)) is not type(expected) or payload.get(field) != expected:
         errors.append(f"{label} {field} mismatch")
 
 
@@ -436,6 +465,7 @@ def _validate_proof_rows(
     proof_rows: list[dict[str, Any]],
     errors: list[str],
 ) -> None:
+    seen_replays: set[str] = set()
     for index, row in enumerate(proof_rows):
         if row.get("evidence_row") is not True:
             errors.append(f"proof row {index} must be marked as evidence_row")
@@ -459,6 +489,20 @@ def _validate_proof_rows(
         if replay_path is None or not replay_path.exists():
             errors.append(f"proof row {index} public replay is missing")
             continue
+        if public_replay_path in seen_replays:
+            errors.append(f"proof row {index} repeats a public replay")
+            continue
+        seen_replays.add(public_replay_path)
+        if not replay_path.is_dir():
+            errors.append(f"proof row {index} must identify a replay directory")
+            continue
+        replay = _read_bundle_json(replay_path / "manifest.json", errors)
+        identity = row.get("artifact_id")
+        if identity != row.get("artifact") or identity != replay.get("source_artifact_id"):
+            errors.append(f"proof row {index} does not match the replay source_artifact_id")
+        run = row.get("run_id")
+        if not isinstance(run, str) or not run or run != replay.get("run_id"):
+            errors.append(f"proof row {index} does not match the replay run_id")
         replay_report = validate_public_replay(replay_path)
         if replay_report.get("valid") is not True:
             errors.append(f"proof row {index} public replay failed validation")

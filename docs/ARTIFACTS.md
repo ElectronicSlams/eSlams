@@ -501,3 +501,18 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+## Publication inventory
+
+Bundle validation enumerates real directories and singly linked regular files
+before opening any declared object. The bundle, object, checkpoint and signature
+readback manifests are control files. The object table lists each other file
+exactly once with its size and content digest. Every directory must lead to a
+listed file. Proof IDs use full lowercase SHA-256 values and link the same
+source artifact and run as their public replay.
+
+Current limits are 131,072 entries, 1 GiB total, 64 MiB per object and 8 MiB
+per JSON member. ZIP, expanded artifact and bundle names must agree in spelling
+for every case-folded NFC path component. Device names, invisible formatting
+characters and mixed Latin and Cyrillic or Greek in a single filename token
+are unsupported. Non-Latin names with ordinary filename extensions remain valid.

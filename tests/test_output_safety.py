@@ -104,6 +104,9 @@ def test_replay_preserves_source_and_requires_explicit_output_overwrite(
         # For directories, every original member remains an input too.
         write_text_file(alias, "do not write", overwrite=True, sources=[input_file])
 
+    # Remove the test alias before rendering a valid, singly linked tree.
+    assert alias.read_bytes() == original
+    alias.unlink()
     output = render_replay_html(result.artifact_path)
     rendered = output.read_bytes()
     with pytest.raises(FileExistsError):
