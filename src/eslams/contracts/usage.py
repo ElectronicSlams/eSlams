@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any, cast
 
+from eslams.contracts.costs import rounded_usd, usd_amount, usd_breakdown
 from eslams.contracts.pricing import validate_price_card_reference
 from eslams.contracts.versions import USAGE_MODEL_CALL_SCHEMA_VERSION, USAGE_SUMMARY_SCHEMA_VERSION
+
+MAX_TOKENS = 2**64 - 1
 
 
 @dataclass(frozen=True)
@@ -121,11 +124,11 @@ def aggregate_provider_receipts(
         "reasoning_tokens",
         "total_tokens",
     )
-    observed = dict.fromkeys(token_keys, 0)
+    observed: dict[str, int | None] = dict.fromkeys(token_keys, 0)
     usage_reasons: set[str] = set()
     cost_reasons: set[str] = set()
     rate_cards: set[str] = set()
-    cost_total = 0.0
+    cost_total = Fraction()
     usage_complete = bool(receipts)
     cost_complete = bool(receipts)
     breakdowns: dict[str, dict[str, dict[str, Any]]] = {
@@ -150,8 +153,15 @@ def aggregate_provider_receipts(
         if isinstance(usage, dict):
             for key in token_keys:
                 value = usage.get(key)
-                if _is_int(value):
-                    observed[key] += cast(int, value)
+                previous = observed[key]
+                if previous is None or isinstance(value, bool) or not isinstance(value, int):
+                    continue
+                if value < 0 or previous + value > MAX_TOKENS:
+                    usage_complete = False
+                    usage_reasons.add("token_count_out_of_range")
+                    observed[key] = None
+                else:
+                    observed[key] = previous + value
 
         estimated_cost = receipt.get("estimated_cost")
         cost_value = estimated_cost.get("cost_usd") if isinstance(estimated_cost, dict) else None
@@ -166,24 +176,31 @@ def aggregate_provider_receipts(
             and reference.get("model") == receipt.get("model")
         )
         rate_card = _string(reference.get("rateCardId")) if reference_matches_receipt else None
-        if not _is_finite_nonnegative_number(cost_value) or not rate_card:
+        amount = usd_amount(cost_value)
+        if not (
+            isinstance(estimated_cost, dict)
+            and estimated_cost.get("status") == "ok"
+            and estimated_cost.get("currency", "USD") == "USD"
+        ):
+            amount = None
+        if amount is None or not rate_card:
             cost_complete = False
-            cost_reasons.add(
-                _string(
-                    estimated_cost.get("unavailable_reason")
-                    if isinstance(estimated_cost, dict)
-                    else None
-                )
-                or (
-                    "rate_card_reference_invalid"
-                    if cost_value is not None and not rate_card
-                    else "pricing_not_configured"
-                )
+            reason = (
+                _string(estimated_cost.get("unavailable_reason"))
+                if isinstance(estimated_cost, dict)
+                else None
             )
+            if amount is None:
+                reason = reason or (
+                    "cost_out_of_range" if cost_value is not None else "pricing_not_configured"
+                )
+            elif rate_card_reference is None and receipt.get("rate_card_id") is None:
+                reason = "rate_card_reference_missing"
+            else:
+                reason = "rate_card_reference_invalid"
+            cost_reasons.add(reason)
         else:
-            if not isinstance(cost_value, (int, float)) or isinstance(cost_value, bool):
-                raise AssertionError("validated cost must be numeric")
-            cost_total += float(cost_value)
+            cost_total += amount
             rate_cards.add(rate_card)
 
         for dimension, raw in (
@@ -194,7 +211,18 @@ def aggregate_provider_receipts(
             ("byStatus", receipt.get("status") or receipt.get("outcome")),
         ):
             name = _string(raw) or "unknown"
-            _add_breakdown(breakdowns[dimension], name, usage, cost_value)
+            _add_breakdown(breakdowns[dimension], name, usage, amount)
+
+    total_usd = rounded_usd(cost_total)
+    for rows in breakdowns.values():
+        costs = usd_breakdown({key: row.pop("_cost") for key, row in rows.items()})
+        for name, row in rows.items():
+            row["observedCostUsd"] = costs[name]
+    if total_usd is None or any(
+        row["observedCostUsd"] is None for rows in breakdowns.values() for row in rows.values()
+    ):
+        cost_complete = False
+        cost_reasons.add("cost_out_of_range")
 
     logical_action_ids = {
         value
@@ -214,7 +242,7 @@ def aggregate_provider_receipts(
         "schemaVersion": USAGE_SUMMARY_SCHEMA_VERSION,
         **canonical_tokens,
         "observedPartialTotals": {_camel_token_key(key): value for key, value in observed.items()},
-        "totalCostUsd": round(cost_total, 12) if cost_complete else None,
+        "totalCostUsd": total_usd if cost_complete else None,
         "usageComplete": usage_complete,
         "costComplete": cost_complete,
         "receiptCount": len(receipts),
@@ -227,7 +255,7 @@ def aggregate_provider_receipts(
     }
     cost_summary = {
         "status": "ok" if cost_complete else "cost_unavailable",
-        "costUsd": round(cost_total, 12) if cost_complete else None,
+        "costUsd": total_usd if cost_complete else None,
         "costComplete": cost_complete,
         "rateCardReferences": sorted(rate_cards),
         "unavailableReasonCodes": sorted(cost_reasons),
@@ -265,7 +293,7 @@ def _add_breakdown(
     rows: dict[str, dict[str, Any]],
     name: str,
     usage: Any,
-    cost_value: Any,
+    amount: Fraction | None,
 ) -> None:
     row = rows.setdefault(
         name,
@@ -276,7 +304,7 @@ def _add_breakdown(
             "observedCachedInputTokens": 0,
             "observedReasoningTokens": 0,
             "observedTotalTokens": 0,
-            "observedCostUsd": 0.0,
+            "_cost": Fraction(),
         },
     )
     row["attemptCount"] += 1
@@ -288,10 +316,17 @@ def _add_breakdown(
             ("reasoning_tokens", "observedReasoningTokens"),
             ("total_tokens", "observedTotalTokens"),
         ):
-            if _is_int(usage.get(source)):
-                row[target] += usage[source]
-    if _is_finite_nonnegative_number(cost_value):
-        row["observedCostUsd"] = round(row["observedCostUsd"] + float(cost_value), 12)
+            value = usage.get(source)
+            if (
+                row[target] is not None
+                and isinstance(value, int)
+                and not isinstance(value, bool)
+                and value >= 0
+            ):
+                total = row[target] + value
+                row[target] = total if total <= MAX_TOKENS else None
+    if amount is not None:
+        row["_cost"] += amount
 
 
 def _camel_token_key(value: str) -> str:
@@ -305,16 +340,7 @@ def _camel_token_key(value: str) -> str:
 
 
 def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
-def _is_finite_nonnegative_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-        and float(value) >= 0
-    )
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_TOKENS
 
 
 def _usage_is_complete(usage: dict[str, Any]) -> bool:
@@ -357,6 +383,17 @@ def validate_usage_summary(payload: dict[str, Any]) -> list[str]:
         errors.append("usage.summary schemaVersion is unsupported")
     if payload.get("totalCostUsd") == 0 and payload.get("costComplete") is not True:
         errors.append("usage.summary must not report unknown cost as zero")
+    for field in (
+        "totalInputTokens",
+        "totalOutputTokens",
+        "totalTokens",
+        "totalCachedInputTokens",
+        "totalReasoningTokens",
+    ):
+        if payload.get(field) is not None and not _is_int(payload[field]):
+            errors.append(f"usage.summary {field} must be an unsigned 64-bit integer")
+    if payload.get("totalCostUsd") is not None and usd_amount(payload["totalCostUsd"]) is None:
+        errors.append("usage.summary totalCostUsd must be representable")
     for key in ("usageComplete", "costComplete"):
         if not isinstance(payload.get(key), bool):
             errors.append(f"usage.summary {key} must be boolean")

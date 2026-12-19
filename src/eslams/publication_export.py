@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from eslams.artifacts import (
     extract_public_manifest,
     read_member,
 )
+from eslams.contracts.costs import rounded_usd, usd_amount
 from eslams.contracts.versions import (
     PUBLICATION_BUNDLE_SCHEMA_VERSION,
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
@@ -498,32 +499,30 @@ def _provider_receipts(artifact: Path) -> list[dict[str, Any]]:
 
 
 def _receipt_pricing(receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    costs: list[float] = []
+    costs: list[Fraction] = []
     sources: set[str] = set()
     for receipt in receipts:
         estimate = receipt.get("estimated_cost")
         if not isinstance(estimate, dict):
             continue
-        cost = estimate.get("cost_usd")
+        cost = usd_amount(estimate.get("cost_usd"))
         source = estimate.get("source")
         if (
             estimate.get("status") == "ok"
             and estimate.get("currency", "USD") == "USD"
-            and isinstance(cost, (int, float))
-            and not isinstance(cost, bool)
-            and math.isfinite(cost)
-            and cost >= 0
+            and cost is not None
             and isinstance(source, str)
             and source
         ):
-            costs.append(float(cost))
+            costs.append(cost)
             sources.add(source)
-    complete = bool(receipts) and len(costs) == len(receipts)
+    total = rounded_usd(sum(costs, Fraction()))
+    complete = bool(receipts) and len(costs) == len(receipts) and total is not None
     return {
         "status": "ok" if complete else "cost_unavailable",
         "currency": "USD",
-        "cost_usd": math.fsum(costs) if complete else None,
-        "known_cost_usd": math.fsum(costs),
+        "cost_usd": total if complete else None,
+        "known_cost_usd": total,
         "cost_complete": complete,
         "receipt_count": len(receipts),
         "priced_receipt_count": len(costs),
