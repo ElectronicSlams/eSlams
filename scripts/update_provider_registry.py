@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -85,7 +86,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
     parser.add_argument(
         "--providers",
-        default="",
         help="Comma-separated provider filter such as openai,anthropic,google.",
     )
     parser.add_argument("--skip-public", action="store_true")
@@ -96,42 +96,52 @@ def main(argv: list[str] | None = None) -> int:
             "--output must be a new file; inspect the snapshot before replacing registry data"
         )
 
-    provider_filter = {item.strip().lower() for item in args.providers.split(",") if item.strip()}
+    provider_filter: set[str] = set()
+    if args.providers is not None:
+        names = [item.strip(" ") for item in args.providers.split(",")]
+        if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name) for name in names):
+            parser.error("--providers requires a comma-separated list of provider names")
+        provider_filter = {_normalize_provider(name) for name in names}
+
+    from eslams.providers.registry import read_registry_input, validate_registry_rows
+
+    try:
+        overrides = read_registry_input(args.overrides)
+        validate_registry_rows(overrides, _normalize_provider)
+    except ValueError as exc:
+        parser.error(f"invalid --overrides file: {exc}")
     records: dict[tuple[str, str], dict[str, Any]] = {}
     sources: list[str] = []
+
+    def include(rows: list[dict[str, Any]], source: str) -> None:
+        for record in rows:
+            if _merge_record(records, record, provider_filter) and source not in sources:
+                sources.append(source)
 
     if not args.skip_public:
         models_dev = _fetch_json(MODELS_DEV_URL)
         if isinstance(models_dev, dict):
-            sources.append("models.dev")
-            for record in _records_from_models_dev(models_dev):
-                _merge_record(records, record, provider_filter)
+            include(_records_from_models_dev(models_dev), "models.dev")
         litellm = _fetch_json(LITELLM_URL)
         if isinstance(litellm, dict):
-            sources.append("litellm")
-            for record in _records_from_litellm(litellm):
-                _merge_record(records, record, provider_filter)
+            include(_records_from_litellm(litellm), "litellm")
 
-    for record in _records_from_provider_apis():
-        _merge_record(records, record, provider_filter)
-        if "provider-api" not in sources:
-            sources.append("provider-api")
-
-    overrides = _read_json(args.overrides)
-    for record in overrides.get("models", []):
-        if isinstance(record, dict):
-            _merge_record(
-                records,
-                {**record, "sources": _sources(record, "local-override")},
-                provider_filter,
-            )
+    include(_records_from_provider_apis(), "provider-api")
+    include([
+        {**record, "sources": _sources(record, "local-override")}
+        for record in overrides.get("models", [])
+    ], "local-override")
+    if provider_filter - {provider for provider, _ in records}:
+        parser.error("one or more --providers names matched no models")
+    if not records:
+        parser.error("no matching models from the selected registry sources")
 
     payload = {
         "generated_at": datetime.now(timezone.utc)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z"),
-        "sources": sources or ["local-override"],
+        "sources": sources,
         "organizations": _organizations(overrides),
         "models": [records[key] for key in sorted(records)],
     }
@@ -261,16 +271,17 @@ def _merge_record(
     records: dict[tuple[str, str], dict[str, Any]],
     record: dict[str, Any],
     provider_filter: set[str],
-) -> None:
+) -> bool:
     provider = _normalize_provider(str(record["provider"]))
     if provider_filter and provider not in provider_filter:
-        return
+        return False
     model = str(record["model"])
     key = (provider, model)
     existing = records.get(key, {})
     merged = {**existing, **record, "provider": provider, "model": model}
     merged["sources"] = sorted(set(_sources(existing) + _sources(record)))
     records[key] = merged
+    return True
 
 
 def _organizations(overrides: dict[str, Any]) -> list[dict[str, str]]:
@@ -298,12 +309,6 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
     except (OSError, urllib.error.HTTPError, json.JSONDecodeError) as exc:
         raise ValueError("public registry source fetch failed; no snapshot written") from exc
         return None
-
-
-def _read_json(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _normalize_provider(value: str) -> str:
