@@ -18,6 +18,38 @@ If any check fails, reconcile GitHub and PyPI before considering a retry.
 Confirm the public PyPI digest, install `eslams-core==1.0.1` in a fresh
 environment and verify its embedded source commit and offline CLI behavior.
 
+## Reproducing the build tools
+
+A fresh `python -m pip install -e ".[dev]"` includes Hatchling and supports
+`python -m build --no-isolation`. For a repeatable release check, start in
+a new virtual environment and install the hash-locked tools instead.
+Setuptools builds the source-only chess dependency. The dev extra also sets
+a minimum version so older preinstalled copies are upgraded on Python 3.10.
+Hatchling builds Core.
+
+```bash
+python -m pip install --require-hashes --only-binary=:all: -r scripts/release_tools/bootstrap.txt
+python -m pip install --require-hashes --no-build-isolation -r scripts/release_tools/requirements.txt
+python -m pip install --no-index --no-build-isolation --no-deps -e ".[dev]"
+python -m pip check
+npm ci --ignore-scripts --prefix scripts/release_tools
+python scripts/server_release_check.py --out ../core-evidence --tsc scripts/release_tools/node_modules/typescript/lib/tsc.js
+```
+
+The npm lock includes the integrity value for TypeScript 5.5.4, the compiler
+used by the existing CI. The release receipt records installed Python package
+names and versions, Node and TypeScript versions and the compiler file digest.
+Keep evidence outside the clean checkout. The regular CI dependency matrix
+continues to exercise current and minimum resolutions.
+
+Regenerate both Python locks together after reviewing dependency changes.
+These commands used uv 0.13.9 with the lowest supported interpreter target.
+
+```bash
+uv pip compile scripts/release_tools/bootstrap.in --python-version 3.10 --universal --generate-hashes --no-header --no-annotate -o scripts/release_tools/bootstrap.txt
+uv pip compile pyproject.toml --extra dev --python-version 3.10 --universal --generate-hashes --no-header --no-annotate -o scripts/release_tools/requirements.txt
+```
+
 The instructions below describe past releases only. The sealed 0.9.0
 verifier is retained for historical bundles.
 
@@ -64,7 +96,7 @@ Invalid raw diagnostic score fields are retained as documented in README.
 ## Server side
 
 Use a clean exact commit checkout and an isolated Python environment containing
-its declared development/build requirements. Provide Node and TypeScript 5.9.3.
+its declared development/build requirements. Provide Node and TypeScript 5.5.4.
 Run `scripts/server_release_check.py --out <new-evidence-directory> --tsc <tsc.js>`.
 It records commands, statuses, source identity and artifact hashes. The previously
 denied elapsed-deadline listener fixture remains excluded; no real-transport

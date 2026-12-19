@@ -1,0 +1,2 @@
+# Build the source-only chess dependency without an isolated download.
+setuptools>=84.1.0,<85
