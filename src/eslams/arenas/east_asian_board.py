@@ -147,7 +147,7 @@ class ShogiArena(Arena):
     """Compact Shogi adapter with legal movement, captures, drops, and promotion choices."""
 
     id = "shogi"
-    version = "1.0.1"
+    version = "1.2.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -802,6 +802,14 @@ def _shogi_drop_allowed(board: Board, piece: str, row: int, col: int, player_id:
         for check_row in range(9):
             if board[check_row][col] == target:
                 return False
+        opponent = _other(player_id)
+        ahead = row + (-1 if player_id == "player_1" else 1)
+        if board[ahead][col] == _owned_piece("K", opponent):
+            trial = _clone_board(board)
+            trial[row][col] = target
+            # A pawn checks from the adjacent square. A drop cannot capture
+            # the pawn or interpose, so only on-board replies need testing.
+            return bool(_shogi_legal_actions(trial, {}, opponent))
     return True
 
 
