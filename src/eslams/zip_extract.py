@@ -8,6 +8,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from eslams.extraction_target import extraction_root, member_output
+
 
 @dataclass(frozen=True)
 class ArchiveLimits:
@@ -57,7 +59,7 @@ def confined_extract(
     rows: list[tuple[zipfile.ZipInfo, str]] = []
     if destination.is_symlink():
         raise ValueError("artifact extraction directory must not be a symlink")
-    root = destination.resolve()
+    root = destination.absolute()
     for member in members:
         relative = _member_path(member)
         identity = unicodedata.normalize("NFC", relative).casefold()
@@ -90,22 +92,23 @@ def confined_extract(
             raise ValueError("artifact archive member would overwrite an existing path")
 
     actual_total = 0
-    for member, relative in rows:
-        target = root / relative
-        if member.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        actual_member = 0
-        with archive.open(member) as source, target.open("xb") as output:
-            while chunk := source.read(64 * 1024):
-                actual_member += len(chunk)
-                actual_total += len(chunk)
-                if actual_member > limits.member_bytes or actual_total > limits.total_bytes:
-                    raise ValueError("artifact archive exceeds decompressed-byte limits")
-                output.write(chunk)
-        if actual_member != member.file_size:
-            raise ValueError("artifact archive member size does not match its declaration")
+    with extraction_root(root) as anchor:
+        for member, relative in rows:
+            with member_output(
+                root, anchor, relative, directory=member.is_dir(), attributes=member.external_attr,
+            ) as output:
+                if output is None:
+                    continue
+                actual_member = 0
+                with archive.open(member) as source:
+                    while chunk := source.read(64 * 1024):
+                        actual_member += len(chunk)
+                        actual_total += len(chunk)
+                        if actual_member > limits.member_bytes or actual_total > limits.total_bytes:
+                            raise ValueError("artifact archive exceeds decompressed-byte limits")
+                        output.write(chunk)
+                if actual_member != member.file_size:
+                    raise ValueError("artifact archive member size does not match its declaration")
 
 
 def _member_path(member: zipfile.ZipInfo) -> str:

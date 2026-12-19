@@ -21,6 +21,14 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
+Use a trusted parent directory for the extraction destination. On POSIX,
+Core opens the root and creates members relative to held directory descriptors
+without following links. On Windows, Core holds directories without sharing
+delete access and rejects reparse points. POSIX member creation is limited to
+owner read/write, with narrower file modes and the active umask respected.
+New extraction directories request owner-only permissions. Windows file
+access inherits the destination ACL.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate
