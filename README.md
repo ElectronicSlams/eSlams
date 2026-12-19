@@ -872,6 +872,8 @@ The updater requires a new `--output` file. Use a comma-separated list for
 `--providers`. Each selected provider must contribute at least one model.
 The script validates its `--overrides` JSON file before fetching metadata.
 Each file may list a provider and model only once, including provider aliases.
+Provider namespaces use Unicode case folding. Model IDs keep their case and
+use Unicode NFC so composed and decomposed accents refer to the same entry.
 An override in a separate file may still refine a generated record.
 Empty snapshots are rejected. Inspect the result before deliberately replacing
 checked-in data. It never changes the packaged registry implicitly, and a failed

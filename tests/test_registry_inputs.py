@@ -84,3 +84,19 @@ def test_duplicate_aliases_are_rejected_only_within_each_layer(updater, tmp_path
         updater.main(["--output", str(output), "--overrides", str(overrides)])
     assert "duplicate canonical identity" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_unicode_model_override_and_provider_casefold_share_one_owner(tmp_path):
+    source = tmp_path / "source.json"
+    update = tmp_path / "update.json"
+    first = {"provider": "straße", "model": "café", "lifecycle": "active"}
+    second = {"provider": "STRASSE", "model": "cafe\u0301", "lifecycle": "retired"}
+    source.write_text(json.dumps({"models": [first]}), encoding="utf-8")
+    update.write_text(json.dumps({"models": [second]}), encoding="utf-8")
+    registry = load_provider_registry_from_paths(source, update)
+    assert list(registry.models) == [("strasse", "café")]
+    for row in first, second:
+        assert registry.resolve(row["provider"], row["model"]).lifecycle == "retired"
+    update.write_text(json.dumps({"models": [first, second]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate canonical"):
+        load_provider_registry_from_paths(source, update)

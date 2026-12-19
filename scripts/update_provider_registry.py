@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "src" / "eslams" / "providers" / "data"
@@ -275,7 +276,7 @@ def _merge_record(
     provider = _normalize_provider(str(record["provider"]))
     if provider_filter and provider not in provider_filter:
         return False
-    model = str(record["model"])
+    model = normalize("NFC", str(record["model"]))
     key = (provider, model)
     existing = records.get(key, {})
     merged = {**existing, **record, "provider": provider, "model": model}
@@ -312,7 +313,7 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
 
 
 def _normalize_provider(value: str) -> str:
-    normalized = value.strip().lower().replace("_", "-")
+    normalized = normalize("NFC", value.strip().casefold()).replace("_", "-")
     return PROVIDER_ALIASES.get(normalized, normalized)
 
 
