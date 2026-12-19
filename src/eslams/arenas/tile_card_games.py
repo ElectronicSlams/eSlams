@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from itertools import combinations, combinations_with_replacement
 from typing import Any
 
 from eslams.arena import Arena, validate_seed
@@ -138,7 +139,7 @@ class DouDizhuArena(Arena):
     """Three-player Dou Dizhu shedding adapter with legal combination safety."""
 
     id = "dou-dizhu"
-    version = "1.0.0"
+    version = "1.1.0"
     players = DOU_DIZHU_PLAYERS
     action_schema = {
         "type": "string",
@@ -549,62 +550,111 @@ def _dou_legal_actions(
     baseline = None if last_owner == active else last_play
     for cards in _candidate_dou_plays(hand):
         combo = _dou_combination(cards)
-        if combo and _beats(combo, baseline):
+        if combo and _beats(combo, len(cards), baseline):
             actions.append("play:{}".format(",".join(_sorted_dou_cards(cards))))
     if baseline is not None:
         actions.append("pass")
     return sorted(actions, key=lambda item: (item == "pass", len(item), item))
 
 
-def _candidate_dou_plays(hand: list[str]) -> list[list[str]]:
+def _candidate_dou_plays(hand: list[str]) -> Iterable[list[str]]:
+    """One deterministic choice of physical cards per rank multiset."""
     by_rank: dict[str, list[str]] = {}
-    for card in hand:
+    for card in _sorted_dou_cards(hand):
         by_rank.setdefault(_dou_rank(card), []).append(card)
-    plays: list[list[str]] = []
-    for cards in by_rank.values():
-        plays.append(cards[:1])
-        if len(cards) >= 2:
-            plays.append(cards[:2])
+    for rank, cards in by_rank.items():
+        for n in range(1, len(cards) + 1):
+            yield cards[:n]
         if len(cards) >= 3:
-            plays.append(cards[:3])
+            yield from _attached_plays(by_rank, (rank,), 3)
         if len(cards) == 4:
-            plays.append(cards[:4])
-    if "BJ" in hand and "RJ" in hand:
-        plays.append(["BJ", "RJ"])
-    return plays
+            yield from _attached_plays(by_rank, (rank,), 4)
+    if "BJ" in by_rank and "RJ" in by_rank:
+        yield ["BJ", "RJ"]
+
+    # Every contiguous sub-run can lead or answer a play of its own length.
+    sequence = CARD_RANKS[:-1]  # 3 through A
+    for copies, minimum in ((1, 5), (2, 3), (3, 2)):
+        for start in range(len(sequence) - minimum + 1):
+            for end in range(start, len(sequence)):
+                if len(by_rank.get(sequence[end], [])) < copies:
+                    break
+                run = sequence[start:end + 1]
+                if len(run) >= minimum:
+                    yield [card for rank in run for card in by_rank[rank][:copies]]
+                    if copies == 3:
+                        yield from _attached_plays(by_rank, run, copies)
+
+
+def _attached_plays(
+    groups: dict[str, list[str]], body: tuple[str, ...], copies: int,
+) -> Iterable[list[str]]:
+    main = [card for rank in body for card in groups[rank][:copies]]
+    needed = 2 if copies == 4 else len(body)
+    for width in (1, 2):
+        available = [r for r in groups if r not in body and len(groups[r]) >= width]
+        # Single wings on a plane may share a pair. Quad wings and pairs
+        # must have distinct ranks. Both jokers cannot be attached together.
+        if copies == 3 and width == 1:
+            options: Iterable[tuple[str, ...]] = combinations_with_replacement(available, needed)
+        else:
+            options = combinations(available, needed)
+        for wings in options:
+            if "BJ" in wings and "RJ" in wings:
+                continue
+            counts = Counter(wings)
+            if any(n > 2 or len(groups[r]) < width * n for r, n in counts.items()):
+                continue
+            yield main + [card for r, n in counts.items() for card in groups[r][:width * n]]
 
 
 def _dou_combination(cards: list[str]) -> tuple[str, int] | None:
-    ranks = [_dou_rank(card) for card in cards]
-    counts = Counter(ranks)
-    if sorted(ranks) == ["BJ", "RJ"]:
-        return ("rocket", DOU_DIZHU_ORDER["RJ"])
-    if len(counts) != 1:
+    if not cards or len(set(cards)) != len(cards):
         return None
-    rank = DOU_DIZHU_ORDER[ranks[0]]
-    size = len(cards)
-    if size == 1:
-        return ("single", rank)
-    if size == 2:
-        return ("pair", rank)
-    if size == 3:
-        return ("triple", rank)
-    if size == 4:
-        return ("bomb", rank)
+    counts = Counter(_dou_rank(card) for card in cards)
+    if "BJ" in counts and "RJ" in counts:
+        return ("rocket", DOU_DIZHU_ORDER["RJ"]) if len(cards) == 2 else None
+    copies = max(counts.values())
+    body = sorted(DOU_DIZHU_ORDER[r] for r, n in counts.items() if n == copies)
+    wings = [n for n in counts.values() if n != copies]
+    rank = body[-1]
+    if len(body) > 1 and (
+        rank > DOU_DIZHU_ORDER["A"] or rank - body[0] + 1 != len(body)
+    ):
+        return None
+    if not wings:
+        if len(body) == 1:
+            return ("single", "pair", "triple", "bomb")[copies - 1], rank
+        if copies == 1 and len(body) >= 5:
+            return "straight", rank
+        if copies == 2 and len(body) >= 3:
+            return "pair_run", rank
+        if copies == 3:
+            return "triple_run", rank
+    elif copies == 3:
+        prefix = "triple" if len(body) == 1 else "plane"
+        if sum(wings) == len(body):
+            return f"{prefix}_single", rank
+        if len(wings) == len(body) and all(n == 2 for n in wings):
+            return f"{prefix}_pair", rank
+    elif copies == 4 and len(body) == 1:
+        if wings == [1, 1]:
+            return "quad_singles", rank
+        if wings == [2, 2]:
+            return "quad_pairs", rank
     return None
 
 
-def _beats(combo: tuple[str, int], baseline: dict[str, Any] | None) -> bool:
+def _beats(combo: tuple[str, int], size: int, baseline: dict[str, Any] | None) -> bool:
     if baseline is None:
         return True
     kind, rank = combo
     base_kind = str(baseline["kind"])
-    base_rank = int(baseline["rank"])
     if kind == "rocket":
         return base_kind != "rocket"
     if kind == "bomb" and base_kind not in {"bomb", "rocket"}:
         return True
-    return kind == base_kind and rank > base_rank
+    return kind == base_kind and size == len(baseline["cards"]) and rank > int(baseline["rank"])
 
 
 def _copy_last_play(last_play: Any) -> dict[str, Any] | None:

@@ -147,6 +147,28 @@ booleans. Zero, negative integers and large integers are supported. JSON/session
 callers must send an integer, rather than a string or floating-point seed. The
 seed metadata and RNG commitment remain constant after actions.
 
+## Dou Dizhu combinations
+
+Dou Dizhu 1.1.0 uses the [three-player combination rules](https://www.pagat.com/climbing/doudizhu.html).
+Suits do not rank. The legal menu uses one deterministic selection of the
+held suits per set of ranks. Ranks ascend from 3 through ace, then 2,
+black joker and red joker. Sequences stop at ace.
+
+- Lead a single, pair, bare triple, triple with a single or pair, or a run
+  of at least five singles, three pairs or two triples.
+- A run of triples may add one single per triple or one distinct pair per
+  triple. Two single attachments can share a rank. Four of a kind may
+  carry two distinct singles or two distinct pairs. Attachments cannot
+  use a main rank or contain both jokers.
+- Beat the same kind and card count with a higher main rank, ignoring the
+  attachments. A bare four of a kind is a bomb and beats every ordinary
+  combination. A higher bomb beats a lower bomb. Both jokers together
+  form the unbeatable rocket. Two passes return the lead to the last
+  player who played cards.
+
+The compact arena still assigns the landlord by seed and scores the winning
+side without an auction or stake multipliers.
+
 ## Corrected standard rule boundaries
 
 Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and

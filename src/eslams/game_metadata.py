@@ -273,6 +273,14 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "dou-dizhu":
+        help_payload = replace(
+            help_payload,
+            legal_action_summary="Match the previous kind and length at a higher main rank, "
+                                 "pass, or beat it with a bomb or rocket. A triple may stand "
+                                 "alone or carry a single or pair. Runs end at ace and need "
+                                 "five singles, three pairs or two triples.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,
