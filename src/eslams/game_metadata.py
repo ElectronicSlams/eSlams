@@ -273,6 +273,15 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "mahjong":
+        help_payload = replace(
+            help_payload,
+            objective="Complete three melds and a pair by draw or by claiming a discard.",
+            legal_action_summary="Declare mahjong or discard a tile after drawing. "
+                                 "On another seat’s discard, claim ron if complete or pass.",
+            turn_rules=("Each opponent replies in turn. The first ron wins. "
+                        "After three passes the next seat draws.",),
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,

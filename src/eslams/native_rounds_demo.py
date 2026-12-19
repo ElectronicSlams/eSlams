@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from io import BytesIO
 from typing import Any
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
@@ -81,6 +82,12 @@ class NativeEvent:
     revealed: tuple[str, ...] = ()
     reason: str | None = None
     game_facts_json: str = "{}"
+
+    @cached_property
+    def _public_record(self) -> str:
+        # A full Mahjong round now has up to 272 actions. Encode each frozen
+        # event once. public_document still returns an independent dictionary.
+        return canonical_json(self.public_document())
 
     def public_document(self) -> dict[str, Any]:
         return {
@@ -268,7 +275,7 @@ class NativeRoundArena:
         events = state.events if history else tuple(
             e for e in state.events if e.round_index == state.round_index
         )
-        digest = sha256_json([e.public_document() for e in events])
+        digest = sha256_text("[" + ",".join(e._public_record for e in events) + "]")
         return NativeObservation(
             self.run_id, seat_id, state.round_index, state.global_actions, state.unit.turn,
             events, digest, legal, cards,

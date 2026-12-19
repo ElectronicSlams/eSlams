@@ -24,16 +24,20 @@ DOU_DIZHU_ORDER = {rank: index for index, rank in enumerate(CARD_RANKS + ("BJ", 
 
 
 class MahjongArena(Arena):
-    """Two-deck, four-player draw-discard Mahjong adapter."""
+    """Four-player compact Mahjong with a single clockwise discard winner."""
 
     id = "mahjong"
-    version = "1.0.0"
+    version = "1.1.0"
     players = MAHJONG_PLAYERS
     action_schema = {
         "type": "string",
-        "description": "Declare mahjong or discard one tile as discard:<tile>.",
+        "description": (
+            "Declare mahjong or discard:<tile>. After a discard, claim ron "
+            "with a complete hand or pass."
+        ),
     }
-    max_turns = 96
+    # 108 tiles minus 40 held at rest. Each discard has three reply seats.
+    max_turns = 68 * 4
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
@@ -51,6 +55,7 @@ class MahjongArena(Arena):
         return {
             "you_are": player_id,
             "hand": state.private_state_by_player[player_id]["hand"],
+            "phase": state.public_state["phase"],
             "wall_count": state.public_state["wall_count"],
             "discard_pile": state.public_state["discard_pile"],
             "hand_counts": state.public_state["hand_counts"],
@@ -67,21 +72,36 @@ class MahjongArena(Arena):
         outcome: dict[str, Any] | None = None
         active = _next_player(self.players, player_id)
 
+        phase = "play"
         if action == "mahjong":
             outcome = {
                 "winner": player_id,
                 "reason": "complete_hand",
                 "hand": list(hands[player_id]),
             }
+        elif action == "ron":
+            offered = discard_pile.pop()
+            hands[player_id] = _sorted_tiles([*hands[player_id], offered["tile"]])
+            outcome = {
+                "winner": player_id, "reason": "ron",
+                "discarder": offered["player"], "winning_tile": offered["tile"],
+                "hand": list(hands[player_id]),
+            }
+        elif action == "pass":
+            if active != discard_pile[-1]["player"]:
+                phase = "claim"
+            else:
+                # All three opponents passed. Resume from the original discarder.
+                active = _next_player(self.players, active)
+                if wall:
+                    hands[active] = _sorted_tiles([*hands[active], wall.pop(0)])
+                else:
+                    outcome = _mahjong_deadwood_outcome(hands, "wall_exhausted")
         else:
             tile = action.split(":", 1)[1]
             hands[player_id].remove(tile)
             discard_pile.append({"player": player_id, "tile": tile})
-            if wall:
-                hands[active].append(wall.pop(0))
-                hands[active] = _sorted_tiles(hands[active])
-            elif _all_players_at_base_count(hands, expected=10):
-                outcome = _mahjong_deadwood_outcome(hands, "wall_exhausted")
+            phase = "claim"
 
         return self._state(
             hands,
@@ -91,6 +111,7 @@ class MahjongArena(Arena):
             int(state.metadata["seed"]),
             discard_pile,
             outcome,
+            phase=phase,
         )
 
     def score(self, state: ArenaState) -> dict[str, float]:
@@ -105,12 +126,21 @@ class MahjongArena(Arena):
         seed: int,
         discard_pile: list[dict[str, str]],
         outcome: dict[str, Any] | None,
+        *,
+        phase: str = "play",
     ) -> ArenaState:
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
             outcome = _mahjong_deadwood_outcome(hands, "turn_limit")
             terminal = True
-        legal = [] if terminal else _mahjong_legal(hands[active])
+        if terminal:
+            legal = []
+        elif phase == "claim":
+            # Give every seat a reply so turn order never reveals a waiting hand.
+            ready = _is_compact_mahjong([*hands[active], discard_pile[-1]["tile"]])
+            legal = ["ron", "pass"] if ready else ["pass"]
+        else:
+            legal = _mahjong_legal(hands[active])
         return _hidden_state(
             arena_id=self.id,
             turn=turn,
@@ -118,6 +148,7 @@ class MahjongArena(Arena):
             seed=seed,
             players=self.players,
             public_state={
+                "phase": phase,
                 "wall_count": len(wall),
                 "discard_pile": discard_pile,
                 "hand_counts": {player: len(hands[player]) for player in self.players},
@@ -526,10 +557,6 @@ def _mahjong_deadwood(hand: list[str]) -> int:
         if count >= 2:
             score -= int(tile[1])
     return score
-
-
-def _all_players_at_base_count(hands: dict[str, list[str]], expected: int) -> bool:
-    return all(len(hand) == expected for hand in hands.values())
 
 
 def _dou_dizhu_deck(seed: int) -> list[str]:
