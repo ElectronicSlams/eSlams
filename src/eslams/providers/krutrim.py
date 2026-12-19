@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.model_actions import strip_json_fence
 
 if TYPE_CHECKING:
     from eslams.agents import ModelProviderAgent
@@ -116,10 +116,7 @@ def _decode_action_json(text: str) -> Any:
     # Match the shared action extractor's fences and object fallback, but keep
     # duplicate/finite-value validation local to this provider. A duplicate is
     # not a syntax error and must never be retried as a different candidate.
-    stripped = text.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", stripped, re.DOTALL)
-    if fenced:
-        stripped = fenced.group(1)
+    stripped = strip_json_fence(text)
     _check_action_json_depth(stripped)
     try:
         return _load_action_json(stripped)
