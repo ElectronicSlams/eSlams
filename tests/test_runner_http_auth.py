@@ -235,3 +235,43 @@ def test_runner_http_does_not_coerce_seed_types(runner_env: None) -> None:
     body = {"gameId": "tic-tac-toe", "initialSeed": 0}
     response = client.post(path, json=body, headers=_headers("POST", path, body, nonce="seed-zero"))
     assert response.status_code == 200
+
+
+@pytest.mark.usefixtures("runner_env")
+def test_app_factory_isolates_sessions_and_honors_capacity():
+    path = "/runner/session/create"
+    body = {"gameId": "tic-tac-toe", "sessionId": "first"}
+
+    def create(client, data, nonce):
+        return client.post(path, json=data, headers=_headers("POST", path, data, nonce=nonce))
+
+    with TestClient(create_runner_app()) as first, TestClient(
+        create_runner_app(max_sessions=1, idle_ttl_seconds=300),
+    ) as second:
+        assert create(first, body, "first-application").status_code == 200
+        ping = "/runner/session/ping"
+        result = second.get(ping, headers=_headers("GET", ping, {}, nonce="empty"))
+        assert result.json()["activeSessions"] == 0
+        assert create(second, body, "second-application").status_code == 200
+        blocked = create(second, {**body, "sessionId": "extra"}, "full")
+        assert blocked.status_code == 503
+        close = "/runner/session/first/close"
+        closed = first.post(close, json={}, headers=_headers("POST", close, {}, nonce="done"))
+        assert closed.status_code == 200
+        result = second.get(ping, headers=_headers("GET", ping, {}, nonce="other"))
+        assert result.json()["activeSessions"] == 1
+
+
+@pytest.mark.usefixtures("runner_env")
+def test_explicit_shared_store_keeps_its_policy():
+    store = RunnerSessionStore(max_sessions=1)
+    store.create(game_id="tic-tac-toe", session_id="shared")
+    path = "/runner/session/ping"
+    for index in range(2):
+        with TestClient(create_runner_app(store)) as client:
+            response = client.get(path, headers=_headers("GET", path, {}, nonce=f"app-{index}"))
+            assert response.json()["activeSessions"] == 1
+    with pytest.raises(ValueError, match="supplied store"):
+        create_runner_app(store, idle_ttl_seconds=60)
+    with pytest.raises(ValueError, match="max_sessions"):
+        create_runner_app(max_sessions=0)
