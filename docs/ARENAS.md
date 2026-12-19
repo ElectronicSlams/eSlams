@@ -192,5 +192,11 @@ Solo benchmark adapters expose only player_1. Their terminal outcome has
 are competitive two-seat games and now use head-to-head topology. The catalogue
 has 11 solo, 32 head-to-head, 6 multi-seat and 1 cooperative game. Goofspiel and
 Mahjong advertise permitted draws. Backgammon (five checkers), Battleship
-(5×5 with three one-cell ships) and Crazy Eights (five-card opening, restricted
-wild-card policy) are labelled compact variants.
+(5×5 with three one-cell ships) and Crazy Eights (five-card opening,
+one draw ends the turn) are labelled compact variants.
+
+In Crazy Eights 1.1.0, every eight names a suit. For example, `play:8H:C`
+puts the eight of hearts on top and declares clubs. Both players can see
+`discard` and `declared_suit`. The next play must be a club or another
+eight naming a suit. A draw or pass leaves that choice in force. Any
+ordinary play clears the choice and restores rank or suit matching.

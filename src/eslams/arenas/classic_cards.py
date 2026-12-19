@@ -6,6 +6,7 @@ from typing import Any
 
 from eslams.arena import Arena, validate_seed
 from eslams.arenas.card_utils import (
+    SUITS,
     card_rank,
     card_sort_key,
     card_suit,
@@ -54,8 +55,10 @@ class SheddingCardGameArena(Arena):
         deck = list(state.private_state_by_player["player_1"]["deck"])
         discard = str(state.public_state["discard"])
         history = list(state.public_state["history"])
+        declared_suit = state.public_state.get("declared_suit")
         if action.startswith("play:"):
-            card = action.split(":", 1)[1]
+            card, _, choice = action[5:].partition(":")
+            declared_suit = choice or None
             hands[player_id].remove(card)
             discard = card
         elif action == "draw" and deck:
@@ -64,7 +67,7 @@ class SheddingCardGameArena(Arena):
         history.append({"player": player_id, "action": action, "discard": discard})
         outcome = _empty_hand_outcome(hands, player_id)
         opponent_has_no_play = not any(
-            self._playable_cards_for_blocked(hands[_other(player_id)], discard)
+            self._playable_cards_for_blocked(hands[_other(player_id)], discard, declared_suit)
         )
         if outcome is None and action == "pass" and opponent_has_no_play:
             outcome = _fewest_cards_outcome(hands, "blocked")
@@ -72,6 +75,7 @@ class SheddingCardGameArena(Arena):
             hands=hands,
             deck=deck,
             discard=discard,
+            declared_suit=declared_suit,
             active=_other(player_id),
             turn=state.turn + 1,
             seed=int(state.metadata["seed"]),
@@ -88,6 +92,7 @@ class SheddingCardGameArena(Arena):
         hands: dict[str, list[str]],
         deck: list[str],
         discard: str,
+        declared_suit: str | None = None,
         active: str,
         turn: int,
         seed: int,
@@ -117,16 +122,28 @@ class SheddingCardGameArena(Arena):
             renderer="card-table",
         )
 
-    def _playable_cards_for_blocked(self, hand: list[str], discard: str) -> list[str]:
+    def _playable_cards_for_blocked(
+        self, hand: list[str], discard: str, declared_suit: str | None,
+    ) -> list[str]:
         return _playable_cards(hand, discard)
 
 
 class CrazyEightsArena(SheddingCardGameArena):
     id = "crazy-eights"
+    version = "1.1.0"
     action_schema = {
         "type": "string",
-        "description": "Play a matching card or any eight as play:<card>, draw, or pass.",
+        "description": (
+            "Play a matching card as play:<card>. Any eight names the next suit "
+            "as play:<eight>:<C|D|H|S>. Draw or pass when unable to play."
+        ),
     }
+
+    def observation_for(self, state: ArenaState, player_id: str) -> dict[str, Any]:
+        return {
+            **_shedding_observation(state, player_id),
+            "declared_suit": state.public_state["declared_suit"],
+        }
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
@@ -154,6 +171,7 @@ class CrazyEightsArena(SheddingCardGameArena):
         hands: dict[str, list[str]],
         deck: list[str],
         discard: str,
+        declared_suit: str | None = None,
         active: str,
         turn: int,
         seed: int,
@@ -163,7 +181,7 @@ class CrazyEightsArena(SheddingCardGameArena):
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
             outcome = _fewest_cards_outcome(hands, "turn_limit")
-        legal = [] if terminal else _crazy_eights_legal(hands[active], discard, deck)
+        legal = [] if terminal else _crazy_eights_legal(hands[active], discard, deck, declared_suit)
         return _card_state(
             arena_id=self.id,
             turn=turn,
@@ -174,6 +192,7 @@ class CrazyEightsArena(SheddingCardGameArena):
                 "deck_count": len(deck),
                 "hand_counts": _hand_counts(hands),
                 "wild_rank": "8",
+                "declared_suit": declared_suit,
                 "history": history,
             },
             private_state=_private_state(hands, deck),
@@ -184,8 +203,10 @@ class CrazyEightsArena(SheddingCardGameArena):
             renderer="card-table",
         )
 
-    def _playable_cards_for_blocked(self, hand: list[str], discard: str) -> list[str]:
-        return _crazy_eights_playable_cards(hand, discard)
+    def _playable_cards_for_blocked(
+        self, hand: list[str], discard: str, declared_suit: str | None,
+    ) -> list[str]:
+        return _crazy_eights_playable_cards(hand, discard, declared_suit)
 
 
 class HeartsArena(Arena):
@@ -483,18 +504,28 @@ def _shedding_legal(hand: list[str], discard: str, deck: list[str]) -> list[str]
     return ["draw"] if deck else ["pass"]
 
 
-def _crazy_eights_legal(hand: list[str], discard: str, deck: list[str]) -> list[str]:
-    playable = [f"play:{card}" for card in _crazy_eights_playable_cards(hand, discard)]
+def _crazy_eights_legal(
+    hand: list[str], discard: str, deck: list[str], declared_suit: str | None,
+) -> list[str]:
+    playable: list[str] = []
+    for card in _crazy_eights_playable_cards(hand, discard, declared_suit):
+        if _rank(card) == "8":
+            playable.extend(f"play:{card}:{suit}" for suit in SUITS)
+        else:
+            playable.append(f"play:{card}")
     if playable:
         return playable
     return ["draw"] if deck else ["pass"]
 
 
-def _crazy_eights_playable_cards(hand: list[str], discard: str) -> list[str]:
+def _crazy_eights_playable_cards(
+    hand: list[str], discard: str, declared_suit: str | None,
+) -> list[str]:
     return [
-        card
-        for card in hand
-        if _rank(card) == "8" or _rank(card) == _rank(discard) or _suit(card) == _suit(discard)
+        card for card in hand
+        if _rank(card) == "8"
+        or _suit(card) == (declared_suit or _suit(discard))
+        or (declared_suit is None and _rank(card) == _rank(discard))
     ]
 
 

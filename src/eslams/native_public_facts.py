@@ -87,7 +87,8 @@ _TABLE: dict[str, dict[str, Check]] = {
     "shedding-card-game": {"discard": _card, "deck_count": _number(0, 52),
                           "hand_counts": _count(2)},
     "crazy-eights": {"discard": _card, "deck_count": _number(0, 52),
-                    "hand_counts": _count(2), "wild_rank": _nullable(_pattern(r"8"))},
+                    "hand_counts": _count(2), "wild_rank": _one("8"),
+                    "declared_suit": _nullable(_pattern(r"[CDHS]"))},
     "gin-rummy": {"phase": _one("draw", "discard"), "discard_top": _nullable(_card),
                   "deck_count": _number(0, 52), "hand_counts": _count(2)},
     "hearts": {"hand_counts": _count(2), "current_trick": _trick, "penalties": _count(2)},
@@ -119,7 +120,7 @@ _TABLE: dict[str, dict[str, Check]] = {
 _MOVE: dict[str, Check] = {
     "blackjack": _one("hit", "stand"),
     "shedding-card-game": _pattern(rf"draw|pass|play:{_CARD}"),
-    "crazy-eights": _pattern(rf"draw|pass|play:{_CARD}(?::[CDHS])?"),
+    "crazy-eights": _pattern(r"draw|pass|play:(?:8[CDHS]:[CDHS]|(?:10|[2-79JQKA])[CDHS])"),
     "gin-rummy": _pattern(rf"draw:(?:discard|deck)|(?:discard|knock):{_CARD}"),
     "hearts": _pattern(rf"play:{_CARD}"),
     "spades": _pattern(rf"play:{_CARD}"),
@@ -165,6 +166,13 @@ def valid_shared_facts(game: str, kind: str, facts: Any) -> bool:
     layout = _layout(game, kind)
     if not _obj(**layout)(facts):
         return False
+    if game == "crazy-eights":
+        card, suit = facts["discard"], facts["declared_suit"]
+        if card.startswith("8") != (suit is not None):
+            return False
+        move = facts.get("move", "")
+        if move.startswith("play:"):
+            return bool(move == (f"play:{card}:{suit}" if suit else f"play:{card}"))
     return game != "bridge" or bool(facts["contract"]["target"] == facts["contract"]["level"] + 6)
 
 
