@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 import eslams.arenas  # noqa: F401
-from eslams.agents import ModelProviderAgent, ProviderCallError
+from eslams.agents import ModelProviderAgent, ProviderCallError, _google_invalid_key
 from eslams.arena import registry
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.usage import aggregate_provider_receipts
@@ -752,13 +752,15 @@ def provider_models_live(provider: str) -> list[str] | None:
                 "model discovery transport failed", error_kind="provider_transport_error",
                 provider=provider,
             ) from None
-        if response.is_error:
+        if not response.is_success:
             code = response.status_code
             kind = (
                 "provider_auth_failed" if code in {401, 403} else
                 "provider_rate_limited" if code == 429 else
                 "provider_unavailable" if code >= 500 else "provider_request_rejected"
             )
+            if provider == "google" and _google_invalid_key(response):
+                kind = "provider_auth_failed"
             raise ProviderCallError(
                 f"model discovery returned HTTP {code}", status_code=code,
                 error_kind=kind, provider=provider,

@@ -108,7 +108,7 @@ def models_live() -> list[str]:
     if response is None:
         raise ProviderCallError("Writer model discovery transport failed",
             error_kind=failure_kind, provider=PROVIDER_ID)
-    if response.is_error:
+    if not response.is_success:
         status = response.status_code
         kind = ("provider_auth_failed" if status in {401, 403} else
                 "provider_rate_limited" if status == 429 else

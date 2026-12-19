@@ -315,7 +315,7 @@ def models_live() -> list[str]:
                 "Cohere model discovery transport failed", error_kind="provider_transport_error",
                 provider=PROVIDER_ID,
             ) from None
-        if response.is_error:
+        if not response.is_success:
             raise core.ProviderCallError(
                 f"Cohere model discovery returned HTTP {response.status_code}",
                 status_code=response.status_code, provider=PROVIDER_ID,

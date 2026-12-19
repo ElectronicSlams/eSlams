@@ -98,7 +98,7 @@ def discover_models(api_key: str) -> list[str]:
         raise ProviderCallError("Perplexity model discovery transport failed",
                                 error_kind="provider_transport_error",
                                 provider=PROVIDER_ID) from None
-    if response.is_error:
+    if not response.is_success:
         code = response.status_code
         kind = ("provider_auth_failed" if code == 401 else
                 "provider_permission_failed" if code == 403 else
