@@ -6,11 +6,10 @@ admission, action parsing and receipt custody remain owned by the shared agent.
 
 from __future__ import annotations
 
-import os
-import re
 from typing import TYPE_CHECKING, Any
 
 from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.provider_credentials import configured_credentials
 from eslams.providers.action_privacy import validate_provider_action_text
 
 if TYPE_CHECKING:
@@ -44,12 +43,7 @@ def _credential_values(primary: str) -> frozenset[str]:
     # Snapshot only for this physical attempt; no process-global secret cache.
     # Secondary credentials are never sent to StepFun, but an untrusted echo
     # must not publish them either. No key-format/prefix heuristic is sufficient.
-    values = {primary}
-    for name, value in os.environ.items():
-        if re.search(r"(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?|AUTHORIZATION)(?:_|$)",
-                     name.upper()):
-            values.update((value, value.strip()))
-    return frozenset(value for value in values if value)
+    return frozenset(configured_credentials(primary))
 
 
 def _contains_credential(value: str, credentials: frozenset[str]) -> bool:

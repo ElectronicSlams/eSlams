@@ -45,7 +45,8 @@ def agent(provider="xai", model="grok-4.7", **runtime):
 
 
 @pytest.mark.parametrize("provider", ["xai", "x-ai", "XAI", "X_AI", " x-ai "])
-def test_alias_registry_cli_preflight_dispatch_and_receipt(wire, provider, capsys):
+def test_alias_registry_cli_preflight_dispatch_and_receipt(wire, provider, capsys, monkeypatch):
+    monkeypatch.setenv("UNUSED_API_KEY", " ")
     assert load_provider_registry().resolve(provider, "grok-4.7").provider == "xai"
     a = _provider_agent(f"{provider}:grok-4.7")
     assert a.provider == "xai" and a.model == "grok-4.7"

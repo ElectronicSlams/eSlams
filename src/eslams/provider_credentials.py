@@ -29,8 +29,32 @@ def credential_setting(name: str) -> bool:
     if parts & {"LIMIT", "BUDGET", "COUNT", "MAX", "MIN"}:
         return False
     return re.search(
-        r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?|KEY)$", normalized,
+        r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?|KEY|AUTHORIZATION|BEARER|AUTH)"
+        r"(?:_(?:PRIMARY|SECONDARY|BACKUP))?$", normalized,
     ) is not None
+
+
+def configured_credentials(
+    *active: str, environment_names: tuple[str, ...] = (),
+) -> tuple[str, ...]:
+    """Snapshot redaction markers without changing authentication selection.
+
+    Always protect explicit active values, including short credentials. Ignore
+    empty and placeholder secondary settings that would match ordinary actions.
+    """
+    values = {value.strip() for value in active if value.strip()}
+    supported = {name.upper() for name in environment_names}
+    for name, raw in os.environ.items():
+        if name.upper() not in supported and not credential_setting(name):
+            continue
+        value = raw.strip()
+        if not value or value.casefold() in {"-", "0", "1", "x", "n/a", "none", "false", "true"}:
+            continue
+        values.add(value)
+        parts = value.split(None, 1)
+        if len(parts) == 2 and parts[0].casefold() in {"bearer", "basic"}:
+            values.add(parts[1].strip())
+    return tuple(sorted(values, key=lambda value: (-len(value), value)))
 
 
 @contextmanager

@@ -52,6 +52,7 @@ def install(monkeypatch, payload=None, status=200, headers=None):
 
 
 def test_success_preserves_full_history_native_defaults_and_accounting(monkeypatch):
+    monkeypatch.setenv("SECONDARY_API_KEY", " ")
     calls = install(monkeypatch)
     native = agent()
     request = replace(_request(), protocol_version="eslams-act-v2", time_budget_ms=None,
