@@ -20,6 +20,7 @@ from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
+from eslams.contracts.privacy_keys import sensitive_key
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
@@ -2385,29 +2386,6 @@ def _receipt_dict(value: Any, *, fallback: dict[str, Any]) -> dict[str, Any]:
 
 
 _DROP_RECEIPT_VALUE = object()
-_SENSITIVE_RECEIPT_KEYS = {
-    "access_key",
-    "access_key_id",
-    "api_key",
-    "apikey",
-    "authorization",
-    "client_secret",
-    "cookie",
-    "credential",
-    "credentials",
-    "key",
-    "password",
-    "private_key",
-    "proxy_authorization",
-    "refresh_token",
-    "secret",
-    "secret_access_key",
-    "secret_key",
-    "set_cookie",
-    "signature",
-    "token",
-    "x_api_key",
-}
 
 
 def _sanitize_receipt_value(value: Any) -> Any:
@@ -2434,21 +2412,7 @@ def _sanitize_receipt_value(value: Any) -> Any:
 
 
 def _sensitive_receipt_key(key: str) -> bool:
-    normalized = re.sub(r"[^a-z0-9]+", "_", key.casefold()).strip("_")
-    if normalized in _SENSITIVE_RECEIPT_KEYS:
-        return True
-    if normalized.endswith(
-        (
-            "_api_key",
-            "_authorization",
-            "_credential",
-            "_password",
-            "_secret",
-            "_signature",
-        )
-    ):
-        return True
-    return normalized.endswith("_token") and not normalized.endswith("_per_token")
+    return sensitive_key(key)
 
 
 def _sanitize_url_secrets(value: str) -> str:
