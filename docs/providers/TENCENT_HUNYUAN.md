@@ -26,7 +26,8 @@ not load `.env` automatically; do not put actual values in tracked files.
 
 - `TENCENTCLOUD_SECRET_ID` and `TENCENTCLOUD_SECRET_KEY` are required.
 - `TENCENTCLOUD_TOKEN` optionally accompanies temporary STS credentials.
-- `TENCENTCLOUD_REGION` is optional; it must be a region identifier.
+- Leave `TENCENTCLOUD_REGION` blank or use an unpadded, hyphenated region
+  identifier such as `ap-guangzhou`. The local check validates syntax only.
 
 The [common parameter contract](https://cloud.tencent.com/document/api/1729/101842)
 specifies `X-TC-Action`, `X-TC-Version`, `X-TC-Timestamp`, optional region/token,
