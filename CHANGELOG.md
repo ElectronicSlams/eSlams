@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Report command errors with the offending option, identify all effective seats
+  in run diagnostics, and document interruption behavior. Long CLI options now
+  require their full spelling. The agent URL is the complete action endpoint.
+
 ## v1.0.1
 
 - Add offline decision adapters for local Tic-Tac-Toe and standard chess,

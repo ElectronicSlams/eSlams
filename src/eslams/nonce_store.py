@@ -70,6 +70,8 @@ class SQLiteNonceStore:
 
     def claim(self, nonce: str, *, expires_at: float, now: float) -> bool:
         _validate_claim(nonce, expires_at, now)
+        if "\x00" in self.path:
+            raise NonceStoreError("replay protection database path contains a null character")
         try:
             with closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
                 db.execute("CREATE TABLE IF NOT EXISTS runner_nonces "

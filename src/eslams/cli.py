@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import subprocess
@@ -10,7 +11,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import eslams.arenas  # noqa: F401
 from eslams.agents import HttpAgent, ModelProviderAgent
@@ -79,6 +80,61 @@ from eslams.runner_health import current_runner_health
 from eslams.runner_result import runner_job_result_from_artifact
 
 
+class _CliParser(argparse.ArgumentParser):
+    json_errors = False
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["allow_abbrev"] = False
+        super().__init__(*args, **kwargs)
+
+    def error(self, message: str) -> NoReturn:
+        if self.json_errors:
+            payload = {"error": message, "usage": self.format_usage().strip()}
+            self.exit(2, json.dumps(payload) + "\n")
+        super().error(message)
+
+
+def _parse_cli(parser: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:
+    """Name a mistyped option even if a required argument is also absent."""
+    tokens = sys.argv[1:] if argv is None else argv
+    active = parser
+    # Subcommands precede all command-specific arguments. Stop at the leaf
+    # so an option value that happens to name a command stays a value.
+    start = 0
+    for token in tokens:
+        sub = next((a for a in active._actions if isinstance(a, argparse._SubParsersAction)), None)
+        if sub is None:
+            break
+        if token not in sub.choices:
+            if not token.startswith("-"):
+                # Let argparse diagnose an unknown command before its options.
+                return parser.parse_args(tokens)
+            break
+        active = sub.choices[token]
+        start += 1
+    args = tokens[start:]
+    if "--" in args:
+        args = args[:args.index("--")]
+    options = active._option_string_actions
+    assert isinstance(active, _CliParser)
+    active.json_errors = any(
+        name in args and name in options and options[name].nargs == 0
+        for name in ("--json", "--summary-json", "--runner-result-json")
+    )
+    for arg in args:
+        if arg in ("--help", "-h", "-V", "--version") and arg in options:
+            break
+        name = arg.partition("=")[0]
+        if name.startswith("--") and name not in options:
+            active.error(f"unrecognized argument: {name!r}")
+    parsed = parser.parse_args(tokens)
+    for key, value in vars(parsed).items():
+        if isinstance(value, (str, Path)) and "\x00" in str(value):
+            label = key.replace("_", "-")
+            raise ValueError(f"{label} contains a null character")
+    return parsed
+
+
 def _agent_port(value: str) -> int:
     port = int(value)
     if not 1 <= port <= 65535:
@@ -105,16 +161,21 @@ def main(argv: list[str] | None = None) -> int:
         if os.getenv("ESLAMS_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}:
             raise
         message = str(exc)
-        if isinstance(exc, FileNotFoundError):
+        if isinstance(exc, KeyError) and len(exc.args) == 1:
+            message = str(exc.args[0])
+        elif isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            message = "not enough disk space to finish writing output. Free space and retry."
+        elif isinstance(exc, FileNotFoundError):
             message = f"path not found: {exc.filename or message}"
         elif isinstance(exc, FileExistsError):
+            message = message.replace("overwrite=True or --overwrite", "--overwrite")
             message = message.replace("overwrite=True", "--overwrite")
         print(f"error: {message}", file=sys.stderr)
         return 1
 
 
 def _main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser: argparse.ArgumentParser = _CliParser(
         prog="eslams",
         description="Run, validate, and replay eSlams artifacts.",
     )
@@ -136,7 +197,7 @@ def _main(argv: list[str] | None = None) -> int:
     arena_sub = arena.add_subparsers(dest="arena_command", required=True)
     arena_smoke = arena_sub.add_parser("smoke", help="Smoke-test stateless arena transport.")
     arena_smoke.add_argument(
-        "--all", action="store_true", dest="all_arenas", help="Smoke every registered arena."
+        "--all", action="store_true", required=True, help="Smoke every registered arena."
     )
     arena_smoke.add_argument("--json", action="store_true", help="Emit structured JSON output.")
     arena_start = arena_sub.add_parser("start", help="Start an interactive Arena session.")
@@ -146,7 +207,9 @@ def _main(argv: list[str] | None = None) -> int:
         choices=registry.list(),
         help="Registered game ID for this command.",
     )
-    arena_start.add_argument("--variant", help="Game ruleset variant (default: standard).")
+    arena_start.add_argument(
+        "--variant", help="Defaults to the game's catalogue variant. Only some use standard."
+    )
     arena_start.add_argument(
         "--seed", type=int, default=1, help="Signed integer deterministic seed (default: 1)."
     )
@@ -719,7 +782,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Optional caller action deadline in milliseconds; omitted means unbounded thinking.",
     )
     run.add_argument(
-        "--output-dir",
+        "--output-dir", "--out",
         type=Path,
         default=Path("runs"),
         help="Artifact output directory (default: runs).",
@@ -748,7 +811,8 @@ def _main(argv: list[str] | None = None) -> int:
         default="invalid-match",
         help=(
             "Failure policy (default: invalid-match); fallback applies a "
-            "legal action but keeps the run invalid."
+            "legal action but keeps the run invalid. Provider and transport "
+            "interruptions always stop the match as invalid."
         ),
     )
     run.add_argument(
@@ -901,7 +965,7 @@ def _main(argv: list[str] | None = None) -> int:
     agent_sub = agent.add_subparsers(dest="agent_command", required=True)
     agent_test = agent_sub.add_parser("test", help="Protocol-test a remote /act endpoint.")
     agent_test.add_argument(
-        "--url", required=True, help="HTTP agent base URL exposing /act and /health."
+        "--url", required=True, help="Full action endpoint URL, e.g. http://127.0.0.1:8000/act."
     )
     agent_test.add_argument(
         "--arena",
@@ -917,7 +981,7 @@ def _main(argv: list[str] | None = None) -> int:
         "--name", required=True, help="Display name in the printed agent registration payload."
     )
     agent_publish.add_argument(
-        "--url", required=True, help="HTTP agent base URL exposing /act and /health."
+        "--url", required=True, help="Full action endpoint URL, e.g. http://127.0.0.1:8000/act."
     )
     agent_serve = agent_sub.add_parser("serve", help="Serve a sample first-legal /act endpoint.")
     agent_serve.add_argument(
@@ -932,7 +996,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Agent server TCP port between 1 and 65535 (default: 8000).",
     )
 
-    args = parser.parse_args(argv)
+    args = _parse_cli(parser, argv)
     if args.command == "init":
         Path("runs").mkdir(exist_ok=True)
         Path("agents").mkdir(exist_ok=True)
@@ -979,26 +1043,29 @@ def _main(argv: list[str] | None = None) -> int:
             rate_card_id=args.rate_card_id,
             rate_card_reference=_read_price_card_reference(args.rate_card_reference),
         )
-        agent_1 = _local_run_agent(args.agent, args.uci_depth, provider_runtime)
-        agent_2 = _local_run_agent(args.opponent, args.uci_depth, provider_runtime)
-        seat_agents: dict[str, Any] = {}
+        seats = registry.create(args.arena).players
+        assignments: dict[str, str] = {}
         for assignment in args.seat_agent:
             player, separator, agent = assignment.partition("=")
-            if not separator or player not in registry.create(args.arena).players or not agent:
+            if not separator or player not in seats or not agent:
                 raise ValueError(
                     "--seat-agent must be PLAYER=AGENT for a seat in the selected arena"
                 )
-            if player in seat_agents:
+            if player in assignments:
                 raise ValueError(f"duplicate --seat-agent assignment for {player}")
-            seat_agents[player] = _local_run_agent(agent, args.uci_depth, provider_runtime)
-        agent_1 = seat_agents.get("player_1", agent_1)
-        agent_2 = seat_agents.get("player_2", agent_2)
-        _print_run_preflight(args, agent_1, agent_2)
+            assignments[player] = agent
+        assignments.setdefault("player_1", args.agent)
+        assignments.setdefault("player_2", args.opponent)
+        seat_agents = {
+            seat: _local_run_agent(assignments[seat], args.uci_depth, provider_runtime)
+            for seat in seats if seat in assignments
+        }
+        _print_run_preflight(args, seat_agents)
         result = Runner().run(
             RunConfig(
                 arena_id=args.arena,
-                agent_1=agent_1,
-                agent_2=agent_2,
+                agent_1=seat_agents.get("player_1", "random"),
+                agent_2=seat_agents.get("player_2", "first-legal"),
                 agents=seat_agents,
                 run_id=args.run_id,
                 seed=args.seed,
@@ -1043,13 +1110,16 @@ def _main(argv: list[str] | None = None) -> int:
             "summary": _run_summary(result),
             "score": result.score.to_dict(),
         }
-        provider_error = _provider_error_summary(result)
+        provider_error = _provider_error_summary(result, seat_agents)
         if provider_error is not None:
             payload["provider_error"] = provider_error
+            seat = provider_error["player_id"]
+            failed = seat_agents.get(seat, "unknown")
+            kind = "provider" if isinstance(failed, ModelProviderAgent) else "agent"
+            status = provider_error.get("status_code")
+            status_text = "" if status is None else f" status={status}"
             print(
-                "provider failure: "
-                f"{provider_error.get('provider')}:{provider_error.get('model')} "
-                f"status={provider_error.get('status_code')} "
+                f"{kind} failure: {_agent_label(failed)} seat={seat}{status_text} "
                 f"type={provider_error.get('error_type')} "
                 f"message={provider_error.get('message')} "
                 f"details={provider_error.get('details_path')}",
@@ -1071,8 +1141,7 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "replay":
         if args.artifact == "validate-public":
             if args.extra is None:
-                print("replay validate-public requires an artifact or directory", file=sys.stderr)
-                return 2
+                replay.error("validate-public requires an artifact or directory")
             payload = validate_public_replay(Path(args.extra))
             print(json.dumps(payload, indent=2))
             return 0 if bool(payload.get("valid")) else 1
@@ -1103,7 +1172,10 @@ def _core_command(args: argparse.Namespace) -> int:
         return 0 if step_payload.get("ok") is True else 1
     if args.core_command == "prompt":
         arena = registry.create(args.game)
-        state = deserialize_state(_read_json_file(args.state))
+        try:
+            state = deserialize_state(_read_json_file(args.state))
+        except KeyError as exc:
+            raise ValueError(f"--state is missing required field {exc.args[0]!r}") from exc
         history = None
         if args.history is not None:
             envelope = _read_json_file(args.history)
@@ -1179,9 +1251,6 @@ def _bench_command(args: argparse.Namespace) -> int:
 
 def _arena_command(args: argparse.Namespace) -> int:
     if args.arena_command == "smoke":
-        if not args.all_arenas:
-            print("arena smoke currently requires --all", file=sys.stderr)
-            return 2
         payload = smoke_all_arenas()
         if args.json:
             print(json.dumps(payload, indent=2))
@@ -1782,42 +1851,39 @@ def _action_arg(value: str) -> Any:
         return value
 
 
-def _print_run_preflight(
-    args: argparse.Namespace,
-    agent_1: str | HttpAgent | ModelProviderAgent | UciChessAgent,
-    agent_2: str | HttpAgent | ModelProviderAgent | UciChessAgent,
-) -> None:
+def _print_run_preflight(args: argparse.Namespace, seat_agents: dict[str, Any]) -> None:
     max_turns = args.max_turns if args.max_turns is not None else "arena-default"
     mode = "archive" if args.archive else "expanded"
+    labels = " ".join(f"{seat}={_agent_label(agent)}" for seat, agent in seat_agents.items())
     print(
-        "Running eSlams "
-        f"arena={args.arena} max_turns={max_turns} "
-        f"agent_1={_agent_label(agent_1)} agent_2={_agent_label(agent_2)} "
-        f"artifact={mode}",
+        f"Running eSlams arena={args.arena} max_turns={max_turns} {labels} artifact={mode}",
         file=sys.stderr,
     )
-    for agent in (agent_1, agent_2):
+    warnings: dict[str, list[str]] = {}
+    for seat, agent in seat_agents.items():
         if isinstance(agent, ModelProviderAgent):
-            _print_provider_warnings(agent)
+            for message in _provider_warnings(agent):
+                warnings.setdefault(message, []).append(seat)
+    for message, seats in warnings.items():
+        print(f"warning: {', '.join(seats)}: {message}", file=sys.stderr)
 
 
-def _print_provider_warnings(agent: ModelProviderAgent) -> None:
+def _provider_warnings(agent: ModelProviderAgent) -> list[str]:
     registry = load_provider_registry()
-    for warning in registry.warnings_for(agent.provider, agent.model):
-        print(f"warning: {warning}", file=sys.stderr)
-    if not os.getenv(agent.api_key_env):
-        print(
-            f"warning: missing credentials for {agent.provider}:{agent.model}. "
-            "Check the provider setup guide.",
-            file=sys.stderr,
+    messages = list(registry.warnings_for(agent.provider, agent.model))
+    if not os.getenv(agent.api_key_env, "").strip():
+        messages.append(
+            f"missing credentials for {agent.provider}:{agent.model}. "
+            "Check the provider setup guide."
         )
+    return messages
 
 
 def _agent_label(agent: str | HttpAgent | ModelProviderAgent | UciChessAgent) -> str:
     if isinstance(agent, ModelProviderAgent):
         return f"{agent.provider}:{agent.model}"
     if isinstance(agent, HttpAgent):
-        return agent.url
+        return agent.id
     if isinstance(agent, UciChessAgent):
         return agent.id
     return str(agent)
@@ -1858,7 +1924,7 @@ def _terminal_reason(result: Any) -> str | None:
     return None
 
 
-def _provider_error_summary(result: Any) -> dict[str, Any] | None:
+def _provider_error_summary(result: Any, seat_agents: dict[str, Any]) -> dict[str, Any] | None:
     errors_path = result.expanded_path / "logs/errors.jsonl"
     if not errors_path.exists():
         return None
@@ -1873,9 +1939,12 @@ def _provider_error_summary(result: Any) -> dict[str, Any] | None:
         metadata = row.get("response_metadata")
         if not isinstance(metadata, dict) or not isinstance(metadata.get("error_kind"), str):
             continue
+        seat = str(row.get("player_id") or "unknown")
+        agent = seat_agents.get(seat)
         return {
-            "provider": metadata.get("provider"),
-            "model": metadata.get("model"),
+            "player_id": seat,
+            "provider": agent.provider if isinstance(agent, ModelProviderAgent) else None,
+            "model": agent.model if isinstance(agent, ModelProviderAgent) else None,
             "status_code": metadata.get("status_code"),
             "error_type": metadata.get("error_kind"),
             "message": str(metadata.get("error") or "provider call failed")[:500],
