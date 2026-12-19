@@ -20,7 +20,8 @@ from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
-from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.contracts.integrity import ATTEMPT_KINDS
+from eslams.contracts.provider import PROVIDER_OUTCOMES, ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
     ExecutionCancelled,
@@ -290,12 +291,17 @@ class HttpAgent:
             raise
         receipt = act_response.metadata.get("provider_receipt")
         raw_attempts = act_response.metadata.get("attempt_receipts")
-        candidates = (
-            [item for item in raw_attempts if isinstance(item, dict)]
-            if isinstance(raw_attempts, list)
-            else ([receipt] if isinstance(receipt, dict) else [])
-        )
-        for attempt_index, candidate in enumerate(candidates, start=1):
+        if raw_attempts is None:
+            raw_attempts = [receipt] if isinstance(receipt, dict) else []
+        if not _valid_http_attempts(raw_attempts):
+            raise ProviderCallError(
+                "invalid attempt_receipts: expected distinct attempts numbered from 1",
+                error_kind="provider_response_schema_mismatch",
+                provider=self.provider,
+                model=self.model,
+            )
+        candidates: list[dict[str, Any]] = []
+        for attempt_index, candidate in enumerate(raw_attempts, start=1):
             normalized_receipt = _http_provider_receipt(
                 candidate,
                 provider=self.provider,
@@ -305,10 +311,11 @@ class HttpAgent:
             normalized_receipt.setdefault("attempt", attempt_index)
             normalized_receipt.setdefault("attempt_index", attempt_index)
             normalized_receipt.setdefault("attempt_kind", "primary")
-            self._publish_receipts([*self.attempt_receipts, normalized_receipt])
-            self.attempt_receipts.append(normalized_receipt)
-            self.last_receipt = normalized_receipt
-        if self.last_receipt is not None:
+            candidates.append(normalized_receipt)
+        if candidates:
+            self._publish_receipts(candidates)
+            self.attempt_receipts = candidates
+            self.last_receipt = candidates[-1]
             act_response.metadata["provider_receipt"] = self.last_receipt
             act_response.metadata["attempt_receipts"] = [
                 dict(item) for item in self.attempt_receipts
@@ -384,6 +391,34 @@ class HttpAgent:
         self.attempt_receipts = [normalized]
         self.last_receipt = normalized
 
+
+
+def _valid_http_attempts(rows: Any) -> bool:
+    if not isinstance(rows, list):
+        return False
+    seen: set[tuple[str, str]] = set()
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            return False
+        for field_name in ("attempt", "attempt_index"):
+            value = row.get(field_name, index)
+            if type(value) is not int or value != index:
+                return False
+        if (
+            row.get("attempt_kind", "primary") not in ATTEMPT_KINDS
+            or row.get("outcome", "ok") not in PROVIDER_OUTCOMES
+        ):
+            return False
+        duration = row.get("latency_ms")
+        if duration is not None and (type(duration) is not int or duration < 0):
+            return False
+        for key in ("request_id", "provider_response_id"):
+            identifier = row.get(key)
+            if isinstance(identifier, str) and identifier:
+                if (key, identifier) in seen:
+                    return False
+                seen.add((key, identifier))
+    return True
 
 
 def _http_error_identifier(value: Any) -> str | None:
@@ -754,6 +789,7 @@ class ModelProviderAgent:
             while True:
                 provider_attempt += 1
                 prepare_attempt(provider_attempt, credentials, repair=bool(parse_attempt))
+                started_ns = time.perf_counter_ns()
                 try:
                     text, receipt = self._call_provider(api_key, prompt)
                     if receipt.get("status_code") == httpx.codes.ACCEPTED:
@@ -773,7 +809,8 @@ class ModelProviderAgent:
                             provider=self.provider, model=self.model, receipt=receipt,
                         )
                 except TimeoutError as exc:
-                    self._remember_receipt(
+                    self._record_attempt(
+                        started_ns,
                         _failure_receipt(
                             provider=self.provider,
                             model=self.model,
@@ -831,7 +868,8 @@ class ModelProviderAgent:
                             attempt_kind=("action_repair" if parse_attempt else "primary"),
                         )
                     )
-                    self._remember_receipt(
+                    self._record_attempt(
+                        started_ns,
                         _attempt_receipt(
                             failure_receipt,
                             agent_id=str(self.id),
@@ -851,7 +889,8 @@ class ModelProviderAgent:
                         )
                         continue
                     raise exc from None
-                self._remember_receipt(
+                self._record_attempt(
+                    started_ns,
                     _attempt_receipt(
                         _redact_provider_receipt_ids(receipt, matches_credential),
                         agent_id=str(self.id),
@@ -915,6 +954,10 @@ class ModelProviderAgent:
             return
         # One immutable-reference transfer precedes convenience-field updates.
         self._receipt_batch = (batch[0], tuple(copy.deepcopy(receipts)))
+
+    def _record_attempt(self, started_ns: int, receipt: dict[str, Any]) -> None:
+        elapsed_ms = (time.perf_counter_ns() - started_ns) // 1_000_000
+        self._remember_receipt({**receipt, "latency_ms": elapsed_ms})
 
     def _remember_receipt(self, receipt: dict[str, Any]) -> None:
         if self.provider == "qwen":
@@ -1443,14 +1486,22 @@ class MockProviderAgent:
             self.runtime_config = ProviderRuntimeConfig(gateway_mode="disabled")
         self.last_receipt: dict[str, Any] | None = None
         self.attempt_receipts: list[dict[str, Any]] = []
+        self._receipt_invocation: object | None = None
+
+    def _receipt_snapshot(self, invocation: object) -> list[dict[str, Any]]:
+        if self._receipt_invocation is not invocation:
+            return []
+        # Test doubles can deliberately adjust the batch after super().act().
+        return copy.deepcopy(self.attempt_receipts)
 
     def act(self, request: ActRequest) -> ActResponse:
+        self.last_receipt = None
+        self.attempt_receipts = []
+        self._receipt_invocation = current_receipt_invocation()
         with action_deadline(request.time_budget_ms):
             return self._act(request)
 
     def _act(self, request: ActRequest) -> ActResponse:
-        self.last_receipt = None
-        self.attempt_receipts = []
         if self.scenario == "timeout":
             self._remember_receipt(
                 _failure_receipt(

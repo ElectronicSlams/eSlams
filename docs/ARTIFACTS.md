@@ -84,6 +84,11 @@ run.eslams.d/
   broadcast/vod_metadata.json
 ```
 
+In `timings/timings.json`, a native provider attempt reports its own elapsed
+milliseconds, rounded down, excluding time spent waiting between attempts.
+A single remote attempt without timing uses the measured action duration.
+For a remote batch, missing durations remain null. A measured zero is retained.
+
 `timings/timings.json` is excluded from the manifest hash table; the manifest
 is the authority for hashed members. A configured signing key adds
 `signatures/runner_signature.json`.
