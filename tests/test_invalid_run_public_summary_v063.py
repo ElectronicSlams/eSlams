@@ -73,7 +73,8 @@ def test_valid_run_still_publishes_winner_and_score(tmp_path: Path):
     assert public["score"]["scoring_status"] == "scored"
     score = json.loads((result.artifact_path / "scores/score.json").read_text(encoding="utf-8"))
     assert score["metrics"]["best_score"] is not None
-    assert score["metrics"]["confidence_interval"] is not None
+    assert score["metrics"]["confidence_interval"] is None
+    assert score["metrics"]["sample_size"] == 1
 
 
 def _illegal(_request):

@@ -189,7 +189,8 @@ def test_best_score_is_evaluated_players_score_when_opponent_wins(tmp_path: Path
     assert metrics["best_score"] == result.score.scores_by_player["player_1"]
     assert metrics["raw_best_score"] == result.score.scores_by_player["player_1"]
     assert metrics["best_score"] == 0.0
-    assert metrics["confidence_interval"] == [0.0, 0.0]
+    assert metrics["confidence_interval"] is None
+    assert metrics["sample_size"] == 1
 
 
 def test_raw_best_score_for_invalid_run_is_evaluated_players_board_score(tmp_path: Path):

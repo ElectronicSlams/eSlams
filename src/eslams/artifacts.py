@@ -1150,10 +1150,16 @@ def _official_case_integrity_errors(
             errors.append(f"official_case missing {name}")
             return None
         counts = list(value.values())
-        if not all(isinstance(item, int) and not isinstance(item, bool) for item in counts):
-            errors.append(f"official_case {name} must contain integer counts")
+        if not counts or not all(
+            type(item) is int and 0 <= item <= 2**64 - 1 for item in counts
+        ):
+            errors.append(f"official_case {name} must contain unsigned 64-bit integer counts")
             return None
-        return sum(cast(list[int], counts))
+        total = sum(cast(list[int], counts))
+        if total > 2**64 - 1:
+            errors.append(f"official_case {name} exceeds the unsigned 64-bit count limit")
+            return None
+        return total
 
     fallback_count = _sum_counts("fallback_action_count_by_player")
     agent_error_count = _sum_counts("agent_error_count_by_player")
