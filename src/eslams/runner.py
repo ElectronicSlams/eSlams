@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import copy
 import errno
-import os
 import re
 import signal
-import stat
 import sys
 import threading
 import time
@@ -74,6 +72,7 @@ from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
+from eslams.latest import publish_latest
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
@@ -856,15 +855,15 @@ class Runner:
         )
         expanded = expanded_artifact_path(artifact_path).resolve()
         try:
-            _publish_latest_links(
-                output_dir=config.output_dir,
+            publish_latest(
+                output_dir=output.parent,
                 artifact_path=output,
                 expanded_path=expanded,
                 archive=config.archive,
             )
         except OSError as exc:
             if (
-                exc.errno not in {errno.EPERM, errno.EACCES, errno.ENOTSUP}
+                exc.errno not in {errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.EBUSY}
                 and getattr(exc, "winerror", None) != 1314
             ):
                 raise
@@ -1159,64 +1158,6 @@ def _model_identity_verified(
     return True
 
 
-def _publish_latest_links(
-    *,
-    output_dir: Path,
-    artifact_path: Path,
-    expanded_path: Path,
-    archive: bool,
-) -> None:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    latest_archive = output_dir / "latest.eslams"
-    latest_expanded = output_dir / "latest.eslams.d"
-    targets = [latest_archive]
-    if not archive or expanded_path.exists():
-        targets.append(latest_expanded)
-    _assert_latest_paths_replaceable(targets)
-    if archive:
-        _replace_latest_link(latest_archive, artifact_path, is_dir=False)
-        if expanded_path.exists():
-            _replace_latest_link(latest_expanded, expanded_path, is_dir=True)
-        return
-    _remove_latest_path(latest_archive)
-    _replace_latest_link(latest_expanded, artifact_path, is_dir=True)
-
-
-def _assert_latest_paths_replaceable(paths: list[Path]) -> None:
-    collisions = []
-    for path in paths:
-        try:
-            mode = path.lstat().st_mode
-        except FileNotFoundError:
-            continue
-        if not stat.S_ISLNK(mode):
-            collisions.append(path)
-    if collisions:
-        joined = ", ".join(str(path) for path in collisions)
-        raise FileExistsError(f"refusing to replace non-symlink latest path: {joined}")
-
-
-def _replace_latest_link(path: Path, target: Path, *, is_dir: bool) -> None:
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.link")
-    relative_target = os.path.relpath(target.resolve(), path.parent.resolve())
-    try:
-        temporary.symlink_to(relative_target, target_is_directory=is_dir)
-        _assert_latest_paths_replaceable([path])
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _remove_latest_path(path: Path) -> None:
-    try:
-        mode = path.lstat().st_mode
-    except FileNotFoundError:
-        return
-    if not stat.S_ISLNK(mode):
-        raise FileExistsError(f"refusing to replace non-symlink latest path: {path}")
-    path.unlink(missing_ok=True)
-
-
 def _agent_versions(agents: dict[str, Any]) -> str:
     return ";".join(
         f"{player_id}:{getattr(agent, 'id', 'agent')}:{getattr(agent, 'version', '1')}"
@@ -1258,6 +1199,7 @@ def _validate_run_id(run_id: str) -> None:
     windows_stem = run_id.partition(".")[0].upper()
     if (
         not run_id
+        or run_id.casefold() == "latest"
         or len(run_id) > 200
         or ".." in run_id
         or windows_stem in WINDOWS_RESERVED_NAMES

@@ -21,12 +21,13 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
-Artifact writing stages the directory and ZIP before installing either. On a
-write or installation error, the writer removes its temporary outputs and
-restores replaced artifacts. Directory and ZIP installation are separate
-filesystem operations; this is not a transaction across both paths. Existing
-archives remain readable until replacement. A forced process kill or power loss
-can leave hidden staging/backup files, which are never named as completed runs.
+Artifact writing stages the directory and ZIP before installing either. The
+writer records the prior file identities, checks displaced entries before
+cleanup and rolls back ordinary installation errors. If ownership cannot be
+confirmed, inspect the retained backup before removing it. Expanded-only
+overwrite retires a validated archive sibling of the same run. A separate
+archive and directory still need two filesystem operations. Interruption by
+a forced process kill or power loss can leave hidden staging or backup files.
 Archive members use the fixed ZIP timestamp 1980-01-01; actual run time remains
 in the manifest. Filesystem enumeration errors never produce a successful empty
 archive. Expanded artifacts reject symlink and special-file members.
@@ -132,7 +133,13 @@ identity; existing artifact paths are refused unless `--overwrite` /
 `overwrite=True` is explicit. The usual generated ID creates a new artifact.
 
 `runs/latest.eslams` points at the latest archive when a run produced one.
-`runs/latest.eslams.d` points at the latest expanded copy.
+`runs/latest.eslams.d` points at the latest expanded copy. The run ID
+`latest` is reserved. Both relative aliases use the same pointer inside
+`runs/.eslams-latest/`. Copy that directory along with the runs. Keep older
+generations available to readers already resolving the previous pointer.
+On filesystems supporting native exchange, changing this one pointer is atomic.
+Elsewhere, the pointer may briefly be missing during replacement. Refer to the
+explicit run paths when a single read must span multiple lookups.
 
 Public artifacts never include hidden official eval seeds or private judge-only
 data in public traces.

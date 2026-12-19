@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import logging
 import os
 import shutil
 import stat
@@ -19,7 +20,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -43,6 +43,8 @@ from eslams.contracts.versions import (
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output_lock import output_lock
+from eslams.path_install import entry as path_entry
+from eslams.path_install import install, matches_entry, move_new, require_entry
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
@@ -376,21 +378,32 @@ def write_artifact(
                 f"invalid provider receipt at index {index}: " + "; ".join(receipt_errors)
             )
 
-    destinations = [expanded_artifact_path(output_path)]
-    if archive:
-        destinations.append(archive_artifact_path(output_path))
-    with _staged_artifact_outputs(destinations, overwrite=overwrite) as staged:
+    output_path = output_path.parent.resolve() / output_path.name
+    expanded = expanded_artifact_path(output_path)
+    package = archive_artifact_path(output_path)
+    with _staged_artifact_outputs([expanded, package], overwrite=overwrite) as staged:
+        previous = {path: path_entry(path) for path in (expanded, package)}
+        for path, info in previous.items():
+            _check_artifact_destination(path, overwrite=overwrite)
+            require_entry(path, info)
+        if not archive and previous[package] is not None:
+            report = ArtifactValidator().validate_report(package, profile="auto")
+            if not report.valid or report.run_id != build.run_id:
+                raise ValueError("refusing to retire an unrelated archive sibling")
         artifact_dir = staged / "payload.eslams.d"
         _write_artifact_directory(build, artifact_dir)
-        outputs = [(artifact_dir, destinations[0].resolve())]
+        outputs: list[tuple[Path | None, Path]] = [(artifact_dir, expanded)]
         if archive:
             staged_archive = staged / "payload.eslams"
             _write_archive(artifact_dir, staged_archive)
             if build.provider_exchanges:
                 staged_archive.chmod(0o600)
-            outputs.append((staged_archive, destinations[1].resolve()))
-        _install_artifact_outputs(outputs, overwrite=overwrite)
-    return destinations[-1].resolve()
+            outputs.append((staged_archive, package))
+        elif previous[package] is not None:
+            # Retire the old ZIP before publishing the new expanded artifact.
+            outputs.insert(0, (None, package))
+        _install_artifact_outputs(outputs, previous)
+    return package if archive else expanded
 
 
 def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> None:
@@ -643,6 +656,10 @@ def _check_artifact_destination(path: Path, *, overwrite: bool) -> None:
         return
     if not overwrite:
         raise FileExistsError(f"artifact path already exists: {path}; pass overwrite=True")
+    if path.name.endswith(".eslams.d") != path.is_dir():
+        raise ValueError("artifact destination has an unexpected type")
+    if not path.is_dir() and (not path.is_file() or path.lstat().st_nlink != 1):
+        raise ValueError("archive destination must be a single-link regular file")
     if path.is_dir():
         cwd = Path.cwd().resolve()
         if cwd == path or cwd.is_relative_to(path) or (path / ".git").exists():
@@ -674,48 +691,75 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
         ) as name:
             yield Path(name)
 
-def _install_artifact_outputs(outputs: list[tuple[Path, Path]], *, overwrite: bool) -> None:
-    # Each installed path is complete. A directory and ZIP cannot be renamed in
-    # one filesystem operation; preserve old outputs to roll back a failed pair.
-    backups: dict[Path, Path] = {}
-    installed: list[Path] = []
+@dataclass(frozen=True)
+class _ArtifactInstall:
+    destination: Path
+    saved: Path
+    previous: os.stat_result | None
+    incoming: os.stat_result | None
+
+    def apply(self) -> None:
+        if self.incoming is not None:
+            install(self.saved, self.destination, self.previous, self.incoming)
+            return
+        require_entry(self.destination, self.previous)
+        move_new(self.destination, self.saved)
+        try:
+            require_entry(self.saved, self.previous)
+        except BaseException:
+            move_new(self.saved, self.destination)
+            raise
+
+    def rollback(self) -> None:
+        if self.previous is None:
+            require_entry(self.destination, self.incoming)
+            move_new(self.destination, self.saved)
+        else:
+            install(self.saved, self.destination, self.incoming, self.previous)
+
+    def discard(self, *, committed: bool) -> None:
+        expected = self.previous if committed else self.incoming
+        if expected is None or path_entry(self.saved) is None:
+            return
+        require_entry(self.saved, expected)
+        if stat.S_ISDIR(expected.st_mode):
+            shutil.rmtree(self.saved)
+        else:
+            self.saved.unlink()
+
+
+def _install_artifact_outputs(
+    outputs: list[tuple[Path | None, Path]], previous: dict[Path, os.stat_result | None],
+) -> None:
+    # Keep displaced entries outside the automatically cleaned build stage.
+    # An unconfirmed entry must survive even if rollback itself fails.
+    backup = Path(tempfile.mkdtemp(prefix=".eslams-artifact-backup-", dir=outputs[0][1].parent))
+    changes: list[_ArtifactInstall] = []
+    committed = False
     try:
-        for source, destination in outputs:
-            _check_artifact_destination(destination, overwrite=overwrite)
-            if destination.exists():
-                backup = destination.with_name(f".{destination.name}.eslams-backup-{uuid4().hex}")
-                if destination.is_dir():
-                    destination.rename(backup)
-                else:
-                    # Keep an existing archive continuously available to readers.
-                    os.link(destination, backup)
-                backups[destination] = backup
-            if not overwrite and source.is_file():
-                os.link(source, destination)
-                installed.append(destination)
-                source.unlink()
-            else:
-                os.replace(source, destination)
-                installed.append(destination)
+        for index, (source, destination) in enumerate(outputs):
+            saved = backup / str(index)
+            incoming = source.lstat() if source is not None else None
+            if source is not None:
+                os.replace(source, saved)
+            change = _ArtifactInstall(destination, saved, previous[destination], incoming)
+            changes.append(change)
+            change.apply()
+        committed = True
     except BaseException:
-        for destination in reversed(installed):
-            if destination.is_dir():
-                shutil.rmtree(destination)
-            else:
-                destination.unlink()
-        for destination, backup in backups.items():
-            # If rollback itself fails, the backup stays outside the temporary
-            # tree rather than being erased by its cleanup.
-            os.replace(backup, destination)
-            # POSIX rename is a no-op when both names already reference one inode.
-            backup.unlink(missing_ok=True)
+        for change in reversed(changes):
+            # Include an interrupted install only when its incoming name is live.
+            if (matches_entry(change.destination, change.incoming)
+                    and matches_entry(change.saved, change.previous)):
+                change.rollback()
         raise
-    else:
-        for backup in backups.values():
-            if backup.is_dir():
-                shutil.rmtree(backup, ignore_errors=True)
-            else:
-                backup.unlink(missing_ok=True)
+    finally:
+        try:
+            for change in changes:
+                change.discard(committed=committed)
+            backup.rmdir()
+        except OSError:
+            logging.getLogger(__name__).warning("preserved artifact backup at %s", backup)
 
 
 def _write_archive(artifact_dir: Path, archive_path: Path) -> None:
