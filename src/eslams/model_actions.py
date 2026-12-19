@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from eslams.action_descriptors import action_token
 from eslams.arena import _same_json_action
+from eslams.json_tree import check_json_tree
 from eslams.protocol import ActResponse, ProtocolError
 
 INVALID_ACTION_CODES: tuple[str, ...] = (
@@ -53,7 +54,11 @@ def parse_model_action(text: str, legal_actions: list[Any]) -> ParsedModelAction
     if not text.strip():
         raise InvalidModelAction("empty_output", "model output was empty")
     token_to_action = {action_token(action): action for action in legal_actions}
-    payload = extract_json(text)
+    try:
+        payload = extract_json(text)
+        check_json_tree(payload)
+    except (ValueError, RecursionError) as exc:
+        raise InvalidModelAction("invalid_json", "expected bounded action JSON") from exc
     if not isinstance(payload, dict):
         raise InvalidModelAction(
             "invalid_json",

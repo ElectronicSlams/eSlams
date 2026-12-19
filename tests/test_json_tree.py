@@ -12,6 +12,7 @@ from eslams.arena import _same_json_action, registry
 from eslams.contracts.provider import _public_secret_errors
 from eslams.contracts.safety import scan_public_payload
 from eslams.hashing import canonical_json
+from eslams.model_actions import InvalidModelAction, parse_model_action
 from eslams.protocol import ActResponse, ProtocolError, validate_json_payload
 from eslams.runner_server import _strip_private_state, _strip_private_value
 
@@ -66,3 +67,10 @@ def test_object_keys_must_be_text_at_each_python_boundary(name):
     with pytest.raises(ValueError, match="keys must be strings"):
         replace(state, metadata=metadata, state_hash=None)
     assert ActResponse.from_mapping({"action": 1, "metadata": {"1": "sample"}}).action == 1
+
+
+def test_action_json_limit_uses_the_normal_provider_parse_error(monkeypatch):
+    monkeypatch.setattr(json_tree, "MAX_CONTAINERS", 2)
+    assert parse_model_action('{"action":[0]}', [[0]]).action == [0]
+    with pytest.raises(InvalidModelAction, match="invalid_json"):
+        parse_model_action('{"action":[[0]]}', [[0]])
