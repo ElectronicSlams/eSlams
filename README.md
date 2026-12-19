@@ -133,8 +133,16 @@ python3 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Core 1.0.1 requires Python 3.10+. Supported-version release checks must accompany
-the final package; local candidate results are not a promise that every OS was tested.
+Core 1.0.1 requires Python 3.10+. Use a maintained Python 3.11 or newer
+for HTTP services. [Python 3.10 reached end of life](https://devguide.python.org/versions/).
+The source tree retains a Python 3.10 compatibility path for existing local
+workflows, tested in Linux CI. It selects FastAPI 0.162.5, Starlette 1.7.x,
+Uvicorn 0.54.x and websockets 16.x. Those lines exclude newer upstream fixes,
+including [FastAPI 0.163.2](https://fastapi.tiangolo.com/release-notes/#01632).
+Core does not provide backports or guarantee security patch coverage on 3.10.
+These source constraints apply to the next build. Existing wheels retain
+their published metadata.
+
 Published Core 0.6.1 retains its historical Python 3.9 support. The value-free `.env.example` documents
 configuration names; Core does not load `.env` automatically. Export selected
 settings explicitly and keep secrets in ignored local files or service

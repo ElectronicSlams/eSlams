@@ -23,9 +23,14 @@ classifiers = [
 ]
 dependencies = [
   "httpx>=0.28.1,<1",
-  "fastapi>=0.142.4,<1",
-  "starlette>=1.7.0,<2",
-  "uvicorn[standard]>=0.54.0,<1",
+  # Python 3.10 compatibility lines. Keep the modern server stack independent.
+  "fastapi>=0.162.5,<0.162.6; python_version < '3.11'",
+  "starlette>=1.7.0,<1.8; python_version < '3.11'",
+  "uvicorn[standard]>=0.54.0,<0.55; python_version < '3.11'",
+  "websockets>=16.1.1,<17; python_version < '3.11'",
+  "fastapi>=0.163.2,<1; python_version >= '3.11'",
+  "starlette>=1.8.0,<2; python_version >= '3.11'",
+  "uvicorn[standard]>=0.55.0,<1; python_version >= '3.11'",
   "python-chess>=1.999,<2",
   "cryptography>=50.0.2,<51"
 ]
