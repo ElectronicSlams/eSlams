@@ -673,6 +673,23 @@ shared nonce store or gateway if multiple workers share a key. On restart, use a
 new request key or an external replay cache when replay resistance must span
 restarts.
 
+### Request admission lifetime
+
+The memory, caller-owned mapping and host-local SQLite stores retain
+identifiers within their configured capacity. At capacity they remove
+expired entries and remember the latest expiry removed. An older or
+equal expiry then fails closed even if the wall clock changes. New
+requests with later expiries remain eligible for the normal checks.
+A clock correction can temporarily affect availability. Keep clocks
+synchronized and retain the store throughout the key lifetime.
+
+One metadata record is separate from user capacity. The mapping and
+SQLite store reserve the empty identifier for it. Treat the cache as
+opaque and keep all workers on the same implementation. Use one trusted
+local SQLite database when persistence across restarts is required. In-memory
+state cannot provide that guarantee. Only identifiers and expiry times
+are stored.
+
 ## Cooperative catalogue consumers
 
 Schema bundle `eslams-schema-bundle-v5` adds `eslams.game.topology.v2` and
