@@ -74,6 +74,7 @@ from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
+from eslams.http_io import prepare_agent_http
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
@@ -1367,6 +1368,10 @@ def _call_agent(
     markers: list[str] = []
     invocation = object()
     try:
+        if type(agent) is HttpAgent:
+            with cancellation_scope(cancellation):
+                prepare_agent_http()
+            start = time.perf_counter()
         with (
             action_deadline(time_budget_ms), receipt_invocation(invocation),
             cancellation_scope(cancellation),
@@ -1376,7 +1381,10 @@ def _call_agent(
                 # This adapter enforces the shared deadline and cancellation itself.
                 # Let it reap the child before returning an interruption.
                 response = agent.act(request)
-            elif time_budget_ms is not None and cancellation is None and _alarm_supported():
+            elif (
+                type(agent) is not HttpAgent and time_budget_ms is not None
+                and cancellation is None and _alarm_supported()
+            ):
                 with _agent_time_limit(time_budget_ms):
                     response = agent.act(request)
             else:
