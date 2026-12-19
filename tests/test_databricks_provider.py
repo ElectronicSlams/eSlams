@@ -306,7 +306,30 @@ def test_unsupported_reasoning_is_rejected_before_network(kwargs, wire):
     assert not seen
 
 
-@pytest.mark.parametrize("host", ["", "http://workspace.example", "https://u:p@host.example",
+@pytest.mark.parametrize("workspace", [
+    "dbc-fixture.cloud.databricks.com",
+    "adb-12345.6.azuredatabricks.net",
+    "12345.6.gcp.databricks.com",
+])
+def test_preflight_and_normalized_workspace_origin(workspace, wire, monkeypatch):
+    seen, _ = wire
+    monkeypatch.setenv("DATABRICKS_HOST", f"https://{workspace.upper()}/")
+    assert provider_preflight("databricks", MODEL, "tic-tac-toe")["ok"]
+    assert databricks.invocation_endpoint(MODEL) == (
+        f"https://{workspace}/serving-endpoints/{MODEL}/invocations"
+    )
+    assert not seen
+
+
+def test_normalized_workspace_reaches_the_adapter(wire, monkeypatch):
+    seen, _ = wire
+    monkeypatch.setenv("DATABRICKS_HOST", HOST.upper() + "/")
+    assert agent().act(_request()).action == 1
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("host", ["", "https://demo.example", " " + HOST,
+    "http://workspace.example", "https://u:p@host.example",
     "https://workspace.example/path", "https://workspace.example?token=private",
     "https://workspace.example/#private", "https://workspace.example:443",
     "https://workspace.example?", "https://workspace.example/#",
