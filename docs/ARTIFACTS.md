@@ -501,3 +501,19 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+## Matching an artifact to its execution
+
+Runner validation checks the complete v1 manifest field set, including typed
+eligibility, the recorded verification label and consistency with the score and
+validation summary. A valid score cannot have invalidation reasons. An unknown
+verification level is reported as untrusted and fails validation.
+
+The match fingerprint includes the arena, wrapper, runner, scoring and suite
+versions and the requested time budget. The indexed validation summary records
+an execution identity over the run ID, those versions, agents and run metadata.
+Identical runs with the same ID keep their identity across wall-clock changes.
+The unindexed timing sidecar repeats the creation time for consistency checks.
+Older v1 bundles lack both additions and support only the checks against their
+original evidence. For unsigned material these checks establish internal
+consistency and cannot establish authorship.
