@@ -46,6 +46,24 @@ def test_taxi_pickup_and_dropoff_complete_delivery():
     assert terminal.scores["player_1"] == 1.0
 
 
+def test_taxi_public_location_tracks_pickup_ride_and_delivery():
+    arena = TaxiArena()
+    state = arena.initial_state(0)
+    route = ["up", "up", "left", "left", "pickup", "down", "down", "down", "down", "dropoff"]
+    frames = [state]
+    for action in route:
+        state = arena.apply_action(state, state.active_player, action)
+        frames.append(state)
+    assert [frame.public_state["passenger"] for frame in frames] == (
+        [[0, 0]] * 5 + ["in_taxi"] * 5 + [[4, 0]]
+    )
+    assert state.terminal and state.public_state["onboard"] is False
+    assert state.public_state["taxi"] == state.public_state["destination"]
+    assert list(state.metadata["passenger"]) == state.public_state["destination"]
+    assert arena.observation_for(state, "player_1")["passenger"] == [4, 0]
+    assert arena.legal_actions_for(state, "player_1") == []
+
+
 def test_battleship_hides_ship_layout_and_scores_hits():
     arena = BattleshipArena()
     state = arena._state(

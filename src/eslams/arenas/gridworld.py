@@ -218,7 +218,7 @@ class CliffWalkingArena(Arena):
 
 class TaxiArena(Arena):
     id = "taxi"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -270,6 +270,7 @@ class TaxiArena(Arena):
         elif action == "pickup":
             onboard = True
         elif action == "dropoff":
+            passenger = destination
             onboard = False
             outcome = {
                 "winner": "player_1",
