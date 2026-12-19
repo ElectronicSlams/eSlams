@@ -34,12 +34,13 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     _require_new_destination(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     lock = destination.with_name(f".{destination.name}.eslams-output.lock")
-    with output_lock(lock), tempfile.TemporaryDirectory(
+    with output_lock(lock) as claim, tempfile.TemporaryDirectory(
         prefix=f".{destination.name}.eslams-output-", dir=destination.parent
     ) as temporary:
         staged = Path(temporary)
         yield staged
         _require_new_destination(destination)
+        claim.check()
         staged.rename(destination)
 
 
