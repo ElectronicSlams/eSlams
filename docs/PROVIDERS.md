@@ -225,6 +225,14 @@ pinned_endpoint`. NAVER v3 similarly names the model in the endpoint path, with
 not establish NAVER model identity or region. Neither adapter claims an immutable
 backend revision from a model alias.
 
+In a Python `ProviderAttemptEvent`, a `pinned_endpoint` claim must match the
+requested model and a recognized direct endpoint. Supported evidence includes
+the OpenAI origin or Responses route, the regional Bedrock Converse and NAVER
+chat routes for the named model, and the bundled mock provider example. The
+Python constructor checks this relationship before accepting the event.
+Schema validation alone cannot attest the model. Other providers and gateways
+need model identity from the provider response to score a case.
+
 For the proposed 0.7.1 Qwen adapter, see [DashScope setup, supported scope,
 regional routing, controls and accounting limits](providers/QWEN.md). `alibaba`,
 `alibaba-cn` and `dashscope` are aliases of `qwen`; region selection is explicit.

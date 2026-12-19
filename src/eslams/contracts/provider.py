@@ -6,7 +6,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 from eslams.contracts.integrity import ATTEMPT_KINDS
 from eslams.contracts.pricing import PriceCardReference, validate_price_card_reference
@@ -399,6 +399,13 @@ class ProviderAttemptEvent:
         endpoint_errors = _provider_endpoint_errors(self.provider_endpoint)
         if endpoint_errors:
             raise ValueError("; ".join(endpoint_errors))
+        if self.model_identity_source == "pinned_endpoint":
+            if self.resolved_model != self.requested_model:
+                raise ValueError("pinned endpoint model identity must match requested_model")
+            if not _matches_provider_pin(
+                self.provider, self.requested_model, self.provider_endpoint,
+            ):
+                raise ValueError("provider_endpoint does not match a known direct provider pin")
         if self.attempt_kind not in ATTEMPT_KINDS:
             raise ValueError(f"unsupported attempt_kind {self.attempt_kind!r}")
         if (
@@ -520,25 +527,19 @@ class ProviderAttemptEvent:
             raise ValueError("completed events cannot have error_class")
         if self.action_applied and self.status != "completed":
             raise ValueError("only completed requests can apply an action")
-        if self.case_valid_for_scoring:
-            if (
-                self.status != "completed"
-                or not self.action_applied
-                or not self.case_id
-                or not self.resolved_model
-                or self.model_identity_source not in {"provider_response", "pinned_endpoint"}
-                or self.wire_parse_status != "ok"
-                or self.action_parse_status != "ok"
-            ):
-                raise ValueError(
-                    "scoring-valid attempts require completed applied action, case/model "
-                    "identity, and successful wire/action parsing"
-                )
-            if (
-                self.model_identity_source == "pinned_endpoint"
-                and self.resolved_model != self.requested_model
-            ):
-                raise ValueError("pinned endpoint model identity must match requested_model")
+        if self.case_valid_for_scoring and (
+            self.status != "completed"
+            or not self.action_applied
+            or not self.case_id
+            or not self.resolved_model
+            or self.model_identity_source not in {"provider_response", "pinned_endpoint"}
+            or self.wire_parse_status != "ok"
+            or self.action_parse_status != "ok"
+        ):
+            raise ValueError(
+                "scoring-valid attempts require completed applied action, case/model "
+                "identity, and successful wire/action parsing"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -801,6 +802,37 @@ def provider_receipt_validation_errors(payload: dict[str, Any]) -> list[str]:
             "provider receipt scoring validity requires case/action/model/parse completeness"
         )
     return list(dict.fromkeys(errors))
+
+
+def _matches_provider_pin(provider: str, model: str, endpoint: str) -> bool:
+    """Only canonical direct routes may serve as pinned model evidence."""
+    if not isinstance(model, str) or not endpoint.isascii() or "?" in endpoint:
+        return False
+    if provider == "mock":
+        return endpoint == "mock://legal-action" and model == "mock-legal-action"
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != "https":
+        return False
+    authority = parsed.netloc.lower()
+    if provider == "openai":
+        return authority == "api.openai.com" and parsed.path in {"", "/", "/v1/responses"}
+    if provider == "bedrock":
+        return (
+            re.fullmatch(r"bedrock-runtime\.[a-z]{2}(?:-[a-z]+)+-[0-9]+\.amazonaws\.com",
+                         authority) is not None
+            and re.fullmatch(r"[A-Za-z0-9._*/:-]+", model) is not None
+            and all(part not in {"", ".", ".."} for part in model.split("/"))
+            and parsed.path == f"/model/{quote(model, safe=':')}/converse"
+        )
+    if provider == "naver":
+        return (
+            authority == "clovastudio.stream.ntruss.com"
+            and model not in {".", ".."}
+            and model == model.strip()
+            and all(char.isprintable() for char in model)
+            and parsed.path == f"/v3/chat-completions/{quote(model, safe='')}"
+        )
+    return False
 
 
 def _provider_endpoint_errors(value: object) -> list[str]:

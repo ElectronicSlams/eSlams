@@ -280,3 +280,47 @@ def _event() -> ProviderAttemptEvent:
         wrapper_version="legal_action_v1:1.0.0",
         request_started_at="2026-07-31T12:00:00Z",
     )
+
+
+@pytest.mark.parametrize(("provider", "model", "endpoint"), [
+    ("openai", "gpt-fixture", "https://api.openai.com/v1/responses"),
+    ("openai", "gpt-fixture", "https://api.openai.com"),
+    ("naver", "HCX-005", "https://clovastudio.stream.ntruss.com/v3/chat-completions/HCX-005"),
+    ("bedrock", "amazon.nova-micro-v1:0",
+     "https://bedrock-runtime.us-east-1.amazonaws.com/model/amazon.nova-micro-v1:0/converse"),
+    ("mock", "mock-legal-action", "mock://legal-action"),
+])
+def test_direct_provider_pin_survives_scoring_and_schema_validation(provider, model, endpoint):
+    started = replace(
+        _event(), provider=provider, requested_model=model, resolved_model=model,
+        model_identity_source="pinned_endpoint", provider_endpoint=endpoint,
+    )
+    completed = replace(
+        started, status="completed", request_completed_at="2026-07-31T12:00:01Z",
+        latency_ms=1000, wire_parse_status="ok", action_parse_status="ok",
+        action_applied=True, case_valid_for_scoring=True,
+    )
+    assert completed.to_dict()["caseValidForScoring"] is True
+    Draft202012Validator(schema_for_version(SCHEMA_VERSION)).validate(completed.to_dict())
+
+
+def test_gateway_url_requires_an_independent_model_identity():
+    event = replace(_event(), provider_endpoint="https://gateway.example/v1/responses")
+    with pytest.raises(ValueError, match="provider_endpoint"):
+        replace(
+            event, model_identity_source="pinned_endpoint", resolved_model=event.requested_model,
+        )
+    reported = replace(
+        event, status="completed", request_completed_at="2026-07-31T12:00:01Z",
+        latency_ms=1000, model_identity_source="provider_response", resolved_model="reported",
+    )
+    assert reported.to_dict()["resolvedModel"] == "reported"
+
+
+def test_pin_must_agree_with_the_model_in_the_route():
+    with pytest.raises(ValueError, match="provider_endpoint"):
+        replace(
+            _event(), provider="naver", requested_model="HCX-003", resolved_model="HCX-003",
+            provider_endpoint="https://clovastudio.stream.ntruss.com/v3/chat-completions/HCX-005",
+            model_identity_source="pinned_endpoint",
+        )
