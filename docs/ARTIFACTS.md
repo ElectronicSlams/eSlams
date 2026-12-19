@@ -434,8 +434,15 @@ run. This recipe is local signing, not an Official evaluation.
 ## Aggregate selection and receipt projections
 
 Publication export and Official merge require at least one valid artifact.
-Directory selection ignores latest pointers, prefers an archive over its expanded
-sibling, and deduplicates identical artifact identities, including renamed copies.
+Directory selection walks nested folders, including hidden artifacts, in POSIX
+relative-name order. It treats each artifact as a leaf, matches extensions and
+reserved latest pointers case-insensitively, and ignores Git metadata and private
+runner staging directories. Symlinks and non-regular candidates are skipped with
+a warning, except for the normal latest links. Pass a specific path to select
+a latest link explicitly. Archive and expanded siblings must agree. Duplicate
+identities must have matching manifests and signatures apart from wall-clock
+creation and timing metadata. Official rows use the content ID for the artifact
+reference so relocating the input never changes the merged result.
 An explicit plan must be a valid `eslams.eval.plan.v1` envelope with a matching
 plan hash and at least one case. Invalid inputs leave the destination untouched.
 

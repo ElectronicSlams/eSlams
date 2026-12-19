@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import errno
 import hashlib
 import hmac
 import json
@@ -819,6 +820,20 @@ class ArtifactValidator:
         *,
         profile: str = "runner_bundle",
     ) -> ArtifactValidationReport:
+        try:
+            # stat distinguishes a loop from a missing input even on pathlib
+            # versions where a non-strict resolve leaves the loop unresolved.
+            path.stat()
+        except OSError as exc:
+            if exc.errno != errno.ELOOP:
+                raise
+            return ArtifactValidationReport(
+                errors=["symlink loop in artifact path"], profile=profile, artifact=str(path),
+                signature=SignatureValidationStatus(status="not_checked"),
+                deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
+                scoring_eligible=False, per_case_run_valid=False, per_case_scoring_eligible=False,
+                proof_row_publication_eligible=False, aggregate_leaderboard_eligible=False,
+            )
         artifact_dir, cleanup = _materialize(path)
         try:
             try:
