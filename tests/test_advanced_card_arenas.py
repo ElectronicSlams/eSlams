@@ -62,6 +62,7 @@ def test_euchre_left_bower_counts_as_trump():
         phase="play",
         active="player_1",
         dealer="player_2",
+        maker="player_1",
         current_trick=[],
         tricks={"player_1": 0, "player_2": 0},
         passes=[],

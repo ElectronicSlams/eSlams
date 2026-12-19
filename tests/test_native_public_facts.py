@@ -45,7 +45,9 @@ def test_allowlisted_facts_are_resolved_at_action_authority(game, last):
             assert valid_shared_facts(game, event.kind, safe)
         choice = view.legal[-1] if last else view.legal[0]
         moves.append("sealed_bid" if game == "goofspiel" else
-                     "private_discard" if game == "cribbage" else choice)
+                     "private_discard" if game == "cribbage" or (
+                         game == "euchre" and choice.startswith("discard:")
+                     ) else choice)
         return choice
 
     result = run_native_match(arena, dict.fromkeys(arena.seats, policy))

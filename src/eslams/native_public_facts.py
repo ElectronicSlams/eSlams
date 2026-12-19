@@ -92,8 +92,9 @@ _TABLE: dict[str, dict[str, Check]] = {
                   "deck_count": _number(0, 52), "hand_counts": _count(2)},
     "hearts": {"hand_counts": _count(2), "current_trick": _trick, "penalties": _count(2)},
     "spades": {"hand_counts": _count(2), "current_trick": _trick, "tricks": _count(2)},
-    "euchre": {"phase": _one("call", "play"), "dealer": _seat, "upcard": _card,
-               "trump": _nullable(_pattern(r"[CDHS]")), "passes": _many(_seat, 2),
+    "euchre": {"phase": _one("call", "name", "discard", "play"), "dealer": _seat,
+               "maker": _nullable(_seat), "upcard": _card,
+               "trump": _nullable(_pattern(r"[CDHS]")), "passes": _many(_seat, 3),
                "current_trick": _trick, "tricks": _count(2), "hand_counts": _count(2)},
     "cribbage": {"starter": _card, "dealer": _seat, "discard_counts": _count(2),
                  "hand_counts": _count(2)},
@@ -123,7 +124,7 @@ _MOVE: dict[str, Check] = {
     "gin-rummy": _pattern(rf"draw:(?:discard|deck)|(?:discard|knock):{_CARD}"),
     "hearts": _pattern(rf"play:{_CARD}"),
     "spades": _pattern(rf"play:{_CARD}"),
-    "euchre": _pattern(rf"pass|call:[CDHS]|play:{_CARD}"),
+    "euchre": _pattern(rf"pass|call:[CDHS]|private_discard|play:{_CARD}"),
     "cribbage": _one("private_discard"),
     "hanabi": _pattern(r"(?:play|discard):[0-5]|hint:player_[12]:[RB123]"),
     "mahjong": _pattern(rf"mahjong|discard:{_TILE}"),
@@ -175,7 +176,9 @@ def shared_facts(game: str, kind: str, state: ArenaState, action: object = None)
     p = state.public_state
     facts = {key: deepcopy(p[key]) for key in _TABLE[game]}
     if kind == "redacted_unit_action":
-        if game == "cribbage":
+        if game == "cribbage" or (
+            game == "euchre" and isinstance(action, str) and action.startswith("discard:")
+        ):
             facts["move"] = "private_discard"
         elif game == "goofspiel":
             facts["move"] = "sealed_bid"

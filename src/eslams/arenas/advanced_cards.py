@@ -159,14 +159,23 @@ class GinRummyArena(Arena):
 
 class EuchreArena(Arena):
     id = "euchre"
-    version = "1.0.1"
+    version = "1.1.0"
     players = PLAYERS
-    action_schema = {"type": "string", "description": "call:<suit>, pass, or play:<card>."}
+    action_schema = {
+        "type": "string",
+        "description": (
+            "Pass or call:<upcard suit>. After two passes, call a different suit "
+            "(dealer must choose). On pickup the dealer uses discard:<card>. "
+            "Nondealer leads with play:<card>."
+        ),
+    }
     max_turns = 16
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        deck = _euchre_deck(seed)
+        # Keep the same deal for each pair of seeds and alternate the dealer.
+        deck = _euchre_deck(seed // 2)
+        dealer = PLAYERS[1 - seed % 2]
         hands = {
             "player_1": sorted(deck[:5], key=_card_sort_key),
             "player_2": sorted(deck[5:10], key=_card_sort_key),
@@ -177,8 +186,9 @@ class EuchreArena(Arena):
             trump=None,
             upcard=upcard,
             phase="call",
-            active="player_1",
-            dealer="player_2",
+            active=_other(dealer),
+            dealer=dealer,
+            maker=None,
             current_trick=[],
             tricks={"player_1": 0, "player_2": 0},
             passes=[],
@@ -196,6 +206,9 @@ class EuchreArena(Arena):
             raise ValueError("illegal euchre action")
         hands = _hands_from_state(state)
         trump = state.public_state["trump"]
+        maker = state.public_state["maker"]
+        dealer = str(state.public_state["dealer"])
+        upcard = str(state.public_state["upcard"])
         phase = str(state.public_state["phase"])
         active = _other(player_id)
         passes = list(state.public_state["passes"])
@@ -203,19 +216,26 @@ class EuchreArena(Arena):
         current_trick = list(state.public_state["current_trick"])
         history = list(state.public_state["history"])
         outcome = None
-        if phase == "call":
+        if phase in {"call", "name"}:
             if action == "pass":
                 passes.append(player_id)
-                if len(passes) >= 2:
-                    trump = _suit(str(state.public_state["upcard"]))
-                    phase = "play"
-                    active = "player_1"
-                    history.append({"phase": "call", "trump": trump, "reason": "upcard_default"})
+                if len(passes) == 2:
+                    phase = "name"
             else:
+                maker = player_id
                 trump = action.split(":", 1)[1]
-                phase = "play"
-                active = "player_1"
-                history.append({"phase": "call", "player": player_id, "trump": trump})
+                history.append({"phase": phase, "player": player_id, "trump": trump})
+                if phase == "call":
+                    hands[dealer].append(upcard)
+                    hands[dealer].sort(key=_card_sort_key)
+                    phase, active = "discard", dealer
+                else:
+                    phase, active = "play", _other(dealer)
+        elif phase == "discard":
+            hands[dealer].remove(action.split(":", 1)[1])
+            # Only the dealer sees the card that leaves their hand.
+            history.append({"phase": "discard", "player": dealer})
+            phase, active = "play", _other(dealer)
         else:
             card = action.split(":", 1)[1]
             hands[player_id].remove(card)
@@ -228,13 +248,19 @@ class EuchreArena(Arena):
                 active = winner
         if phase == "play" and not any(hands[player] for player in PLAYERS):
             outcome = _trick_count_outcome(tricks, reason="hands_empty")
+            euchred = outcome["winner"] != maker
+            outcome.update(
+                maker=maker, euchred=euchred,
+                hand_points=2 if euchred or tricks[maker] == 5 else 1,
+            )
         return self._state(
             hands=hands,
             trump=trump,
-            upcard=str(state.public_state["upcard"]),
+            upcard=upcard,
             phase=phase,
             active=active,
-            dealer=str(state.public_state["dealer"]),
+            dealer=dealer,
+            maker=maker,
             current_trick=current_trick,
             tricks=tricks,
             passes=passes,
@@ -256,6 +282,7 @@ class EuchreArena(Arena):
         phase: str,
         active: str,
         dealer: str,
+        maker: str | None,
         current_trick: list[dict[str, str]],
         tricks: dict[str, int],
         passes: list[str],
@@ -267,7 +294,9 @@ class EuchreArena(Arena):
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
             outcome = _trick_count_outcome(tricks, reason="turn_limit")
-        legal = [] if terminal else _euchre_legal(hands[active], phase, trump, current_trick)
+        legal = [] if terminal else _euchre_legal(
+            hands[active], phase, trump, current_trick, upcard, active == dealer,
+        )
         return _table_state(
             arena_id=self.id,
             turn=turn,
@@ -276,6 +305,7 @@ class EuchreArena(Arena):
             public_state={
                 "phase": phase,
                 "dealer": dealer,
+                "maker": maker,
                 "upcard": upcard,
                 "trump": trump,
                 "passes": passes,
@@ -710,9 +740,16 @@ def _euchre_legal(
     phase: str,
     trump: str | None,
     current_trick: list[dict[str, str]],
+    upcard: str,
+    dealer_to_act: bool,
 ) -> list[str]:
     if phase == "call":
-        return ["pass", *[f"call:{suit}" for suit in SUITS]]
+        return ["pass", f"call:{_suit(upcard)}"]
+    if phase == "name":
+        calls = [f"call:{suit}" for suit in SUITS if suit != _suit(upcard)]
+        return calls if dealer_to_act else ["pass", *calls]
+    if phase == "discard":
+        return [f"discard:{card}" for card in hand]
     legal_cards = _follow_effective_suit(hand, str(trump), current_trick)
     return [f"play:{card}" for card in legal_cards]
 
@@ -917,6 +954,8 @@ def _trick_observation(state: ArenaState, player_id: str) -> dict[str, Any]:
         "hand": state.private_state_by_player[player_id]["hand"],
         "hand_counts": state.public_state["hand_counts"],
         "phase": state.public_state["phase"],
+        "dealer": state.public_state["dealer"],
+        "maker": state.public_state["maker"],
         "trump": state.public_state["trump"],
         "upcard": state.public_state["upcard"],
         "current_trick": state.public_state["current_trick"],
