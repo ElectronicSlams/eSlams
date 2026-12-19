@@ -24,6 +24,7 @@ from eslams.contracts.provider import (
 from eslams.contracts.versions import CORE_PACKAGE_VERSION, RUNNER_VERSION
 from eslams.events import TraceEvent
 from eslams.hashing import canonical_json
+from eslams.json_input import iter_jsonl
 from eslams.state import ArenaState
 from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS
 
@@ -835,13 +836,17 @@ def validate_continuation_artifact(directory: Path, manifest: dict[str, Any]) ->
     present = (directory / LINEAGE_PATH).exists()
     declared = manifest.get("run_metadata", {}).get("continuation")
     try:
-        trace = _rows((directory / "traces/auditor_trace.jsonl").read_bytes())
+        auditor = directory / "traces/auditor_trace.jsonl"
+        if not present:
+            _require(not declared and not any(
+                row.get("action_provenance") == "reconstructed_action"
+                for row in iter_jsonl(auditor)
+            ), "lineage missing")
+            return []
+        trace = list(iter_jsonl(auditor))
         reconstructed = [
             row for row in trace if row.get("action_provenance") == "reconstructed_action"
         ]
-        if not present:
-            _require(not declared and not reconstructed, "lineage missing")
-            return []
         _require(bool(declared), "lineage not declared")
         lineage = _load_object(directory / LINEAGE_PATH)
         child_execution = _lineage_child_execution(lineage)

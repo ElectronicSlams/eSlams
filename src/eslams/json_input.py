@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 MAX_JSON_DEPTH = 128
+MAX_JSONL_RECORD_BYTES = 8 * 1024 * 1024
+MAX_JSONL_ROWS = 100_000
 
 
 def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -79,7 +81,13 @@ def read_json(path: Path, *, max_bytes: int = 64 * 1024 * 1024) -> Any:
 def iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
     """Only LF terminates a record. Unicode separators inside strings are data."""
     with path.open("rb") as stream:
-        for number, line in enumerate(stream, start=1):
+        number = 0
+        while line := stream.readline(MAX_JSONL_RECORD_BYTES + 1):
+            number += 1
+            if number > MAX_JSONL_ROWS:
+                raise InputTooLarge(f"{path.name} exceeds the {MAX_JSONL_ROWS}-line limit")
+            if len(line) > MAX_JSONL_RECORD_BYTES:
+                raise InputTooLarge(f"{path.name} line {number} exceeds the record byte limit")
             if not line.strip(b" \t\r\n"):
                 continue
             try:

@@ -149,3 +149,53 @@ def test_bundle_nonfinite_input_returns_structured_report(artifact, tmp_path, ca
     assert main(["publish", "validate", str(bundle), "--json"]) == 1
     report = json.loads(capsys.readouterr().out)
     assert not report["valid"] and any("non-finite" in s for s in report["errors"])
+
+
+@pytest.mark.parametrize(("setting", "expected"), [
+    ("MAX_JSONL_RECORD_BYTES", "record byte limit"),
+    ("MAX_JSONL_ROWS", "line limit"),
+])
+def test_cli_jsonl_limits_are_structured(artifact, capsys, monkeypatch, setting, expected):
+    monkeypatch.setattr(f"eslams.json_input.{setting}", 1)
+    assert main(["validate", str(artifact), "--summary-json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert any(expected in error for error in report["errors"])
+
+
+def test_validation_streams_state_pairs_instead_of_collecting_both_traces(
+    artifact, monkeypatch
+):
+    from eslams import artifacts
+
+    original = artifacts._arena_state_from_payload
+    positions = {}
+
+    def tracked(path):
+        for index, row in enumerate(iter_jsonl(path)):
+            positions[path.name] = index
+            yield row
+
+    def parse(payload, context, errors):
+        if context == "auditor trace event 0 state_before":
+            assert positions["auditor_trace.jsonl"] == 0
+            assert positions["replay_events.jsonl"] == 1
+            positions["checked"] = True
+        return original(payload, context, errors)
+
+    monkeypatch.setattr(artifacts, "iter_jsonl", tracked)
+    monkeypatch.setattr(artifacts, "_arena_state_from_payload", parse)
+    assert ArtifactValidator().validate(artifact) == []
+    assert positions["checked"]
+
+
+def test_plain_artifact_does_not_load_complete_auditor_trace(artifact, monkeypatch):
+    from pathlib import Path
+
+    original = Path.read_bytes
+
+    def read_bytes(path):
+        assert path.name != "auditor_trace.jsonl"
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    assert ArtifactValidator().validate(artifact) == []

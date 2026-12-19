@@ -1126,8 +1126,12 @@ def _profile_replay_validation(
 ) -> tuple[DeterministicReplayValidationStatus, list[str]]:
     if profile == "public_replay_package":
         errors: list[str] = []
-        replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", errors)
-        replay_count = len(replay_rows) if replay_rows is not None else None
+        replay_count: int | None
+        try:
+            replay_count = sum(1 for _ in iter_jsonl(artifact_dir / "replay/replay_events.jsonl"))
+        except (ValueError, OSError) as exc:
+            errors.append(f"replay_events.jsonl cannot be read: {exc}")
+            replay_count = None
         replay_manifest_path = artifact_dir / "replay/replay_manifest.json"
         try:
             replay_manifest = json.loads(replay_manifest_path.read_text(encoding="utf-8"))
@@ -1266,26 +1270,19 @@ def _official_action_reconciliation_errors(
     case_id: str | None,
     expected_logical_actions: Any,
 ) -> list[str]:
-    read_errors: list[str] = []
-    trace_rows = _read_jsonl(artifact_dir / "traces/public_trace.jsonl", read_errors)
-    replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", read_errors)
-    receipt_rows = _read_jsonl(
-        artifact_dir / "receipts/provider_receipts.jsonl",
-        read_errors,
-    )
-    if read_errors or trace_rows is None or replay_rows is None or receipt_rows is None:
-        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
+    def joins(member: str) -> list[tuple[Any, Any]]:
+        return [
+            (row.get("logical_action_id"), row.get("successful_attempt_event_id"))
+            for row in iter_jsonl(artifact_dir / member)
+            if (row.get("seat") == evaluated_player
+                and row.get("action_provenance") == "provider_action")
+        ]
 
-    provider_traces = [
-        row
-        for row in trace_rows
-        if row.get("seat") == evaluated_player and row.get("action_provenance") == "provider_action"
-    ]
-    provider_replays = [
-        row
-        for row in replay_rows
-        if row.get("seat") == evaluated_player and row.get("action_provenance") == "provider_action"
-    ]
+    try:
+        provider_traces = joins("traces/public_trace.jsonl")
+        provider_replays = joins("replay/replay_events.jsonl")
+    except (ValueError, OSError):
+        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
     provenance_invalid = (
         not isinstance(expected_logical_actions, int)
         or isinstance(expected_logical_actions, bool)
@@ -1297,24 +1294,31 @@ def _official_action_reconciliation_errors(
     case_id_mismatch = False
 
     receipts_by_event: dict[str, dict[str, Any]] = {}
-    for receipt in receipt_rows:
-        if provider_receipt_validation_errors(receipt):
-            ledger_invalid = True
-            provenance_invalid = True
-        event_id = receipt.get("event_id")
-        if not isinstance(event_id, str) or not event_id or event_id in receipts_by_event:
-            ledger_invalid = True
-            continue
-        receipts_by_event[event_id] = receipt
-        if case_id is not None and receipt.get("case_id") != case_id:
-            ledger_invalid = True
-            case_id_mismatch = True
+    try:
+        for receipt in iter_jsonl(artifact_dir / "receipts/provider_receipts.jsonl"):
+            if provider_receipt_validation_errors(receipt):
+                ledger_invalid = True
+                provenance_invalid = True
+            event_id = receipt.get("event_id")
+            if not isinstance(event_id, str) or not event_id or event_id in receipts_by_event:
+                ledger_invalid = True
+                continue
+            receipts_by_event[event_id] = {
+                key: receipt.get(key) for key in (
+                    "logical_action_id", "seat_id", "active_player", "outcome", "status",
+                    "action_applied", "case_valid_for_scoring",
+                )
+            }
+            if case_id is not None and receipt.get("case_id") != case_id:
+                ledger_invalid = True
+                case_id_mismatch = True
+
+    except (OSError, ValueError):
+        return ["action_provenance_incomplete", "attempt_reconciliation_failed"]
 
     referenced_event_ids: list[str] = []
     trace_join_keys: list[tuple[str, str]] = []
-    for trace in provider_traces:
-        event_id = trace.get("successful_attempt_event_id")
-        logical_action_id = trace.get("logical_action_id")
+    for logical_action_id, event_id in provider_traces:
         if not isinstance(event_id, str) or not isinstance(logical_action_id, str):
             provenance_invalid = True
             continue
@@ -1341,11 +1345,9 @@ def _official_action_reconciliation_errors(
         provenance_invalid = True
         ledger_invalid = True
 
-    replay_join_keys = [
-        (row.get("logical_action_id"), row.get("successful_attempt_event_id"))
-        for row in provider_replays
-    ]
-    if Counter(trace_join_keys) != Counter(replay_join_keys):
+    if any(not isinstance(value, str) for pair in provider_replays for value in pair) or (
+        Counter(trace_join_keys) != Counter(provider_replays)
+    ):
         provenance_invalid = True
 
     applied_success_event_ids = {
@@ -1802,6 +1804,16 @@ def _validate_deterministic_replay(
     artifact_dir: Path,
     manifest: dict[str, Any],
 ) -> tuple[DeterministicReplayValidationStatus, list[str]]:
+    try:
+        return _replay_transitions(artifact_dir, manifest)
+    except (ValueError, OSError) as exc:
+        return DeterministicReplayValidationStatus(status="invalid"), [str(exc)]
+
+
+def _replay_transitions(
+    artifact_dir: Path,
+    manifest: dict[str, Any],
+) -> tuple[DeterministicReplayValidationStatus, list[str]]:
     errors: list[str] = []
     deterministic_metadata_value = manifest.get("deterministic_replay")
     deterministic_metadata = (
@@ -1817,27 +1829,33 @@ def _validate_deterministic_replay(
     ):
         errors.append("deterministic replay version is unsupported")
 
-    auditor_rows = _read_jsonl(artifact_dir / "traces/auditor_trace.jsonl", errors)
-    replay_rows = _read_jsonl(artifact_dir / "replay/replay_events.jsonl", errors)
-    if auditor_rows is None or replay_rows is None:
-        return (
-            DeterministicReplayValidationStatus(status="invalid"),
-            errors,
-        )
+    def transitions() -> Iterator[dict[str, Any]]:
+        for row in iter_jsonl(artifact_dir / "traces/auditor_trace.jsonl"):
+            if row.get("event_type") in ("action", "forfeit"):
+                yield row
 
-    transition_rows = [
-        row for row in auditor_rows if row.get("event_type") in {"action", "forfeit"}
-    ]
-    has_state_snapshots = all(
-        isinstance(row.get("state_before"), dict) and isinstance(row.get("state_after"), dict)
-        for row in transition_rows
-    )
-    if not transition_rows and not required:
+    # Historical traces can omit snapshots. Count and check their format first,
+    # then compare one transition and its two neighbouring public states at a time.
+    action_total = 0
+    has_state_snapshots = True
+    for event in transitions():
+        action_total += 1
+        if not isinstance(event.get("state_before"), dict) or not isinstance(
+            event.get("state_after"), dict
+        ):
+            has_state_snapshots = False
+    replay_path = artifact_dir / "replay/replay_events.jsonl"
+    replay_total = 0
+    last_replay = None
+    for event in iter_jsonl(replay_path):
+        replay_total += 1
+        last_replay = event
+    if not action_total and not required:
         return (
             DeterministicReplayValidationStatus(
                 status="not_recorded",
                 action_event_count=0,
-                replay_event_count=len(replay_rows),
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1847,16 +1865,16 @@ def _validate_deterministic_replay(
             return (
                 DeterministicReplayValidationStatus(
                     status="invalid",
-                    action_event_count=len(transition_rows),
-                    replay_event_count=len(replay_rows),
+                    action_event_count=action_total,
+                    replay_event_count=replay_total,
                 ),
                 errors,
             )
         return (
             DeterministicReplayValidationStatus(
                 status="not_recorded",
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1866,8 +1884,8 @@ def _validate_deterministic_replay(
         return (
             DeterministicReplayValidationStatus(
                 status="invalid",
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
@@ -1882,24 +1900,30 @@ def _validate_deterministic_replay(
             DeterministicReplayValidationStatus(
                 status="invalid",
                 arena_id=arena_id,
-                action_event_count=len(transition_rows),
-                replay_event_count=len(replay_rows),
+                action_event_count=action_total,
+                replay_event_count=replay_total,
             ),
             errors,
         )
 
     _validate_deterministic_replay_counts(
         deterministic_metadata,
-        transition_rows,
-        replay_rows,
+        action_total,
+        replay_total,
         errors,
     )
-    if len(replay_rows) != len(transition_rows) + 1:
+    if replay_total != action_total + 1:
         errors.append("deterministic replay event count does not match action trace length")
-    _validate_score_terminal_matches_last_replay(artifact_dir, manifest, replay_rows, errors)
+    _validate_score_terminal_matches_last_replay(artifact_dir, manifest, last_replay, errors)
 
     previous_state = None
-    for index, row in enumerate(transition_rows):
+    replay = iter_jsonl(replay_path)
+    following = next(replay, None)
+    for index, row in enumerate(transitions()):
+        if len(errors) >= 100:
+            errors.append("further replay errors omitted")
+            break
+        current, following = following, next(replay, None)
         state_before = _arena_state_from_payload(
             row.get("state_before"),
             f"auditor trace event {index} state_before",
@@ -1928,7 +1952,7 @@ def _validate_deterministic_replay(
                 f"auditor trace event {index} state_hash_after does not match state_after"
             )
 
-        _compare_replay_snapshot(replay_rows, index, state_before, errors)
+        _compare_replay_snapshot(current, index, state_before, errors)
         if row.get("event_type") == "forfeit":
             if not state_after.terminal:
                 errors.append(f"auditor trace event {index} forfeit state_after is not terminal")
@@ -1939,7 +1963,7 @@ def _validate_deterministic_replay(
                 errors.append(
                     f"auditor trace event {index} forfeit state_after has no forfeit outcome"
                 )
-            _compare_replay_snapshot(replay_rows, index + 1, state_after, errors)
+            _compare_replay_snapshot(following, index + 1, state_after, errors)
             previous_state = state_after
             continue
 
@@ -1965,7 +1989,7 @@ def _validate_deterministic_replay(
             errors.append(
                 f"auditor trace event {index} state_after payload does not match replayed action"
             )
-        _compare_replay_snapshot(replay_rows, index + 1, computed_state, errors)
+        _compare_replay_snapshot(following, index + 1, computed_state, errors)
         previous_state = state_after
 
     status = "verified" if not errors else "invalid"
@@ -1974,19 +1998,11 @@ def _validate_deterministic_replay(
             status=status,
             verified=not errors,
             arena_id=arena_id,
-            action_event_count=len(transition_rows),
-            replay_event_count=len(replay_rows),
+            action_event_count=action_total,
+            replay_event_count=replay_total,
         ),
         errors,
     )
-
-
-def _read_jsonl(path: Path, errors: list[str]) -> list[dict[str, Any]] | None:
-    try:
-        return list(iter_jsonl(path))
-    except (ValueError, OSError) as exc:
-        errors.append(f"{path.name} cannot be read: {exc}")
-        return None
 
 
 def _artifact_arena_id(
@@ -2012,10 +2028,10 @@ def _artifact_arena_id(
 def _validate_score_terminal_matches_last_replay(
     artifact_dir: Path,
     manifest: dict[str, Any],
-    replay_rows: list[dict[str, Any]],
+    last_replay: dict[str, Any] | None,
     errors: list[str],
 ) -> None:
-    if not replay_rows:
+    if last_replay is None:
         errors.append("deterministic replay has no replay events")
         return
     score_path = artifact_dir / "scores/score.json"
@@ -2028,7 +2044,6 @@ def _validate_score_terminal_matches_last_replay(
         errors.append("scores/score.json must be a JSON object for terminal replay check")
         return
     score_outcome = score.get("outcome")
-    last_replay = replay_rows[-1]
     replay_outcome = last_replay.get("outcome")
     if last_replay.get("terminal") is not True and (
         score.get("match_valid_for_scoring") is True
@@ -2050,17 +2065,17 @@ def _validate_score_terminal_matches_last_replay(
 
 def _validate_deterministic_replay_counts(
     deterministic_metadata: Any,
-    action_rows: list[dict[str, Any]],
-    replay_rows: list[dict[str, Any]],
+    action_total: int,
+    replay_total: int,
     errors: list[str],
 ) -> None:
     if not isinstance(deterministic_metadata, dict):
         return
     action_count = deterministic_metadata.get("action_event_count")
     replay_count = deterministic_metadata.get("replay_event_count")
-    if isinstance(action_count, int) and action_count != len(action_rows):
+    if isinstance(action_count, int) and action_count != action_total:
         errors.append("deterministic replay action_event_count does not match auditor trace")
-    if isinstance(replay_count, int) and replay_count != len(replay_rows):
+    if isinstance(replay_count, int) and replay_count != replay_total:
         errors.append("deterministic replay replay_event_count does not match replay trace")
 
 
@@ -2112,15 +2127,14 @@ def _canonical_equal(left: Any, right: Any) -> bool:
 
 
 def _compare_replay_snapshot(
-    replay_rows: list[dict[str, Any]],
+    replay: dict[str, Any] | None,
     index: int,
     state: Any,
     errors: list[str],
 ) -> None:
-    if index >= len(replay_rows):
+    if replay is None:
         errors.append(f"replay event {index} is missing")
         return
-    replay = replay_rows[index]
     expected = {
         "state_hash": state.state_hash,
         "active_player": state.active_player,
