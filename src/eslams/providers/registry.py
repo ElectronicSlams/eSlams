@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import Any, cast
+from unicodedata import normalize as unicode_normalize
 
 from eslams.hashing import sha256_json
 from eslams.providers.azure import ALIASES
@@ -225,10 +227,12 @@ class ProviderRegistry:
     sources: tuple[str, ...] = ()
 
     def get(self, provider: str, model: str) -> ModelCapabilities | None:
-        return self.models.get((_normalize(provider), model))
+        return self.models.get((_normalize(provider), _model_name(model)))
 
     def resolve(self, provider: str, model: str) -> ModelCapabilities:
-        return self.get(provider, model) or ModelCapabilities.unknown(_normalize(provider), model)
+        return self.get(provider, model) or ModelCapabilities.unknown(
+            _normalize(provider), _model_name(model),
+        )
 
     def list_models(
         self,
@@ -295,13 +299,46 @@ def load_provider_registry_from_paths(
     generated_path: Path,
     overrides_path: Path | None = None,
 ) -> ProviderRegistry:
-    generated = json.loads(generated_path.read_text(encoding="utf-8"))
-    overrides = (
-        json.loads(overrides_path.read_text(encoding="utf-8"))
-        if overrides_path and overrides_path.exists()
-        else {}
-    )
+    generated = read_registry_input(generated_path)
+    overrides = read_registry_input(overrides_path) if overrides_path is not None else {}
     return _registry_from_payloads(generated, overrides)
+
+
+def read_registry_input(path: Path) -> dict[str, Any]:
+    """Validate each local layer independently before applying any overrides."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError("registry input must be an existing, readable UTF-8 JSON file") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("registry input must be a JSON object")
+    validate_registry_rows(payload, _normalize)
+    return payload
+
+
+def validate_registry_rows(
+    payload: dict[str, Any], normalize: Callable[[str], str],
+) -> None:
+    seen: dict[tuple[str, str], int] = {}
+    for section in ("models", "organizations"):
+        rows = payload.get(section, [])
+        if not isinstance(rows, list):
+            raise ValueError(f"registry {section} must be an array")
+        for number, row in enumerate(rows, 1):
+            fields = ("provider", "model") if section == "models" else ("provider",)
+            if not isinstance(row, dict) or any(
+                not isinstance(row.get(field), str) or not row[field].strip()
+                or row[field] != row[field].strip() for field in fields
+            ):
+                raise ValueError(f"invalid identity in {section} row {number}")
+            if section == "organizations":
+                continue
+            if not isinstance(row.get("sources", []), list):
+                raise ValueError(f"invalid sources in models row {number}")
+            key = (normalize(row["provider"]), unicode_normalize("NFC", row["model"]))
+            if key in seen:
+                raise ValueError(f"duplicate canonical identity in rows {seen[key]}, {number}")
+            seen[key] = number
 
 
 def _registry_from_payloads(
@@ -318,10 +355,9 @@ def _registry_from_payloads(
 
     records: dict[tuple[str, str], dict[str, Any]] = {}
     for source in (generated, overrides):
+        validate_registry_rows(source, _normalize)
         for item in source.get("models", []):
-            if not isinstance(item, dict) or not item.get("provider") or not item.get("model"):
-                continue
-            key = (_normalize(str(item["provider"])), str(item["model"]))
+            key = (_normalize(item["provider"]), unicode_normalize("NFC", item["model"]))
             merged = {**records.get(key, {}), **item, "provider": key[0], "model": key[1]}
             records[key] = merged
 
@@ -358,6 +394,11 @@ def _load_package_json(filename: str) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(package.read_text(encoding="utf-8")))
 
 
+def _model_name(value: str) -> str:
+    # Some preflight adapters report a missing model after catalogue lookup.
+    return unicode_normalize("NFC", value) if isinstance(value, str) else value
+
+
 def _normalize(value: str) -> str:
-    normalized = value.strip().lower().replace("_", "-")
+    normalized = unicode_normalize("NFC", value.strip().casefold()).replace("_", "-")
     return PROVIDER_ALIASES.get(normalized, normalized)
