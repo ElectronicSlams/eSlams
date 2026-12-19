@@ -80,7 +80,7 @@ with staged_directory(Path(sys.argv[1])) as staged:
         (staged / "complete.txt").write_text("complete new export")
     assert (output / "complete.txt").read_text() == "complete new export"
     assert not (output / "partial.txt").exists()
-    # Orphaned staging directories remain non-authoritative; no unsafe broad GC.
+    # Only a proven, unlocked private payload can be recovered.
 
 
 def test_archive_and_directory_names_remain_mutually_fenced_and_reusable(tmp_path):

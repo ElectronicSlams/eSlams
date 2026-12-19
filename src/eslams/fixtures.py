@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from eslams.output import staged_file
+from eslams.private_stage import private_stage
 from eslams.runner import RunConfig, Runner
 
 ARTIFACT_FIXTURE_KINDS: tuple[str, ...] = (
@@ -26,7 +26,7 @@ def create_artifact_fixture(kind: str, output_path: Path, *, overwrite: bool = F
     # Runner owns every output and latest pointer under this private root.
     # The filename is independent of the portable internal run id.
     with staged_file(output_path, overwrite=overwrite) as staged, \
-            tempfile.TemporaryDirectory(prefix="eslams-fixture-") as temporary:
+            private_stage() as temporary:
         run_id = "fixture_" + kind.replace("-", "_")
         config = RunConfig(
             arena_id="tic-tac-toe",
@@ -35,7 +35,7 @@ def create_artifact_fixture(kind: str, output_path: Path, *, overwrite: bool = F
             seed=1,
             max_turns=9,
             run_id=run_id,
-            output_dir=Path(temporary),
+            output_dir=temporary,
             archive=True,
             verification_level="Official Fixture" if kind.startswith("official")
             else "Local Fixture",

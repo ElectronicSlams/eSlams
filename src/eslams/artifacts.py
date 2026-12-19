@@ -10,7 +10,6 @@ import json
 import os
 import shutil
 import stat
-import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -45,6 +44,7 @@ from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
+from eslams.private_stage import private_stage
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
@@ -669,10 +669,8 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
             ownership.enter_context(output_lock(lock))
         for raw in paths:
             _check_artifact_destination(raw, overwrite=overwrite)
-        with tempfile.TemporaryDirectory(
-            prefix=".eslams-artifact-", dir=paths[0].resolve().parent
-        ) as name:
-            yield Path(name)
+        with private_stage(paths[0].resolve().parent) as staged:
+            yield staged
 
 def _install_artifact_outputs(outputs: list[tuple[Path, Path]], *, overwrite: bool) -> None:
     # Each installed path is complete. A directory and ZIP cannot be renamed in
@@ -759,8 +757,8 @@ def open_artifact(path: Path) -> Iterator[Path]:
         _artifact_file_paths(artifact_dir)
         yield artifact_dir
     finally:
-        if cleanup:
-            shutil.rmtree(artifact_dir, ignore_errors=True)
+        if cleanup is not None:
+            cleanup.close()
 
 
 def read_member(path: Path, member: str) -> bytes:
@@ -835,8 +833,8 @@ class ArtifactValidator:
             normalized_profile = _normalize_validation_profile(profile, artifact_dir)
             return self._validate_dir(artifact_dir, normalized_profile, path.resolve())
         finally:
-            if cleanup:
-                shutil.rmtree(artifact_dir, ignore_errors=True)
+            if cleanup is not None:
+                cleanup.close()
 
     def _validate_dir(
         self,
@@ -2566,18 +2564,15 @@ def _confine_artifact_member(artifact_dir: Path, rel: str) -> tuple[Path | None,
     return current, None
 
 
-def _materialize(path: Path) -> tuple[Path, bool]:
+def _materialize(path: Path) -> tuple[Path, ExitStack[bool | None] | None]:
     path = path.resolve()
     if path.is_dir():
-        return path, False
+        return path, None
     if not path.is_file():
         raise FileNotFoundError(path)
     if zipfile.is_zipfile(path):
-        tmp = Path(tempfile.mkdtemp(prefix=f"{path.stem}.validate."))
-        try:
+        with ExitStack() as cleanup:
+            tmp = cleanup.enter_context(private_stage())
             extract_archive(path, tmp)
-        except BaseException:
-            shutil.rmtree(tmp)
-            raise
-        return tmp, True
+            return tmp, cleanup.pop_all()
     raise ValueError(f"not an artifact directory or ZIP archive: {path}")

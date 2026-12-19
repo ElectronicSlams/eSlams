@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
 from eslams.output_lock import output_lock
+from eslams.private_stage import private_stage
 
 
 @contextmanager
@@ -34,10 +34,7 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     _require_new_destination(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     lock = destination.with_name(f".{destination.name}.eslams-output.lock")
-    with output_lock(lock), tempfile.TemporaryDirectory(
-        prefix=f".{destination.name}.eslams-output-", dir=destination.parent
-    ) as temporary:
-        staged = Path(temporary)
+    with output_lock(lock), private_stage(destination.parent) as staged:
         yield staged
         _require_new_destination(destination)
         staged.rename(destination)
@@ -72,10 +69,9 @@ def staged_file(
     if not overwrite:
         _require_new_destination(destination, kind="file")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".eslams-output-", dir=destination.parent)
-    os.close(descriptor)
-    temporary = Path(name)
-    try:
+    with private_stage(destination.parent) as stage:
+        temporary = stage / "file"
+        temporary.touch(mode=0o600, exist_ok=False)
         yield temporary
         if output.is_symlink():
             raise ValueError("output file must not be a symlink")
@@ -84,8 +80,6 @@ def staged_file(
         else:
             # Linking the completed file cannot replace a concurrent writer.
             os.link(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def write_text_file(

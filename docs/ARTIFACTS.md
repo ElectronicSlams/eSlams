@@ -27,6 +27,18 @@ restores replaced artifacts. Directory and ZIP installation are separate
 filesystem operations; this is not a transaction across both paths. Existing
 archives remain readable until replacement. A forced process kill or power loss
 can leave hidden staging/backup files, which are never named as completed runs.
+Core holds a private staging lease outside each uncommitted payload. The
+next stage in the same directory checks for interrupted work. On POSIX with
+advisory locks and descriptor-safe removal, Core recovers only an unlocked
+payload with a matching owner, device and inode in an owner-controlled or
+sticky directory. This covers local run, validation, fixture, replay and
+publication stages. It does not remove persistent output guards or backups.
+
+A warning reports possible older or unverifiable stages. On Windows and
+other filesystems without safe recovery, inspect them manually. Check for
+active writers, confirm ownership and keep the contents private. Never
+infer abandonment from a staging filename, age or process ID alone.
+
 Archive members use the fixed ZIP timestamp 1980-01-01; actual run time remains
 in the manifest. Filesystem enumeration errors never produce a successful empty
 archive. Expanded artifacts reject symlink and special-file members.
