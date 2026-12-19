@@ -98,7 +98,9 @@ def test_public_requests_are_normalized_before_identity(tmp_path):
     assert first == create(models=["mock:b", "gemini:x", "mock:b"])
     assert first != create(models=["google:y", "mock:b"])
     validate_plan(first)
-    assert create() == create(models=[])
+    assert create()["case_count_expected"] == 1
+    with pytest.raises(ValueError, match="models cannot be empty"):
+        create(models=[])
     for fields in [{"budget": 10}, {"budget": float("inf")}, {"models": ["mock:a;mock:b"]}]:
         with pytest.raises(ValueError):
             create(**fields)

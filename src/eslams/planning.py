@@ -113,6 +113,8 @@ def public_match_plan(*, request_path: Path, shard_count: int = 1) -> dict[str, 
         raise ValueError("public match request requires an arena_id")
     if request.keys() - {"arena_id", "models"}:
         raise ValueError("public match requests support only arena_id and models")
+    if "models" in request and request["models"] == []:
+        raise ValueError("public match models cannot be empty. Omit models for a local case.")
     return _public_plan(request["arena_id"], request.get("models", []), shard_count)
 
 

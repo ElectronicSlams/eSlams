@@ -442,8 +442,8 @@ eslams plan public-match --request request.json --json
 ```
 
 A public-match request contains `arena_id` and optionally `models`, a list of
-exact `provider:model` strings. An empty or omitted list selects the local
-case. Commas separate battlefield references on the CLI. Model IDs may
+exact `provider:model` strings. Omit the field to select a local case.
+An explicitly empty list is an input error. Commas separate battlefield references on the CLI. Model IDs may
 include a route suffix such as `:free`, but may not contain whitespace,
 control characters, quotes, semicolons or pipes. The planner checks adapter
 and model support, preserves the requested model spelling and the regional
