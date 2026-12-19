@@ -455,7 +455,15 @@ models and arenas, expected case count, shard rows, environment variable names,
 output references, and policy ids.
 
 Resume checkpoints are keyed by case id, artifact digest, model id, suite
-fingerprint, runner version, and plan hash. Progress events are JSONL rows with
+fingerprint, runner version, and plan hash. Store one record per case.
+Use complete `sha256:` digests with 64 lowercase hexadecimal digits for the
+artifact, suite and plan. Obtain the artifact digest from the validator’s
+`archive_sha256` field. The CLI resolves relative paths from the checkpoint
+directory. A skip requires a completed, valid record and a current, valid
+archive or expanded artifact with the same digest. Missing, moved or
+unverifiable artifacts require rerunning the case.
+
+Progress events are JSONL rows with
 current case, total cases, completed/failed/skipped counts, case rate, provider
 latency rolling stats, and estimated remaining time.
 

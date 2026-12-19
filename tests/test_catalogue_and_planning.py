@@ -15,10 +15,12 @@ from eslams.eval_runtime import (
     should_skip_case,
     write_resume_checkpoint,
 )
+from eslams.hashing import sha256_file, sha256_json
 from eslams.planning import official_plan
 from eslams.providers import load_provider_registry
 from eslams.public_catalogue import PUBLIC_CATEGORY_LABELS, PUBLIC_GAME_CATALOGUE_BY_ID
 from eslams.rendering import renderer_vocabulary_hash, renderer_vocabulary_rows
+from eslams.runner import RunConfig, Runner
 
 
 def test_catalogue_exports_games_models_and_availability_rows():
@@ -135,9 +137,12 @@ def test_resume_checkpoint_requires_full_invariant_match(tmp_path: Path):
         arenas=["tic-tac-toe"],
         shard_count=1,
     )
+    run = Runner().run(RunConfig(
+        arena_id="tic-tac-toe", run_id="case-1", output_dir=tmp_path / "runs", archive=True,
+    ))
     invariant = ResumeInvariant(
         case_id="case-1",
-        artifact_digest="artifact-digest",
+        artifact_digest=sha256_file(run.artifact_path),
         model_id="openai:gpt-test",
         suite_fingerprint=plan["suite_fingerprint"],
         runner_version=plan["runner_version"],
@@ -152,7 +157,7 @@ def test_resume_checkpoint_requires_full_invariant_match(tmp_path: Path):
     assert should_skip_case(checkpoint, invariant) is True
     changed_artifact = ResumeInvariant(
         case_id=invariant.case_id,
-        artifact_digest="different-artifact",
+        artifact_digest=sha256_json("different-artifact"),
         model_id=invariant.model_id,
         suite_fingerprint=invariant.suite_fingerprint,
         runner_version=invariant.runner_version,
@@ -242,9 +247,12 @@ def test_cli_plan_progress_and_resume_check(tmp_path: Path, capsys):
     )
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
+    run = Runner().run(RunConfig(
+        arena_id="tic-tac-toe", run_id="case-1", output_dir=tmp_path / "runs", archive=True,
+    ))
     invariant = ResumeInvariant(
         case_id="case-1",
-        artifact_digest="artifact-digest",
+        artifact_digest=sha256_file(run.artifact_path),
         model_id="openai:gpt-test",
         suite_fingerprint=plan["suite_fingerprint"],
         runner_version=plan["runner_version"],
