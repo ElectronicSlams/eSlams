@@ -510,3 +510,7 @@ support historical traces, then reads each auditor transition alongside its two
 neighboring replay states. Official reconciliation retains only the fields
 needed to join action and attempt records. Reports stop after 100 accumulated
 transition errors. The CLI returns an invalid report on a record limit.
+
+Publication validation hashes the four JSONL projections incrementally using
+the original canonical JSON ordering. It retains up to 10,000 proof rows
+and 8 MiB of encoded proof data for replay reconciliation.

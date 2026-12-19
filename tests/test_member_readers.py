@@ -199,3 +199,23 @@ def test_plain_artifact_does_not_load_complete_auditor_trace(artifact, monkeypat
 
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     assert ArtifactValidator().validate(artifact) == []
+
+
+def test_projection_rows_have_the_same_canonical_digest(tmp_path, monkeypatch):
+    from eslams.hashing import sha256_json
+    from eslams.publication_export import _PROJECTIONS, _projection_hash_and_proofs
+
+    rows = {}
+    for key, filename in _PROJECTIONS.items():
+        rows[key] = [{"label": "one\u2028two", "seat": 2}, {"seat": 1, "label": "é"}]
+        (tmp_path / filename).write_text(
+            "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows[key]),
+            encoding="utf-8",
+        )
+    errors = []
+    digest, proofs = _projection_hash_and_proofs(tmp_path, errors)
+    assert errors == [] and digest == sha256_json(rows)
+    assert proofs == rows["proof_rows"]
+    monkeypatch.setattr("eslams.publication_export._MAX_PROOF_ROWS", 1)
+    _projection_hash_and_proofs(tmp_path, errors)
+    assert any("proof index exceeds" in error for error in errors)
