@@ -30,7 +30,7 @@ PUBLIC_EXPORT_MEMBERS: tuple[str, ...] = (
 def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
     """Export a no-secret public replay package directory."""
 
-    with staged_directory(output_dir, sources=[artifact_path]) as staged:
+    with staged_directory(output_dir, sources=[artifact_path], public=True) as staged:
         _export_public_replay(artifact_path, staged)
     return output_dir.resolve()
 
@@ -47,8 +47,11 @@ def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
             if not source.exists():
                 continue
             target = output_dir / member
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            # Only bytes belong to the public contract. Source permissions, times
+            # and extended attributes stay private to the source filesystem.
+            target.touch(mode=0o644, exist_ok=False)
+            shutil.copyfile(source, target)
     _ensure_display_frames(output_dir)
     files = _file_entries(output_dir)
     optional_files = _optional_file_rows(output_dir)
@@ -86,13 +89,13 @@ def validate_public_replay(path: Path) -> dict[str, Any]:
 def create_uploaded_smoke_fixture(output_dir: Path) -> Path:
     """Create a minimal uploaded replay package fixture."""
 
-    with staged_directory(output_dir) as staged:
+    with staged_directory(output_dir, public=True) as staged:
         _write_uploaded_smoke_fixture(staged)
     return output_dir.resolve()
 
 
 def _write_uploaded_smoke_fixture(output_dir: Path) -> None:
-    (output_dir / "replay").mkdir(parents=True)
+    (output_dir / "replay").mkdir(mode=0o755, parents=True)
     replay_event = {
         "schema_version": "eslams.replay.public.v1",
         "event_id": "uploaded-smoke:replay:000000",
@@ -172,12 +175,14 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.touch(mode=0o644, exist_ok=False)
     path.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.touch(mode=0o644, exist_ok=False)
     path.write_text(
         "".join(canonical_json(row) + "\n" for row in rows), encoding="utf-8", newline="\n"
     )

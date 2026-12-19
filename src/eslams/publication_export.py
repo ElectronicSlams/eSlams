@@ -21,7 +21,7 @@ from eslams.contracts.versions import (
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
-from eslams.public_replay import export_public_replay, validate_public_replay
+from eslams.public_replay import _export_public_replay, validate_public_replay
 
 PUBLICATION_KINDS = ("official-proof", "battlefield-sample", "uploaded-replay")
 REQUIRED_BUNDLE_FILES: tuple[str, ...] = (
@@ -46,7 +46,7 @@ def export_publication_bundle(
     plan_path: Path | None = None,
 ) -> Path:
     sources = [path for path in (artifacts_dir, artifact, plan_path) if path is not None]
-    with staged_directory(output_dir, sources=sources) as staged:
+    with staged_directory(output_dir, sources=sources, public=True) as staged:
         _export_publication_bundle(
             kind=kind,
             output_dir=staged,
@@ -94,7 +94,11 @@ def _export_publication_bundle(
         validation = ArtifactValidator().validate_report(artifact_path, profile="auto")
         identity = str(validation.artifact_id).removeprefix("sha256:")
         public_dir = output_dir / "public_replays" / f"{index:05d}_{identity}"
-        export_public_replay(artifact_path, public_dir)
+        # The outer bundle owns this private stage. A second output lock here
+        # would itself be hashed and published as a replay object.
+        public_dir.parent.mkdir(mode=0o755, exist_ok=True)
+        public_dir.mkdir(mode=0o755)
+        _export_public_replay(artifact_path, public_dir)
         public_manifest = extract_public_manifest(artifact_path)
         if public_manifest:
             public_manifest_rows.append(public_manifest)
@@ -366,12 +370,14 @@ def _object_manifest(output_dir: Path) -> list[dict[str, Any]]:
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.touch(mode=0o644, exist_ok=False)
     path.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.touch(mode=0o644, exist_ok=False)
     path.write_text(
         "".join(canonical_json(row) + "\n" for row in rows), encoding="utf-8", newline="\n"
     )

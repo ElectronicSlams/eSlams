@@ -252,4 +252,4 @@ def render_native_replay(path: Path, output: Path) -> Path:
         "<th>Unit</th><th>Type</th><th>Public details</th></tr></thead><tbody>"
         + "".join(rows) + "</tbody></table></main>\n"
     )
-    return write_text_file(output, text, sources=[path])
+    return write_text_file(output, text, sources=[path], public=True)
