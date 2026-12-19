@@ -1,6 +1,7 @@
 """Strict member checks use local records with no external provider activity."""
 
 import errno
+import io
 import json
 
 import pytest
@@ -14,7 +15,7 @@ from eslams.artifacts import (
 )
 from eslams.cli import main
 from eslams.contracts.provider import provider_receipt_validation_errors
-from eslams.json_input import MAX_JSON_DEPTH, iter_jsonl, strict_json
+from eslams.json_input import MAX_JSON_DEPTH, InputTooLarge, iter_jsonl, read_json, strict_json
 from eslams.runner import RunConfig, Runner
 
 
@@ -219,3 +220,21 @@ def test_projection_rows_have_the_same_canonical_digest(tmp_path, monkeypatch):
     monkeypatch.setattr("eslams.publication_export._MAX_PROOF_ROWS", 1)
     _projection_hash_and_proofs(tmp_path, errors)
     assert any("proof index exceeds" in error for error in errors)
+
+
+def test_json_input_requests_only_bounded_chunks(tmp_path, monkeypatch):
+    sizes = []
+    raw = b'{"label":"' + (b"a" * 65536) + b'"}'
+    path = tmp_path / "example.json"
+
+    class Reader(io.BytesIO):
+        def read(self, size=-1):
+            sizes.append(size)
+            return super().read(size)
+
+    monkeypatch.setattr(type(path), "open", lambda self, mode: Reader(raw))
+    assert read_json(path)["label"] == "a" * 65536
+    assert len(sizes) >= 2 and max(sizes) <= 65536
+    assert read_json(path, max_bytes=len(raw)) == json.loads(raw)
+    with pytest.raises(InputTooLarge):
+        read_json(path, max_bytes=len(raw) - 1)

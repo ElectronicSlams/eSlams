@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 from collections.abc import Iterator
@@ -68,12 +69,18 @@ class InputTooLarge(ValueError):
 
 
 def read_json(path: Path, *, max_bytes: int = 64 * 1024 * 1024) -> Any:
+    if max_bytes < 0:
+        raise ValueError("max_bytes must be nonnegative")
+    # BufferedReader.read(limit) can allocate the full allowance even for a
+    # tiny sidecar. Request only one chunk at a time and count bytes read.
+    buffer = io.BytesIO()
     with path.open("rb") as stream:
-        raw = stream.read(max_bytes + 1)
-    if len(raw) > max_bytes:
-        raise InputTooLarge(f"{path.name} exceeds the {max_bytes}-byte limit")
+        while chunk := stream.read(min(64 * 1024, max_bytes + 1 - buffer.tell())):
+            if buffer.tell() + len(chunk) > max_bytes:
+                raise InputTooLarge(f"{path.name} exceeds the {max_bytes}-byte limit")
+            buffer.write(chunk)
     try:
-        return strict_json(raw)
+        return strict_json(buffer.getvalue())
     except ValueError as exc:
         raise ValueError(f"{path.name} is invalid JSON: {exc}") from exc
 
