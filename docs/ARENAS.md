@@ -147,6 +147,14 @@ booleans. Zero, negative integers and large integers are supported. JSON/session
 callers must send an integer, rather than a string or floating-point seed. The
 seed metadata and RNG commitment remain constant after actions.
 
+Arenas using the Python gameplay RNG and the built-in random agent preserve
+the sign of integer inputs. For an RNG input `s`, the interval
+`0 <= s < 2**256` keeps its existing stream. Negative integers map to
+`2**256 + 2*(-s-1)` and larger nonnegative inputs to
+`2**256 + 2*(s-2**256) + 1`. This mapping applies after any game-specific
+offset or pairing. Different inputs can still yield the same game outcome.
+Use the recorded arena and agent versions to replay earlier runs.
+
 ## Corrected standard rule boundaries
 
 Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and

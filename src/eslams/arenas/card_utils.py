@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import random
+from eslams.arena import seeded_random
 
 RANKS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
 SUITS = ("C", "D", "H", "S")
@@ -10,7 +10,7 @@ SUITS = ("C", "D", "H", "S")
 
 def standard_deck(seed: int, *, ranks: tuple[str, ...] = RANKS) -> list[str]:
     cards = [f"{rank}{suit}" for suit in SUITS for rank in ranks]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 

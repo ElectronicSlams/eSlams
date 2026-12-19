@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import random
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from eslams.arena import Arena, validate_seed
+from eslams.arena import Arena, seeded_random, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
@@ -27,7 +26,7 @@ class MahjongArena(Arena):
     """Two-deck, four-player draw-discard Mahjong adapter."""
 
     id = "mahjong"
-    version = "1.0.0"
+    version = "1.0.1"
     players = MAHJONG_PLAYERS
     action_schema = {
         "type": "string",
@@ -138,7 +137,7 @@ class DouDizhuArena(Arena):
     """Three-player Dou Dizhu shedding adapter with legal combination safety."""
 
     id = "dou-dizhu"
-    version = "1.0.0"
+    version = "1.0.1"
     players = DOU_DIZHU_PLAYERS
     action_schema = {
         "type": "string",
@@ -285,7 +284,7 @@ class BridgeArena(Arena):
     """Four-player contract-bridge play-phase adapter."""
 
     id = "bridge"
-    version = "1.0.0"
+    version = "1.0.1"
     players = BRIDGE_PLAYERS
     action_schema = {
         "type": "string",
@@ -445,7 +444,7 @@ def _hidden_state(
 
 def _standard_deck(seed: int) -> list[str]:
     cards = [f"{rank}{suit}" for suit in BRIDGE_SUITS for rank in BRIDGE_RANKS]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 
@@ -456,7 +455,7 @@ def _mahjong_wall(seed: int) -> list[str]:
         for value in range(1, 10)
         for _ in range(4)
     ]
-    random.Random(seed).shuffle(tiles)
+    seeded_random(seed).shuffle(tiles)
     return tiles
 
 
@@ -535,7 +534,7 @@ def _all_players_at_base_count(hands: dict[str, list[str]], expected: int) -> bo
 def _dou_dizhu_deck(seed: int) -> list[str]:
     cards = [f"{rank}{suit}" for suit in CARD_SUITS for rank in CARD_RANKS]
     cards.extend(["BJ", "RJ"])
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 

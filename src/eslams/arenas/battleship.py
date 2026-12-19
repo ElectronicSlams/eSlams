@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import random
 from typing import Any
 
-from eslams.arena import Arena, validate_seed
+from eslams.arena import Arena, seeded_random, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
@@ -15,7 +14,7 @@ SHIP_COUNT = 3
 
 class BattleshipArena(Arena):
     id = "battleship"
-    version = "1.1.0"
+    version = "1.1.1"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -133,7 +132,7 @@ class BattleshipArena(Arena):
 
 def _ship_layout(seed: int) -> dict[str, list[str]]:
     cells = [f"{row},{col}" for row in range(GRID_SIZE) for col in range(GRID_SIZE)]
-    rng = random.Random(seed)
+    rng = seeded_random(seed)
     player_1 = sorted(rng.sample(cells, SHIP_COUNT))
     player_2 = sorted(rng.sample(cells, SHIP_COUNT))
     return {"player_1": player_1, "player_2": player_2}
