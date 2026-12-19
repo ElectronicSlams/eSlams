@@ -129,12 +129,21 @@ hidden until the arena reveal phase.
 
 ## Compact Hanabi cooperative rules
 
-Hanabi 1.1.0 uses two colors, three ranks and four copies of each card, with two
-controlled seats sharing the same normalized team score. It is a compact variant,
-not the complete commercial deck. `winner` is always null; `team_success` indicates
-perfect fireworks. The last draw starts exactly one further turn for each seat,
-and discards are illegal while all eight clues are available. These timing and
-clue rules follow the [publisher rulebook](https://cdn.svc.asmodee.net/production-asmodeees/uploads/2023/06/Hanabi_Reglamento_ES.pdf).
+Hanabi 1.2.0 keeps the 12-card deal from 1.1.0. There are two copies
+of each rank (1 to 3) in each of two colors. Two teammates start with
+four cards each, leaving four cards in the deck. The last draw starts one
+more turn for each player.
+
+A hint must identify every matching card in the partner's hand and must
+match at least one card. Discarding or completing a rank-three stack
+restores one clue, up to eight. Discarding at eight clues is illegal.
+See the [publisher rulebook](https://cdn.svc.asmodee.net/production-asmodeees/uploads/2023/06/Hanabi_Reglamento_ES.pdf)
+for the full game's clue and final-round rules.
+
+In this compact scoring system, a third misplay ends the game with a team
+score of zero. The board still shows the stacks reached. Other finishes
+score the sum of the stack heights, normalized by six for both seats.
+`winner` is always null and `team_success` indicates perfect fireworks.
 
 Shogi 1.0.1 corrects the initial bishop/rook files and applies own-king safety to
 moves and drops, consistent with the [Japan Shogi Association's check rules](https://www.shogi.or.jp/knowledge/shogi/04.php). Xiangqi 1.0.1 also checks general
