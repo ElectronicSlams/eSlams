@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
-import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -1470,12 +1470,24 @@ def _run_registry_update(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    command = [sys.executable, str(script), "--output", str(args.output)]
+    # Run the checkout's updater in this command. It must not outlive an
+    # interrupted CLI or inherit a second set of open output streams.
+    spec = importlib.util.spec_from_file_location("_eslams_registry_update", script)
+    if spec is None or spec.loader is None:
+        raise ValueError("cannot load provider registry updater")
+    updater = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(updater)
+    command = ["--output", str(args.output)]
     if args.providers:
         command.extend(["--providers", args.providers])
     if args.skip_public:
         command.append("--skip-public")
-    return subprocess.call(command)
+    try:
+        status = updater.main(command)
+    except SystemExit as stop:
+        # Keep the previous public CLI return value on updater usage errors.
+        status = stop.code
+    return status if type(status) is int and 0 <= status <= 255 else 1
 
 
 def _provider_agent(
