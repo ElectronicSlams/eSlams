@@ -273,6 +273,15 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "cribbage":
+        help_payload = replace(
+            help_payload,
+            objective="Discard two of six cards to the crib before the starter is revealed.",
+            turn_rules=("The nondealer discards first. Reveal the starter after both discards.",),
+            scoring_summary="Score the retained hands. The dealer also scores the crib and "
+                            "gets two points for a Jack starter.",
+            hidden_info_summary="The first discard pair and starter stay hidden until the show.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,

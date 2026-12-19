@@ -149,7 +149,10 @@ seed metadata and RNG commitment remain constant after actions.
 
 ## Corrected standard rule boundaries
 
-Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and
+Cribbage 1.2.0 keeps the starter face down until both seats have discarded.
+The dealer sees the number of cards put into the crib, but the first pair
+stays hidden until the show. A Jack starter gives the dealer two points
+for his heels. The show counts ace-low runs with physical-card multiplicity, nobs and
 hand/crib flushes according to the [ACC show scoring chart](https://www.cribbage.org/NewSite/rules/rulebook_2025.pdf).
 It remains a single-hand compact discard/show variant without pegging or a
 121-point match. Seeds `2n` and `2n+1` use the same deal with opposite dealers;
