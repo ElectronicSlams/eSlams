@@ -8,8 +8,9 @@ import hmac
 import json
 import logging
 import os
+import threading
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import perf_counter_ns
 from typing import Any
 
@@ -307,6 +308,32 @@ def _session_max_age_seconds() -> int:
     return parsed
 
 
+class _SessionExpiryClock:
+    """Keep verified snapshot expiry decisions monotone within a worker."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._anchor: tuple[datetime, int] | None = None
+        self._latest: datetime | None = None
+
+    def after_fork(self) -> None:
+        self._lock = threading.Lock()
+
+    def read(self, wall: datetime, tick_ns: int) -> datetime:
+        with self._lock:
+            if self._anchor is None:
+                self._anchor = wall, tick_ns
+            start, first_ns = self._anchor
+            elapsed = timedelta(microseconds=max(0, tick_ns - first_ns) // 1000)
+            self._latest = max(wall, start + elapsed, self._latest or start)
+            return self._latest
+
+
+_expiry_clock = _SessionExpiryClock()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_expiry_clock.after_fork)
+
+
 def _reject_untrusted_session_signature(signature: dict[str, str]) -> None:
     key_id = signature.get("keyId", "")
     if key_id == "development-unconfigured" and not _development_session_secret_allowed():
@@ -332,8 +359,11 @@ def _reject_untrusted_session_signature(signature: dict[str, str]) -> None:
             message="arena session secret is not configured",
             diagnostics={"signature_status": "secret_unavailable"},
         ) from exc
-    age = (datetime.now(timezone.utc) - signed_at).total_seconds()
-    if age > max_age or age < -_MAX_CLOCK_SKEW_SECONDS:
+    wall = datetime.now(timezone.utc)
+    expires_now = _expiry_clock.read(wall, perf_counter_ns())
+    age = (expires_now - signed_at).total_seconds()
+    # Keep future issue times subject to the actual wall-clock skew limit.
+    if age > max_age or (signed_at - wall).total_seconds() > _MAX_CLOCK_SKEW_SECONDS:
         raise SessionStateEnvelopeError(
             reason="session_state_signature_invalid",
             message="session_state envelope signature is expired",

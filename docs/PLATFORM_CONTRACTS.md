@@ -524,6 +524,18 @@ empty, short, or development-constant secret fails closed, including when
 `ESLAMS_ENV` is unset. Set a secret of at least 32 characters in every
 runner or container that creates or steps live Arena sessions. Signatures
 older than `ESLAMS_ARENA_SESSION_MAX_AGE_SECONDS` (default 86400) are rejected.
+Within one worker, the expiry check remembers the latest observed time and
+also counts elapsed time on a monotonic clock. Clock corrections may
+temporarily make new snapshots unavailable. This state is local to the
+process and does not provide revocation across workers or restarts.
+
+The stateless transport permits repeated reads and steps from a valid
+snapshot. The runner supports restoring one under a different session ID.
+Closing an in-memory session releases its ID. It does not revoke separately
+held snapshots. A host requiring a single authoritative line of play must
+retain the current revision, reject superseded writes atomically, and
+enforce closure in its own durable session store.
+
 `ESLAMS_ARENA_SESSION_ALLOW_DEVELOPMENT_SECRET=1` is a local opt-in and is
 ignored when `ESLAMS_ENV` is `production`, `prod`, or `staging`. Do not log the
 secret. Platform must not forward the envelope to browsers or public streams.
