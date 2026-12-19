@@ -399,6 +399,14 @@ class Runner:
             else:
                 receipt = _last_provider_receipt(agent)
                 attempt_receipts = _provider_attempt_receipts(agent, fallback=receipt)
+            if not _valid_attempt_indexes(attempt_receipts):
+                markers.extend(["agent_error", "provider_response_schema_mismatch", "no_action"])
+                response = ActResponse(action=None, metadata={
+                    "error_kind": "provider_response_schema_mismatch",
+                    "error": "attempt_index must start at 1 and increase without gaps",
+                })
+                receipt = None
+                attempt_receipts = []
             if attempt_receipts:
                 provider_status[player_id] = _provider_receipt_status(attempt_receipts[-1])
                 enriched_receipts = _enrich_attempt_receipts(
@@ -955,6 +963,18 @@ def _provider_attempt_receipts(
     return [fallback] if fallback is not None else []
 
 
+def _valid_attempt_indexes(rows: list[dict[str, Any]]) -> bool:
+    if not isinstance(rows, list):
+        return False
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            return False
+        value = row.get("attempt_index", row.get("attempt", index))
+        if type(value) is not int or value != index:
+            return False
+    return True
+
+
 def _enrich_attempt_receipts(
     receipts: list[dict[str, Any]],
     *,
@@ -1026,7 +1046,13 @@ def _enrich_attempt_receipts(
             "status": "completed" if receipt.get("outcome") == "ok" else "failed",
             "action_applied": False,
             "case_valid_for_scoring": False,
-            "latency_ms": receipt.get("latency_ms") or latency_ms,
+            # A remote batch may omit attempt timing. The turn clock can only
+            # stand in for a single attempt. Preserve a measured zero.
+            "latency_ms": (
+                receipt.get("latency_ms")
+                if receipt.get("latency_ms") is not None or len(receipts) > 1
+                else latency_ms
+            ),
             "reasoning_included_in_output": (
                 receipt.get("usage", {}).get("reasoning_included_in_output")
                 if isinstance(receipt.get("usage"), dict)
