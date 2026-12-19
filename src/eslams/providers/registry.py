@@ -224,6 +224,12 @@ class ProviderRegistry:
     generated_at: str | None = None
     sources: tuple[str, ...] = ()
 
+    def knows_provider(self, provider: str) -> bool:
+        normalized = _normalize(provider)
+        return normalized in self.organizations or any(
+            key[0] == normalized for key in self.models
+        )
+
     def get(self, provider: str, model: str) -> ModelCapabilities | None:
         return self.models.get((_normalize(provider), model))
 
