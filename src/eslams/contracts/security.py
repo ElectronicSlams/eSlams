@@ -14,6 +14,7 @@ from eslams.nonce_store import NonceStore
 
 DEFAULT_SIGNATURE_ALGORITHM = "hmac-sha256"
 MIN_HMAC_SECRET_LENGTH = 32
+SEED_DERIVATION_VERSION = "eslams-seed/v2"
 RUNNER_REQUEST_SECRET_ENV = "ESLAMS_RUNNER_REQUEST_SECRET"
 RUNNER_REQUEST_KEY_ID_ENV = "ESLAMS_RUNNER_REQUEST_KEY_ID"
 RUNNER_REQUEST_SECRET_PREVIOUS_ENV = "ESLAMS_RUNNER_REQUEST_SECRET_PREVIOUS"
@@ -35,12 +36,14 @@ class DerivedSeed:
     seed: int
     mode: str
     commitment: str
+    derivation_version: str = SEED_DERIVATION_VERSION
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "seed": self.seed,
             "mode": self.mode,
             "commitment": self.commitment,
+            "derivation_version": self.derivation_version,
         }
 
 
@@ -54,23 +57,38 @@ def derive_seed(
 ) -> DerivedSeed:
     """Derive a deterministic integer seed with fail-closed production semantics."""
 
-    if secret:
-        material = f"{namespace}:{public_seed}".encode()
-        digest = hmac.new(secret.encode(), material, hashlib.sha256).hexdigest()
-        return DerivedSeed(
-            seed=_seed_from_digest(digest),
-            mode="secret_hmac_sha256",
-            commitment=sha256_text(f"{namespace}:{public_seed}:{digest}"),
-        )
-    if production:
-        raise SeedDerivationError("production seed derivation requires a secret")
-    if not allow_development_fallback:
-        raise SeedDerivationError("development seed fallback must be explicitly enabled")
-    digest = hashlib.sha256(f"development:{namespace}:{public_seed}".encode()).hexdigest()
+    if type(production) is not bool or type(allow_development_fallback) is not bool:
+        raise SeedDerivationError("seed policy flags must be booleans")
+    if type(namespace) is not str or not namespace.strip():
+        raise SeedDerivationError("seed namespace must be a nonblank string")
+    if type(public_seed) not in (int, str):
+        raise SeedDerivationError("public seed must be an integer or a string")
+
+    if secret is None:
+        if production:
+            raise SeedDerivationError("production seed derivation requires a secret")
+        if not allow_development_fallback:
+            raise SeedDerivationError("development seed fallback must be explicitly enabled")
+        mode = "development_public_fallback"
+    else:
+        if (type(secret) is not str or not secret or secret != secret.strip()
+                or (production and len(secret) < MIN_HMAC_SECRET_LENGTH)):
+            raise SeedDerivationError("invalid seed derivation secret")
+        mode = "secret_hmac_sha256"
+
+    fields = [SEED_DERIVATION_VERSION, mode, namespace, public_seed]
+    try:
+        material = canonical_json(fields).encode("utf-8")
+        if secret is None:
+            digest = hashlib.sha256(material).digest()
+        else:
+            digest = hmac.digest(secret.encode("utf-8"), material, "sha256")
+    except ValueError:
+        raise SeedDerivationError("seed inputs cannot be encoded") from None
     return DerivedSeed(
-        seed=_seed_from_digest(digest),
-        mode="development_public_fallback",
-        commitment=sha256_text(f"development:{namespace}:{public_seed}:{digest}"),
+        seed=int.from_bytes(digest, "big"),
+        mode=mode,
+        commitment=sha256_text(canonical_json(["commitment", *fields, digest.hex()])),
     )
 
 
@@ -177,10 +195,6 @@ def verify_runner_request_signature(
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(expected, signature_payload["signature"])
-
-
-def _seed_from_digest(digest: str) -> int:
-    return int(digest[:16], 16) % (2**31 - 1)
 
 
 class RunnerAuthConfigError(RuntimeError):
