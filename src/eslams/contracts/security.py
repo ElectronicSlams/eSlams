@@ -22,7 +22,7 @@ RUNNER_REQUEST_ALLOW_UNSIGNED_ENV = "ESLAMS_RUNNER_REQUEST_ALLOW_UNSIGNED"
 RUNNER_REQUEST_MAX_AGE_ENV = "ESLAMS_RUNNER_REQUEST_MAX_AGE_SECONDS"
 DEFAULT_RUNNER_REQUEST_MAX_AGE_SECONDS = 300
 RUNNER_SIGNATURE_HEADER = "X-Eslams-Runner-Signature"
-_NON_DEV_ENVIRONMENTS = frozenset({"production", "prod", "staging"})
+_LOCAL_ENVIRONMENTS = frozenset({"local", "dev", "development"})
 _MAX_CLOCK_SKEW_SECONDS = 60
 
 
@@ -209,9 +209,12 @@ class RunnerAuthConfig:
 
 
 def is_non_dev_environment() -> bool:
-    """Return whether ``ESLAMS_ENV`` selects a shared or production environment."""
-
-    return os.getenv("ESLAMS_ENV", "").strip().lower() in _NON_DEV_ENVIRONMENTS
+    """Only explicitly recognized local names may use development opt-ins."""
+    name = os.getenv("ESLAMS_ENV")
+    if name is None:
+        # Preserve the local shell workflow. A separate opt-in is still required.
+        return False
+    return not name.isascii() or name.strip().lower() not in _LOCAL_ENVIRONMENTS
 
 
 def parse_utc_timestamp(value: str) -> datetime:
