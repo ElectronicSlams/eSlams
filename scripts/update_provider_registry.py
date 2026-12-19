@@ -126,6 +126,14 @@ def main(argv: list[str] | None = None) -> int:
                 provider_filter,
             )
 
+    from eslams.providers.registry import snapshot_slugs
+
+    slugs = snapshot_slugs(records)
+    if len(set(slugs.values())) != len(records):
+        parser.error("multiple source rows resolve to one canonical provider and model")
+    for key, slug in slugs.items():
+        records[key]["public_slug"] = slug
+
     payload = {
         "generated_at": datetime.now(timezone.utc)
         .replace(microsecond=0)

@@ -310,10 +310,13 @@ distinct tasks. Broker rows with those known identity markers are conservatively
 excluded even when upstream data mislabels them as chat.
 
 Public slugs use `[a-z0-9._-]`, start with a letter or digit, and are unique in
-the registry. Safe unique existing slugs retain their spelling. Unsafe identifiers
-and collisions receive a stable identity hash suffix; consumers should use the
-exported slug instead of deriving one by lowercasing the model ID. The model ID
-itself keeps its original case.
+the registry. Packaged identities own their established routes even in filtered
+snapshots. The updater records their slugs and assigns new identities distinct
+routes by escaping UTF-8 bytes as an underscore and two lowercase hex digits.
+A literal hyphen separates the provider and model. The model ID keeps its case.
+The `m2__` prefix avoids reserved routes and unsafe initial characters.
+External files cannot claim an arbitrary route by supplying `public_slug`.
+Use the exported slug when linking to a model.
 
 A source-checkout registry refresh requires an explicit new `--output` snapshot.
 Provider filtering narrows that snapshot; it never implicitly shrinks the packaged

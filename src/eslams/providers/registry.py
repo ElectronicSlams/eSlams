@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib import resources
@@ -301,12 +302,14 @@ def load_provider_registry_from_paths(
         if overrides_path and overrides_path.exists()
         else {}
     )
-    return _registry_from_payloads(generated, overrides)
+    return _registry_from_payloads(generated, overrides, external=True)
 
 
 def _registry_from_payloads(
     generated: dict[str, Any],
     overrides: dict[str, Any],
+    *,
+    external: bool = False,
 ) -> ProviderRegistry:
     organizations = dict(REQUESTED_PROVIDER_ORGANIZATIONS)
     for item in generated.get("organizations", []):
@@ -329,18 +332,11 @@ def _registry_from_payloads(
         if provider == "morph" and morph_is_specialized(model):
             raw_record["game_agent_supported"] = False
     models = {key: ModelCapabilities.from_mapping(value) for key, value in records.items()}
-    by_slug: dict[str | None, list[tuple[str, str]]] = {}
-    for key, record in models.items():
-        by_slug.setdefault(record.public_slug, []).append(key)
-    for slug, keys in by_slug.items():
-        if len(keys) > 1:
-            for key in keys:
-                digest = sha256_json(list(key)).split(":", 1)[1][:12]
-                models[key] = replace(
-                    models[key], public_slug=f"{slug}-{digest}"
-                )
-    if len({record.public_slug for record in models.values()}) != len(models):
-        raise ValueError("provider registry public slugs are not unique")
+    if external:
+        for key, slug in snapshot_slugs(models).items():
+            models[key] = replace(models[key], public_slug=slug)
+    else:
+        _resolve_packaged_slugs(models)
     return ProviderRegistry(
         models=models,
         organizations=organizations,
@@ -351,6 +347,53 @@ def _registry_from_payloads(
         ),
         sources=tuple(str(item) for item in generated.get("sources", []) if item),
     )
+
+
+def _resolve_packaged_slugs(models: dict[tuple[str, str], ModelCapabilities]) -> None:
+    """Preserve published spellings, including the two legacy collision groups."""
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for key, record in models.items():
+        assert record.public_slug is not None
+        groups.setdefault(record.public_slug, []).append(key)
+    reserved = set(groups)
+    for slug, keys in sorted(groups.items()):
+        if len(keys) < 2:
+            continue
+        for key in sorted(keys):
+            digest = sha256_json(list(key)).split(":", 1)[1][:12]
+            candidate = f"{slug}-{digest}"
+            while candidate in reserved:
+                candidate += "-1"
+            reserved.add(candidate)
+            models[key] = replace(models[key], public_slug=candidate)
+
+
+def _slug_part(value: str, *, model: bool) -> str:
+    # A literal hyphen separates the provider from the model. An underscore
+    # always introduces exactly two lowercase hex digits for one UTF-8 byte.
+    alphabet = b"abcdefghijklmnopqrstuvwxyz0123456789." + (b"-" if model else b"")
+    return "".join(
+        chr(byte) if byte in alphabet else f"_{byte:02x}" for byte in value.encode("utf-8")
+    )
+
+
+def snapshot_slugs(keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """Assign stable routes independent of filter, sort order or other new rows."""
+    published = {key: row.public_slug for key, row in load_provider_registry().models.items()}
+    reserved = set(published.values())
+    result = {}
+    for key in keys:
+        provider, model = key
+        slug = published.get((_normalize(provider), model))
+        if slug is None:
+            left = _slug_part(_normalize(provider), model=False)
+            right = _slug_part(model, model=True)
+            slug = f"{left}-{right}"
+            # Double underscores cannot occur in the byte encoding.
+            while not slug[0].isalnum() or slug in reserved:
+                slug = "m2__" + slug
+        result[key] = slug
+    return result
 
 
 def _load_package_json(filename: str) -> dict[str, Any]:
