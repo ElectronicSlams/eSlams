@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from eslams.agent_http import AgentTransport, AgentURL
 from eslams.deadlines import check_cancelled, current_deadline, remaining_seconds
 from eslams.protocol import MAX_RESPONSE_BYTES, ProtocolError
 
@@ -126,8 +127,15 @@ async def _bounded_post(
         _NETWORK_CAPACITY = asyncio.Semaphore(32)
     async with _NETWORK_CAPACITY:
         request_headers = {**headers, "Accept-Encoding": "identity"}
+        client = (
+            httpx.AsyncClient(
+                timeout=timeout, transport=AgentTransport(trust_env=False),
+                trust_env=False, follow_redirects=False,
+            )
+            if isinstance(url, AgentURL) else httpx.AsyncClient(timeout=timeout)
+        )
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            client,
             client.stream("POST", url, headers=request_headers, json=json, data=data) as response,
         ):
             if _observed is not None:

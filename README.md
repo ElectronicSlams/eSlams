@@ -412,6 +412,16 @@ Test it locally:
 eslams agent test --url http://localhost:8000/act --arena chess
 ```
 
+Use HTTPS for remote HTTP agents. Core sends the observation directly to one
+public address after checking the destination for each request. It preserves
+the original Host header and verifies TLS against the original hostname. It
+does not follow redirects or use environment proxies for these agent calls.
+Private network services are unsupported. For local tests, HTTP is available
+on loopback literals and on `localhost` (mapped to `127.0.0.1`). Use `[::1]`
+for an IPv6 listener. Supply a bearer token through the Python `HttpAgent`
+constructor as nonempty printable ASCII without spaces. URLs must omit
+credentials and fragments.
+
 Print a platform registration payload:
 
 ```bash
