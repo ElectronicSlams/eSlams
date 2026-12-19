@@ -79,6 +79,18 @@ Every game has explicit browser play, replay, official eval, renderer family,
 timeline completeness, and coming-soon or absence metadata so Platform does not
 need to invent display states.
 
+## Bridge play and results
+
+Bridge 1.1.0 keeps four controlled seats. The opening frame has
+`public_state.dummy` set to null. After the lead this field contains
+`player` (the seat opposite the declarer) and `cards` (its remaining cards).
+The list shrinks as the dummy plays and ends empty. This is the public
+source for table and replay displays. Legal action menus stay seat-specific.
+
+Both partners on the winning side score one. `outcome.winning_side` reports
+`NS` or `EW`. The representative `winner` is the first controlled seat of
+that side, `player_1` for NS and `player_2` for EW.
+
 ## Live Arena Session Transport
 
 Core v0.3.0 exposes fast server-to-server Arena session helpers:

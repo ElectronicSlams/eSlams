@@ -24,7 +24,7 @@ _SEAT_FIELDS = {
                "fireworks discard clues lives"),
     "mahjong": ("1.0.0", "hand wall_count discard_pile hand_counts"),
     "dou-dizhu": ("1.0.0", "role hand hand_counts last_play passes"),
-    "bridge": ("1.0.0", "partnership hand contract declarer current_trick trick_history "
+    "bridge": ("1.1.0", "partnership hand contract declarer dummy current_trick trick_history "
                "tricks hand_counts"),
     "goofspiel": ("1.0.0", "current_prize remaining_hand round_history"),
     "liars-dice": ("1.0.0", "your_dice dice_per_player current_bid bid_history"),
