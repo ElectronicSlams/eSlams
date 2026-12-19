@@ -32,6 +32,7 @@ from eslams.contracts.artifact import (
 from eslams.contracts.provider import provider_receipt_validation_errors
 from eslams.contracts.replay import PublicReasoningRow, PublicReplayManifest, ReplayParticipant
 from eslams.contracts.safety import scan_public_payload
+from eslams.contracts.security import valid_key_id
 from eslams.contracts.versions import (
     ARTIFACT_MANIFEST_SCHEMA_VERSION,
     ARTIFACT_VALIDATION_SCHEMA_VERSION,
@@ -2232,9 +2233,11 @@ def validate_artifact_signing_configuration() -> None:
 
 def _runner_artifact_signing_key_id() -> str:
     key_id = os.environ.get(RUNNER_ARTIFACT_SIGNING_KEY_ID_ENV, "runner-artifact-env-key")
-    if (not key_id or key_id.strip() != key_id or len(key_id) > 128
-            or any(char.isspace() or ord(char) < 32 for char in key_id)):
-        raise ValueError(f"{RUNNER_ARTIFACT_SIGNING_KEY_ID_ENV} must be a nonempty token")
+    if not valid_key_id(key_id):
+        raise ValueError(
+            f"{RUNNER_ARTIFACT_SIGNING_KEY_ID_ENV} must be a nonempty token "
+            "of at most 128 visible ASCII characters"
+        )
     return key_id
 
 
@@ -2242,6 +2245,11 @@ def _runner_artifact_signing_key() -> Ed25519PrivateKey | None:
     value = os.environ.get(RUNNER_ARTIFACT_SIGNING_PRIVATE_KEY_ENV)
     if value is None:
         return None
+    if not value.strip():
+        raise ValueError(
+            f"{RUNNER_ARTIFACT_SIGNING_PRIVATE_KEY_ENV} is empty. "
+            "Configure a signing key or omit the setting for unsigned local runs."
+        )
     _runner_artifact_signing_key_id()
     return Ed25519PrivateKey.from_private_bytes(
         _decode_key_material(value, expected_len=32, label=RUNNER_ARTIFACT_SIGNING_PRIVATE_KEY_ENV)

@@ -360,15 +360,17 @@ def _require_hmac_secret(value: str | None, label: str) -> str:
     return stripped
 
 
+def valid_key_id(value: str) -> bool:
+    """One to 128 visible ASCII characters, unchanged across JSON and HTTP."""
+    return 1 <= len(value) <= 128 and all("!" <= c <= "~" for c in value)
+
+
 def _require_key_id(value: str | None, label: str) -> str:
     if value is None:
         raise RunnerAuthConfigError(f"{label} is required")
-    stripped = value.strip()
-    if not stripped or stripped != value or len(stripped) > 128:
+    if not valid_key_id(value):
         raise RunnerAuthConfigError(f"{label} is misconfigured")
-    if any(char.isspace() for char in stripped):
-        raise RunnerAuthConfigError(f"{label} is misconfigured")
-    return stripped
+    return value
 
 
 def _positive_seconds(name: str, default: int) -> int:
