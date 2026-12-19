@@ -139,6 +139,17 @@ data in public traces.
 
 ## Profiles and Public Exports
 
+Public field checks and provider receipt filtering share a credential-name
+classifier. It normalizes Unicode compatibility characters, ignores formatting
+and combining marks, and separates camel case, acronym boundaries and
+punctuation. Non-ASCII field names are allowed. A single word mixing Latin
+and Greek or Cyrillic letters is treated as ambiguous and reserved. Use
+separate words for translations. These rules apply only to names.
+
+Action descriptors may carry their public action token and prompt label only
+in the descriptor itself. Display-cell labels use the literal field `key`.
+String fragments in unrelated field names never grant a descriptor exemption.
+
 Core validates artifacts with explicit profiles:
 
 - `runner-bundle`: the full local runner artifact.

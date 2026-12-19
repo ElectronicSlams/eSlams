@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from eslams.contracts.integrity import ATTEMPT_KINDS
 from eslams.contracts.pricing import PriceCardReference, validate_price_card_reference
+from eslams.contracts.privacy_keys import sensitive_key
 from eslams.contracts.versions import (
     PROVIDER_ATTEMPT_SCHEMA_VERSION,
     PROVIDER_RECEIPT_SCHEMA_VERSION,
@@ -40,29 +41,6 @@ PROVIDER_OUTCOMES: tuple[str, ...] = (
     "unavailable",
 )
 
-_SENSITIVE_PUBLIC_KEYS = {
-    "api_key",
-    "apikey",
-    "access_key",
-    "access_key_id",
-    "authorization",
-    "client_secret",
-    "cookie",
-    "credential",
-    "credentials",
-    "key",
-    "password",
-    "private_key",
-    "proxy_authorization",
-    "refresh_token",
-    "secret",
-    "secret_access_key",
-    "secret_key",
-    "set_cookie",
-    "signature",
-    "token",
-    "x_api_key",
-}
 _BEARER_VALUE_RE = re.compile(r"(?i)\bbearer\s+([^\s,;]+)")
 
 # Core 0.6 reads historical 0.5 artifacts but never emits these values.
@@ -885,21 +863,7 @@ def _query_pairs(value: str) -> list[tuple[str, str]]:
 
 
 def _sensitive_public_key(key: str) -> bool:
-    normalized = re.sub(r"[^a-z0-9]+", "_", key.casefold()).strip("_")
-    if normalized in _SENSITIVE_PUBLIC_KEYS:
-        return True
-    if normalized.endswith(
-        (
-            "_api_key",
-            "_authorization",
-            "_credential",
-            "_password",
-            "_secret",
-            "_signature",
-        )
-    ):
-        return True
-    return normalized.endswith("_token") and not normalized.endswith("_per_token")
+    return sensitive_key(key)
 
 
 def _normalized_usage_errors(value: Any, *, require_complete: bool) -> list[str]:
