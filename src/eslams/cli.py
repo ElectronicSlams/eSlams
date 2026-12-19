@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections import Counter
@@ -26,6 +28,7 @@ from eslams.artifacts import ArtifactValidator, public_result_summary_for_score
 from eslams.bench import arena_step_benchmark
 from eslams.catalogue import availability_rows, game_catalogue_rows, model_catalogue_rows
 from eslams.chess_uci import UciChessAgent
+from eslams.command_signals import CommandInterrupted, command_signals
 from eslams.contracts.json_schema import export_schemas
 from eslams.contracts.pricing import PriceCardReference
 from eslams.contracts.provider import ProviderRuntimeConfig
@@ -89,9 +92,15 @@ def _agent_port(value: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Installed console and module entry point, with actionable user errors."""
     try:
-        status = _main(argv)
-        sys.stdout.flush()
-        return status
+        with command_signals():
+            status = _main(argv)
+            sys.stdout.flush()
+            return status
+    except (CommandInterrupted, KeyboardInterrupt) as stop:
+        number = stop.number if isinstance(stop, CommandInterrupted) else signal.SIGINT
+        with contextlib.suppress(AttributeError, OSError, ValueError):
+            print(f"interrupted ({signal.Signals(number).name})", file=sys.stderr, flush=True)
+        return 128 + number
     except BrokenPipeError:
         # Avoid a second buffered-write exception during interpreter shutdown.
         try:
@@ -1946,7 +1955,12 @@ def _agent_command(args: argparse.Namespace) -> int:
         def act(request: ActRequest) -> dict[str, Any]:
             return {"action": request.legal_actions[0], "confidence": 1.0}
 
-        server.run(host=args.host, port=args.port)
+        try:
+            server.run(host=args.host, port=args.port)
+        except CommandInterrupted as stop:
+            # Uvicorn replays captured termination after graceful shutdown.
+            if stop.number != signal.SIGTERM:
+                raise
         return 0
     raise AssertionError(args.agent_command)
 

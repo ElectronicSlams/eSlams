@@ -24,6 +24,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from eslams.command_signals import defer_interrupts
 from eslams.contracts.artifact import (
     VALIDATION_PROFILES,
     PublicArtifactManifest,
@@ -674,6 +675,8 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
         ) as name:
             yield Path(name)
 
+
+@defer_interrupts()
 def _install_artifact_outputs(outputs: list[tuple[Path, Path]], *, overwrite: bool) -> None:
     # Each installed path is complete. A directory and ZIP cannot be renamed in
     # one filesystem operation; preserve old outputs to roll back a failed pair.

@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from eslams.command_signals import defer_interrupts
+
 _MARKER = b"eslams.output-lock.v2\n"
 
 
@@ -101,10 +103,15 @@ def output_lock(path: Path) -> Iterator[None]:
     This is not a distributed lock or an inference ledger.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = _acquire(path)
+    held = None
     try:
+        with defer_interrupts():
+            held = _acquire(path)
         yield
     finally:
-        os.close(descriptor)
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        if held is not None:
+            with defer_interrupts():
+                descriptor, temporary = held
+                os.close(descriptor)
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
