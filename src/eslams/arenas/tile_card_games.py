@@ -285,7 +285,7 @@ class BridgeArena(Arena):
     """Four-player contract-bridge play-phase adapter."""
 
     id = "bridge"
-    version = "1.0.0"
+    version = "1.1.0"
     players = BRIDGE_PLAYERS
     action_schema = {
         "type": "string",
@@ -323,6 +323,7 @@ class BridgeArena(Arena):
             "hand": state.private_state_by_player[player_id]["hand"],
             "contract": state.public_state["contract"],
             "declarer": state.public_state["declarer"],
+            "dummy": state.public_state["dummy"],
             "current_trick": state.public_state["current_trick"],
             "trick_history": state.public_state["trick_history"],
             "tricks": state.public_state["tricks"],
@@ -389,6 +390,9 @@ class BridgeArena(Arena):
             terminal = True
         legal_cards = [] if terminal else _bridge_legal_cards(hands[active], current_trick)
         legal = [f"play:{card}" for card in legal_cards]
+        # The seat opposite the declarer puts its remaining cards on the table
+        # after the opening lead. Never alias the private hand in a public frame.
+        dummy = self.players[(self.players.index(declarer) + 2) % len(self.players)]
         return _hidden_state(
             arena_id=self.id,
             turn=turn,
@@ -398,6 +402,7 @@ class BridgeArena(Arena):
             public_state={
                 "contract": contract,
                 "declarer": declarer,
+                "dummy": {"player": dummy, "cards": list(hands[dummy])} if turn else None,
                 "current_trick": current_trick,
                 "trick_history": history,
                 "tricks": tricks,
@@ -691,7 +696,8 @@ def _bridge_final_outcome(
     made = tricks[declarer_side] >= int(contract["target"])
     winning_side = declarer_side if made else ("EW" if declarer_side == "NS" else "NS")
     return {
-        "winner": winning_side,
+        "winner": "player_1" if winning_side == "NS" else "player_2",
+        "winning_side": winning_side,
         "reason": reason,
         "contract": contract,
         "tricks": tricks,
@@ -702,7 +708,7 @@ def _bridge_final_outcome(
 def _bridge_scores(players: Sequence[str], outcome: dict[str, Any] | None) -> dict[str, float]:
     if outcome is None:
         return dict.fromkeys(players, 0.0)
-    winner = outcome.get("winner")
+    winner = outcome.get("winning_side")
     if winner not in {"NS", "EW"}:
         return dict.fromkeys(players, 0.5)
     return {player: (1.0 if _bridge_side(player) == winner else 0.0) for player in players}
