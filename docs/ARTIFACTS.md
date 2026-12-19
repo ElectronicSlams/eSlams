@@ -2,6 +2,12 @@
 
 ## Safe export destinations and archive limits
 
+Runner archives and their expanded trees contain private records. On POSIX, the
+writer requests 0600 at file creation and 0700 for new directories, including
+missing output parents. A stricter umask can narrow those permissions. Existing
+parent directories keep their original permissions. Use a trusted output path
+with appropriate ACLs, especially on Windows.
+
 Public replay/publication exports and uploaded replay fixture generation require
 a new output directory. They refuse existing destinations, the working directory
 and its ancestors, Git checkouts, symlinks and input/output containment. They
