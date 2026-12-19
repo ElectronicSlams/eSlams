@@ -49,6 +49,7 @@ from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
 from eslams.zip_extract import extract_archive, portable_member_path
+from eslams.zip_layout import ArchiveReadError, archive_errors
 
 ARTIFACT_VERSION = "eslams-artifact-v1"
 RUNNER_SIGNATURE_VERSION = "eslams-runner-signature-v2"
@@ -819,19 +820,25 @@ class ArtifactValidator:
         *,
         profile: str = "runner_bundle",
     ) -> ArtifactValidationReport:
-        artifact_dir, cleanup = _materialize(path)
+        def invalid_input(error: ValueError) -> ArtifactValidationReport:
+            return ArtifactValidationReport(
+                errors=[str(error)], profile=profile, artifact=str(path),
+                signature=SignatureValidationStatus(status="not_checked"),
+                deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
+                scoring_eligible=False, per_case_run_valid=False,
+                per_case_scoring_eligible=False, proof_row_publication_eligible=False,
+                aggregate_leaderboard_eligible=False,
+            )
+
+        try:
+            artifact_dir, cleanup = _materialize(path)
+        except ArchiveReadError as exc:
+            return invalid_input(exc)
         try:
             try:
                 _artifact_file_paths(artifact_dir)
             except ValueError as exc:
-                return ArtifactValidationReport(
-                    errors=[str(exc)], profile=profile, artifact=str(path),
-                    signature=SignatureValidationStatus(status="not_checked"),
-                    deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
-                    scoring_eligible=False, per_case_run_valid=False,
-                    per_case_scoring_eligible=False, proof_row_publication_eligible=False,
-                    aggregate_leaderboard_eligible=False,
-                )
+                return invalid_input(exc)
             normalized_profile = _normalize_validation_profile(profile, artifact_dir)
             return self._validate_dir(artifact_dir, normalized_profile, path.resolve())
         finally:
@@ -2572,7 +2579,9 @@ def _materialize(path: Path) -> tuple[Path, bool]:
         return path, False
     if not path.is_file():
         raise FileNotFoundError(path)
-    if zipfile.is_zipfile(path):
+    with archive_errors():
+        is_archive = zipfile.is_zipfile(path)
+    if is_archive:
         tmp = Path(tempfile.mkdtemp(prefix=f"{path.stem}.validate."))
         try:
             extract_archive(path, tmp)

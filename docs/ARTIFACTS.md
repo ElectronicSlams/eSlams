@@ -15,7 +15,15 @@ instead of modifying the hashed `replay/index.html` inside the artifact.
 
 ZIP readers share limits of 64 MiB compressed, 4,096 members, 64 MiB per member
 and 256 MiB total decompressed. They check metadata before extracting and bound
-actual streamed bytes. Links, special/encrypted members, traversal, duplicate
+actual streamed bytes. The supported format uses contiguous single-disk ZIP
+records, stored or DEFLATE compression, and no archive comment. ZIP64 version
+1 records and data descriptors must agree with the directory and local
+headers. Readers check stored lengths and the full bounded DEFLATE stream.
+Native replays retain the stricter stored-only format. See the
+[ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT),
+sections 4.3 and 4.5.3.
+
+Links, special/encrypted members, traversal, duplicate
 or filesystem-aliased names and extraction overwrites are refused. Temporary
 materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
