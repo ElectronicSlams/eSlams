@@ -1458,14 +1458,17 @@ def _call_agent(
 
 
 def _alarm_supported() -> bool:
+    get_timer = getattr(signal, "getitimer", None)
+    real_timer = getattr(signal, "ITIMER_REAL", None)
     return (
         threading.current_thread() is threading.main_thread()
-        and all(getattr(signal, name, None) is not None for name in (
-            "SIGALRM", "ITIMER_REAL", "getitimer", "setitimer",
-        ))
+        and getattr(signal, "SIGALRM", None) is not None
+        and getattr(signal, "setitimer", None) is not None
+        and get_timer is not None
+        and real_timer is not None
         # Leave an embedding host's timer (or an outer action) running on
         # its own clock. Existing worker deadlines inherit the earlier limit.
-        and signal.getitimer(signal.ITIMER_REAL)[0] == 0
+        and not get_timer(real_timer)[0]
     )
 
 

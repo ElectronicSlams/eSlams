@@ -12,7 +12,7 @@ from eslams.agents import FunctionAgent
 from eslams.deadlines import action_deadline, current_deadline
 from eslams.runner import RunConfig, Runner, _alarm_supported, _call_agent
 
-pytestmark = pytest.mark.skipif(not _alarm_supported(), reason="requires an idle POSIX timer")
+requires_timer = pytest.mark.skipif(not _alarm_supported(), reason="requires an idle POSIX timer")
 
 
 @contextmanager
@@ -31,6 +31,21 @@ def host_timer():
         signal.signal(signal.SIGALRM, previous)
 
 
+def test_absent_timer_api_uses_worker(monkeypatch):
+    monkeypatch.setattr("eslams.runner.signal", object())
+    assert not _alarm_supported()
+    seen = []
+
+    def choose(request):
+        seen.append(threading.current_thread())
+        return request.legal_actions[0]
+
+    action, markers, _ = _call_agent(FunctionAgent(choose), _request(), time_budget_ms=2000)
+    assert action.action == 0 and not markers
+    assert len(seen) == 1 and seen[0] is not threading.main_thread()
+
+
+@requires_timer
 def test_budgeted_run_does_not_borrow_an_embedding_hosts_timer(tmp_path):
     def choose(request):
         assert threading.current_thread() is not threading.main_thread()
@@ -52,6 +67,7 @@ def test_budgeted_run_does_not_borrow_an_embedding_hosts_timer(tmp_path):
         assert len(result.trace_events) == 1
 
 
+@requires_timer
 def test_nested_callback_observes_the_outer_deadline():
     observed = []
 
