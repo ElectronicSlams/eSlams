@@ -407,7 +407,7 @@ class CribbageArena(Arena):
 
 class HanabiArena(Arena):
     id = "hanabi"
-    version = "1.1.0"
+    version = "1.2.0"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -473,6 +473,8 @@ class HanabiArena(Arena):
             color, rank = _hanabi_parts(card)
             if fireworks[color] + 1 == rank:
                 fireworks[color] = rank
+                if rank == max(HANABI_RANKS):
+                    clues = min(8, clues + 1)
                 event["result"] = "played"
             else:
                 discard.append(card)
@@ -547,7 +549,7 @@ class HanabiArena(Arena):
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
             outcome = _hanabi_result(fireworks, reason="turn_limit")
-        legal = [] if terminal else _hanabi_legal(hands[active], active, clues)
+        legal = [] if terminal else _hanabi_legal(hands, active, clues)
         return ArenaState(
             state_id=f"state_{turn:06d}",
             turn=turn,
@@ -831,14 +833,18 @@ def _cribbage_hand_score(cards: list[str], *, crib: bool = False) -> int:
     return score
 
 
-def _hanabi_legal(hand: list[str], active: str, clues: int) -> list[str]:
+def _hanabi_legal(hands: dict[str, list[str]], active: str, clues: int) -> list[str]:
+    hand = hands[active]
     legal = [f"play:{index}" for index in range(len(hand))]
     if clues < 8:
         legal.extend(f"discard:{index}" for index in range(len(hand)))
     if clues > 0:
         target = _other(active)
-        legal.extend(f"hint:{target}:{color}" for color in HANABI_COLORS)
-        legal.extend(f"hint:{target}:{rank}" for rank in HANABI_RANKS)
+        visible = [_hanabi_parts(card) for card in hands[target]]
+        colors = {color for color, _ in visible}
+        ranks = {rank for _, rank in visible}
+        legal.extend(f"hint:{target}:{color}" for color in HANABI_COLORS if color in colors)
+        legal.extend(f"hint:{target}:{rank}" for rank in HANABI_RANKS if rank in ranks)
     return legal
 
 
@@ -891,7 +897,7 @@ def _hanabi_outcome(
 
 
 def _hanabi_result(fireworks: dict[str, int], *, reason: str) -> dict[str, Any]:
-    score = sum(fireworks.values())
+    score = 0 if reason == "lives_exhausted" else sum(fireworks.values())
     max_score = len(HANABI_COLORS) * max(HANABI_RANKS)
     return {
         "winner": None,

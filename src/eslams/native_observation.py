@@ -20,7 +20,7 @@ _SEAT_FIELDS = {
     "spades": ("1.0.1", "hand hand_counts current_trick trick_history"),
     "euchre": ("1.0.1", "hand hand_counts phase trump upcard current_trick tricks"),
     "cribbage": ("1.1.0", "hand starter dealer discard_counts"),
-    "hanabi": ("1.1.0", "own_hand_size own_hints visible_partner_hand partner "
+    "hanabi": ("1.2.0", "own_hand_size own_hints visible_partner_hand partner "
                "fireworks discard clues lives"),
     "mahjong": ("1.0.0", "hand wall_count discard_pile hand_counts"),
     "dou-dizhu": ("1.0.0", "role hand hand_counts last_play passes"),

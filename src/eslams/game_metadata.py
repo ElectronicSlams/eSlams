@@ -317,17 +317,18 @@ def _base_help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) ->
     )
     if mode == "cooperative":
         return GameHelp(
-            objective="Build the two-color, three-rank fireworks together as one team.",
+            objective="Build both three-rank fireworks together with a 12-card deck.",
             turn_rules=(
-                "Two teammates alternate play, discard, or hint actions.",
+                "Each teammate starts with four cards. Completing a stack restores one clue.",
                 "Discard is unavailable with all eight clues; "
                 "the last draw gives each seat one final turn.",
             ),
             legal_action_summary=(
                 "Play a concealed own card by index, discard when a clue is spent, "
-                "or hint to your partner."
+                "or give a clue that matches at least one card in your partner’s hand."
             ),
-            scoring_summary="Both seats receive the same normalized team fireworks score.",
+            scoring_summary="Both seats score zero after three misplays. Otherwise both "
+                            "receive the fireworks total divided by six.",
             win_loss_draw_summary="There is no individual winner or competitive draw.",
             hidden_info_summary=(
                 "You see your partner's hand and your own hints, not your own cards."
