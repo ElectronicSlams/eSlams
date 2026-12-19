@@ -53,7 +53,10 @@ def parse_model_action(text: str, legal_actions: list[Any]) -> ParsedModelAction
     if not text.strip():
         raise InvalidModelAction("empty_output", "model output was empty")
     token_to_action = {action_token(action): action for action in legal_actions}
-    payload = extract_json(text)
+    try:
+        payload = extract_json(text, reject_duplicate_fields=True)
+    except (ValueError, RecursionError) as exc:
+        raise InvalidModelAction("invalid_json", "expected unambiguous action JSON") from exc
     if not isinstance(payload, dict):
         raise InvalidModelAction(
             "invalid_json",
@@ -77,21 +80,32 @@ def parse_model_action(text: str, legal_actions: list[Any]) -> ParsedModelAction
     )
 
 
+class _DuplicateActionField(ValueError):
+    pass
+
+
 def _unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate action JSON field")
+            raise _DuplicateActionField("duplicate action JSON field")
         result[key] = value
     return result
 
 
+def strip_json_fence(text: str) -> str:
+    """Remove one complete Markdown fence using bounded delimiter checks."""
+    stripped = text.strip()
+    if not stripped.startswith("```"):
+        return stripped
+    if len(stripped) < 6 or not stripped.endswith("```"):
+        return ""
+    return stripped[3:-3].removeprefix("json").strip()
+
+
 def extract_json(text: str, *, reject_duplicate_fields: bool = False) -> Any:
     object_hook = _unique_json_fields if reject_duplicate_fields else None
-    stripped = text.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", stripped, re.DOTALL)
-    if fenced:
-        stripped = fenced.group(1)
+    stripped = strip_json_fence(text)
     try:
         return json.loads(stripped, object_pairs_hook=object_hook)
     except json.JSONDecodeError:
@@ -171,23 +185,44 @@ def streaming_action_status(buffer: str, legal_actions: list[Any]) -> dict[str, 
 
     if not buffer.strip():
         return {"status": "incomplete"}
-    ids = {action_token(action) for action in legal_actions}
-    match = re.search(r'"action_id"\s*:\s*"([^"]+)"', buffer)
-    if match and match.group(1) in ids and _looks_incomplete(buffer):
-        return {"status": "action_ready", "action": {"action_id": match.group(1)}}
     try:
         parsed = parse_model_action(buffer, legal_actions)
     except InvalidModelAction as exc:
-        if match and match.group(1) in ids:
-            return {"status": "action_ready", "action": {"action_id": match.group(1)}}
-        if _looks_incomplete(buffer):
-            return {"status": "incomplete"}
+        if _looks_incomplete(buffer) and not isinstance(exc.__cause__, _DuplicateActionField):
+            return _preview_action(buffer, legal_actions)
         return {"status": "invalid", "reason": str(exc), "code": exc.code}
     return {
         "status": "complete",
         "action": {"action_id": parsed.action_id, "payload": parsed.action},
         "explanation": parsed.public_explanation or "",
     }
+
+
+def _preview_action(buffer: str, legal_actions: list[Any]) -> dict[str, Any]:
+    """Preview only an ID wrapper that lacks closing braces and nothing else."""
+    prefix = buffer.strip()
+    if not prefix.startswith("{") or not prefix.endswith(('"', "}")):
+        return {"status": "incomplete"}
+    for suffix in ("}", "}}"):
+        try:
+            payload = json.loads(prefix + suffix, object_pairs_hook=_unique_json_fields)
+        except _DuplicateActionField:
+            return {"status": "invalid", "reason": "duplicate action field", "code": "invalid_json"}
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(payload, dict):
+            break
+        wrapped = payload.get("action") if set(payload) == {"action"} else payload
+        if not isinstance(wrapped, dict) or set(wrapped) not in ({"action_id"}, {"actionId"}):
+            break
+        if not isinstance(_action_value(payload), str):
+            break
+        try:
+            parsed = parse_model_action(prefix + suffix, legal_actions)
+        except InvalidModelAction:
+            break
+        return {"status": "action_ready", "action": {"action_id": parsed.action_id}}
+    return {"status": "incomplete"}
 
 
 _MISSING = object()
