@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from eslams._child_environment import git_command, git_environment
+
 PACKAGED_CORE_COMMIT: str | None = None
 # git archive substitutes this only when exporting an actual commit.
 ARCHIVED_CORE_COMMIT = "$Format:%H$"
@@ -27,8 +29,9 @@ def core_source_commit() -> str:
     root = Path(__file__).resolve().parents[2]
     try:
         top_level = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
+            git_command("rev-parse", "--show-toplevel"),
             cwd=root,
+            env=git_environment(),
             check=True,
             capture_output=True,
             text=True,
@@ -36,9 +39,17 @@ def core_source_commit() -> str:
         ).stdout.strip()
         if Path(top_level).resolve() != root.resolve():
             raise RuntimeError("Core source is not inside its own Git checkout")
+        status = subprocess.run(
+            git_command("status", "--porcelain=v1", "--untracked-files=normal"),
+            cwd=root, env=git_environment(), check=True,
+            capture_output=True, timeout=5,
+        )
+        if status.stdout:
+            raise RuntimeError("Core source checkout has uncommitted changes")
         commit = subprocess.run(
-            ["git", "rev-parse", "--verify", "HEAD"],
+            git_command("rev-parse", "--verify", "HEAD"),
             cwd=root,
+            env=git_environment(),
             check=True,
             capture_output=True,
             text=True,

@@ -182,7 +182,7 @@ not be forwarded to browsers.
 Core v0.4.0 adds a repeatable benchmark harness:
 
 ```bash
-python -m eslams_core.bench arena-step --games all --positions fixture --iterations 1000 --json out/core-step-bench.json
+eslams bench arena-step --games all --iterations 1000 --json out/core-step-bench.json
 eslams bench arena-step --games tic-tac-toe,connect-four --iterations 100 --json out/smoke-bench.json
 ```
 

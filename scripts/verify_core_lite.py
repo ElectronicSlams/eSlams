@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import eslams.arenas  # noqa: F401
+from eslams._child_environment import child_environment
 from eslams.arena import registry
 from eslams.arena_transport import deserialize_state, serialize_state
 from eslams.core_contract import core_step
@@ -151,7 +152,9 @@ def main() -> None:
         fixture.write_text(json.dumps(fixtures(), ensure_ascii=False), encoding="utf-8")
         check = root / "check.mjs"
         check.write_text(NODE_CHECK, encoding="utf-8")
-        subprocess.run(["node", str(check), str(runtime), str(fixture)], check=True)
+        subprocess.run(
+            ["node", str(check), str(runtime), str(fixture)], check=True, env=child_environment(),
+        )
 
 
 if __name__ == "__main__":

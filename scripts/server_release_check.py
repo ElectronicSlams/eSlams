@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -21,12 +22,17 @@ def main() -> None:
     parser.add_argument("--tsc", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    helpers = runpy.run_path(str(root / "src/eslams/_child_environment.py"))
+    git_command = helpers["git_command"]
+    git_env = helpers["git_environment"]()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     if shutil.disk_usage(out).free < 5 * 1024**3:
         raise RuntimeError("release workspace disk guard")
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True).strip():
+    commit = subprocess.check_output(git_command("rev-parse", "HEAD"),
+                                     cwd=root, env=git_env, text=True).strip()
+    if subprocess.check_output(git_command("status", "--porcelain"),
+                               cwd=root, env=git_env, text=True).strip():
         raise RuntimeError("release source must be clean")
     guard = out / "guards"
     guard.mkdir()
@@ -56,11 +62,7 @@ def main() -> None:
         "   return original(args,*pos,**kwargs)\n"
         "  monkeypatch.setattr(subprocess,'run',run)\n"
     )
-    sensitive = ("SECRET", "TOKEN", "API_KEY", "SIGNING", "CLOUDFLARE", "AWS_",
-                 "BEDROCK", "ESLAMS", "RUNNER_", "R2_", "D1_", "HF_")
-    env = {key: value for key, value in os.environ.items()
-           if not any(part in key.upper() for part in sensitive)
-           and key not in {"PYTHONPATH", "PYTHONHOME", "SSH_AUTH_SOCK"}}
+    env = helpers["child_environment"]()
     env.update(PYTHONPATH=os.pathsep.join(map(str, [guard, root / "src"])),
                PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
                PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1",
@@ -145,10 +147,11 @@ def main() -> None:
             receipt["status"] = "failed"
             (out / "RECEIPT.json").write_text(json.dumps(receipt, indent=2) + "\n")
             raise SystemExit(f"release check failed: {name}")
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True).strip():
+    if subprocess.check_output(git_command("status", "--porcelain"),
+                               cwd=root, env=git_env, text=True).strip():
         raise RuntimeError("source changed during release checks")
     receipt["source_tree"] = subprocess.check_output(
-        ["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True).strip()
+        git_command("rev-parse", "HEAD^{tree}"), cwd=root, env=git_env, text=True).strip()
     receipt["artifacts"] = [{"filename": p.name, "size": p.stat().st_size,
                               "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
                              for p in sorted((out / "dist").iterdir())]

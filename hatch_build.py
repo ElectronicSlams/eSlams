@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -60,9 +61,13 @@ class CustomBuildHook(BuildHookInterface):
 
 def _repository_commit(root: Path) -> str | None:
     try:
+        helpers = runpy.run_path(str(root / "src/eslams/_child_environment.py"))
+        git_command = helpers["git_command"]
+        env = helpers["git_environment"]()
         top_level = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
+            git_command("rev-parse", "--show-toplevel"),
             cwd=root,
+            env=env,
             check=True,
             capture_output=True,
             text=True,
@@ -71,8 +76,9 @@ def _repository_commit(root: Path) -> str | None:
         if Path(top_level).resolve() != root:
             return None
         commit = subprocess.run(
-            ["git", "rev-parse", "--verify", "HEAD"],
+            git_command("rev-parse", "--verify", "HEAD"),
             cwd=root,
+            env=env,
             check=True,
             capture_output=True,
             text=True,

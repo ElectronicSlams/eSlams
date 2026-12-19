@@ -82,8 +82,8 @@ Empty sets, invalid actors, wrong arena versions, stale positions and unsupporte
 ## Cookbook 4 · Load and fault injection
 
 ```bash
-python -m eslams_core.bench decision-load --iterations 100 --concurrency 4
-python -m eslams_core.bench decision-load --iterations 20 --concurrency 2 --fault-every 5
+python -I -m eslams_core.bench decision-load --iterations 100 --concurrency 4
+python -I -m eslams_core.bench decision-load --iterations 20 --concurrency 2 --fault-every 5
 ```
 
 Each command emits one JSON line per wire and game. A sample starts at agent entry and ends after engine application from the opening state. Successful samples use nearest-rank percentiles in milliseconds. Throughput includes scheduling and failures. Concurrency is the worker limit. Timeouts and errors are disjoint. Every fifth operation in the second command alternates an injected timeout and malformed reply. The script exits nonzero on unexpected counts.

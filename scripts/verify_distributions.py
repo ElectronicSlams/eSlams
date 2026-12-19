@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -38,28 +39,9 @@ def _timeout_progress(raw: bytes | str | None) -> str:
 
 
 def clean_environment() -> dict[str, str]:
-    sensitive = (
-        "SECRET",
-        "TOKEN",
-        "API_KEY",
-        "ESLAMS",
-        "SIGNING",
-        "HF_",
-        "CLOUDFLARE",
-        "RUNNER_",
-        "AWS_",
-        "BEDROCK",
-        "R2_",
-        "D1_",
-    )
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if not any(part in key.upper() for part in sensitive)
-        and key not in {"PYTHONPATH", "PYTHONHOME"}
-    }
-    environment["PYTHONNOUSERSITE"] = "1"
-    return environment
+    root = Path(__file__).resolve().parents[1]
+    helpers = runpy.run_path(str(root / "src/eslams/_child_environment.py"))
+    return helpers["child_environment"]()
 
 
 def run(
@@ -100,7 +82,9 @@ def run(
         ) from None
     if result.returncode != expected:
         raise RuntimeError(
-            f"{command[0]} failed with exit {result.returncode}:\n{result.stdout}\n{result.stderr}"
+            f"Distribution verification failed with exit {result.returncode}. "
+            f"Stdout progress: {_timeout_progress(result.stdout)}. "
+            f"Stderr progress: {_timeout_progress(result.stderr)}"
         )
     if expected and "Traceback" in result.stdout + result.stderr:
         raise RuntimeError("expected CLI error leaked a traceback")
@@ -109,10 +93,11 @@ def run(
 
 def smoke(distribution: Path, root: Path, expected_commit: str) -> None:
     environment = root / "venv"
-    venv.EnvBuilder(with_pip=True, symlinks=os.name != "nt").create(environment)
+    venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
     binaries = environment / ("Scripts" if os.name == "nt" else "bin")
     python = binaries / ("python.exe" if os.name == "nt" else "python")
     console = binaries / ("eslams.exe" if os.name == "nt" else "eslams")
+    run([str(python), "-I", "-m", "ensurepip", "--upgrade"], root)
     run([str(python), "-m", "pip", "install", str(distribution)], root)
     version = run([str(console), "--version"], root)
     assert version == run([str(python), "-m", "eslams.cli", "--version"], root)
