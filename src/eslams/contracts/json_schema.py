@@ -67,23 +67,28 @@ from eslams.contracts.versions import (
 )
 from eslams.execution_policy import model_execution_policy, model_execution_policy_schema
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.schema_output import install_schema_bundle
 
 SCHEMA_BUNDLE_MANIFEST_FILENAME = "schema_bundle_manifest.json"
 SCHEMA_BUNDLE_BUILD_ID = "1970-01-01T00:00:00Z"
 
 
-def export_schemas(output_dir: Path) -> list[Path]:
-    """Write every known contract schema with deterministic bytes."""
+def export_schemas(output_dir: Path, *, require_atomic: bool = False) -> list[Path]:
+    """Render a complete, deterministic bundle in a new or empty directory."""
+    return install_schema_bundle(output_dir, _render_schemas, require_atomic=require_atomic)
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+
+def _render_schemas(output_dir: Path) -> list[Path]:
     written: list[Path] = []
     for version in schema_versions():
         path = output_dir / schema_filename(version)
+        path.touch(mode=0o600, exist_ok=False)
         path.write_text(
             canonical_json(schema_for_version(version)) + "\n", encoding="utf-8", newline="\n"
         )
         written.append(path)
     manifest_path = output_dir / SCHEMA_BUNDLE_MANIFEST_FILENAME
+    manifest_path.touch(mode=0o600, exist_ok=False)
     manifest_path.write_text(
         canonical_json(schema_bundle_manifest(written)) + "\n", encoding="utf-8", newline="\n"
     )
