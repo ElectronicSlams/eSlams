@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Validate numeric options before execution. Record the effective arena limit,
+  reserve the latest alias, and reject progress counts above the plan total.
+
 ## v1.0.1
 
 - Add offline decision adapters for local Tic-Tac-Toe and standard chess,

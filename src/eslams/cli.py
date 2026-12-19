@@ -46,6 +46,7 @@ from eslams.eval_runtime import (
 from eslams.fixtures import ARTIFACT_FIXTURE_KINDS, create_artifact_fixture
 from eslams.golden import golden_fixture_bundle
 from eslams.native_runner import add_native_cli, native_cli
+from eslams.numbers import MAX_TURN, decimal_integer, decimal_seconds
 from eslams.observation_budgets import all_observation_budget_reports
 from eslams.official import merge_official_results
 from eslams.output import write_text_file
@@ -80,7 +81,7 @@ from eslams.runner_result import runner_job_result_from_artifact
 
 
 def _agent_port(value: str) -> int:
-    port = int(value)
+    port = decimal_integer(value)
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError("--port must be between 1 and 65535")
     return port
@@ -148,7 +149,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     arena_start.add_argument("--variant", help="Game ruleset variant (default: standard).")
     arena_start.add_argument(
-        "--seed", type=int, default=1, help="Signed integer deterministic seed (default: 1)."
+        "--seed", type=decimal_integer, default=1, help="Signed decimal seed (default: 1)."
     )
     arena_start.add_argument(
         "--players-json",
@@ -193,7 +194,7 @@ def _main(argv: list[str] | None = None) -> int:
     arena_page.add_argument("--query", help="Case-insensitive legal-action search text.")
     arena_page.add_argument(
         "--limit",
-        type=int,
+        type=decimal_integer,
         default=50,
         help="Maximum legal-action rows per page (default: 50; values clamp to 1-200).",
     )
@@ -270,7 +271,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     bench_arena_step.add_argument(
         "--iterations",
-        type=int,
+        type=decimal_integer,
         default=100,
         help="Positive number of benchmark iterations per game (default: 100).",
     )
@@ -366,7 +367,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_official.add_argument(
         "--shard-count",
-        type=int,
+        type=decimal_integer,
         default=1,
         help="Positive shard count (default: 1); plan shards cannot exceed case count or 1024.",
     )
@@ -386,7 +387,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_battlefield.add_argument(
         "--shard-count",
-        type=int,
+        type=decimal_integer,
         default=1,
         help="Positive shard count (default: 1); plan shards cannot exceed case count or 1024.",
     )
@@ -402,7 +403,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_public.add_argument(
         "--shard-count",
-        type=int,
+        type=decimal_integer,
         default=1,
         help="Positive shard count (default: 1); plan shards cannot exceed case count or 1024.",
     )
@@ -427,32 +428,31 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_progress.add_argument(
         "--completed-cases",
-        type=int,
+        type=decimal_integer,
         default=0,
         help="Non-negative count of completed cases (default: 0).",
     )
     plan_progress.add_argument(
         "--failed-cases",
-        type=int,
+        type=decimal_integer,
         default=0,
         help="Non-negative count of failed cases (default: 0).",
     )
     plan_progress.add_argument(
         "--skipped-cases",
-        type=int,
+        type=decimal_integer,
         default=0,
         help="Non-negative count of skipped cases (default: 0).",
     )
     plan_progress.add_argument(
         "--elapsed-seconds",
-        type=float,
-        default=0.0,
+        default="0",
         help="Finite non-negative elapsed time used to estimate case rate and remaining time.",
     )
     plan_progress.add_argument(
         "--provider-latencies-ms",
         default="",
-        help="Comma-separated non-negative latency samples in milliseconds.",
+        help="Comma-separated integer milliseconds without spaces or digit grouping.",
     )
     plan_resume = plan_sub.add_parser("resume-check", help="Check if a case can be skipped.")
     plan_resume.add_argument(
@@ -575,11 +575,11 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     providers_preflight.add_argument(
-        "--time-budget-ms", type=int,
+        "--time-budget-ms", type=decimal_integer,
         help="Optional explicit preflight inference deadline; omitted means no Core deadline.",
     )
     providers_preflight.add_argument(
-        "--max-output-tokens", type=int,
+        "--max-output-tokens", type=decimal_integer,
         help="Optional explicit preflight output maximum; provider defaults otherwise apply.",
     )
     providers_preflight.add_argument(
@@ -690,7 +690,7 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     run.add_argument(
-        "--uci-depth", type=int, default=8,
+        "--uci-depth", type=decimal_integer, default=8,
         help="Fixed search depth for local UCI chess engines (default: 8).",
     )
     run.add_argument(
@@ -702,21 +702,21 @@ def _main(argv: list[str] | None = None) -> int:
         help="Exit 1 after writing diagnostics if the match is invalid for scoring.",
     )
     run.add_argument(
-        "--seed", type=int, default=1, help="Signed integer deterministic seed (default: 1)."
+        "--seed", type=decimal_integer, default=1, help="Signed decimal seed (default: 1)."
     )
     run.add_argument(
         "--max-turns",
-        type=int,
+        type=decimal_integer,
         help=(
-            "Positive episode action limit; defaults to the arena limit. "
+            "Positive episode action limit, capped at the arena limit (default). "
             "Early truncation is not scoreable."
         ),
     )
     run.add_argument(
         "--time-budget-ms",
-        type=int,
+        type=decimal_integer,
         default=None,
-        help="Optional caller action deadline in milliseconds; omitted means unbounded thinking.",
+        help="Action deadline in ms (1 to 2147483647). Omit for unbounded thinking.",
     )
     run.add_argument(
         "--output-dir",
@@ -822,7 +822,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     run.add_argument(
         "--case-attempt-index",
-        type=int,
+        type=decimal_integer,
         default=1,
         help="Positive logical case attempt index (default: 1).",
     )
@@ -836,12 +836,12 @@ def _main(argv: list[str] | None = None) -> int:
     )
     run.add_argument(
         "--shard-index",
-        type=int,
+        type=decimal_integer,
         help="Zero-based shard index, strictly below shard-count (default: 0).",
     )
     run.add_argument(
         "--shard-count",
-        type=int,
+        type=decimal_integer,
         help="Positive shard count (default: 1); plan shards cannot exceed case count or 1024.",
     )
     run.add_argument(
@@ -910,7 +910,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Registered arena ID (default: connect-four for run; tic-tac-toe for preflight/test).",
     )
     agent_test.add_argument(
-        "--seed", type=int, default=1, help="Signed integer deterministic seed (default: 1)."
+        "--seed", type=decimal_integer, default=1, help="Signed decimal seed (default: 1)."
     )
     agent_publish = agent_sub.add_parser("publish", help="Print a platform registration payload.")
     agent_publish.add_argument(
@@ -971,6 +971,14 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "models":
         return _models_command(args)
     if args.command == "run":
+        if args.max_turns is not None and args.max_turns <= MAX_TURN:
+            native_limit = registry.create(args.arena).max_turns
+            if args.max_turns > native_limit:
+                print(
+                    f"warning: --max-turns {args.max_turns} exceeds the arena limit. "
+                    f"Using {native_limit}.", file=sys.stderr,
+                )
+                args.max_turns = native_limit
         provider_runtime = ProviderRuntimeConfig(
             reasoning=args.reasoning,
             openrouter_provider_order=tuple(_comma_list(args.openrouter_provider_order)),
@@ -1307,7 +1315,7 @@ def _plan_command(args: argparse.Namespace) -> int:
             completed_cases=args.completed_cases,
             failed_cases=args.failed_cases,
             skipped_cases=args.skipped_cases,
-            elapsed_seconds=args.elapsed_seconds,
+            elapsed_seconds=decimal_seconds(args.elapsed_seconds),
             provider_latencies_ms=_int_list(args.provider_latencies_ms),
         )
         append_progress_event(args.out, payload)
@@ -1731,7 +1739,12 @@ def _comma_list(value: str) -> list[str]:
 
 
 def _int_list(value: str) -> list[int]:
-    return [int(item.strip()) for item in value.split(",") if item.strip()]
+    if not value:
+        return []
+    try:
+        return [decimal_integer(item) for item in value.split(",")]
+    except ValueError as exc:
+        raise ValueError("use comma-separated ungrouped decimal latency samples") from exc
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:

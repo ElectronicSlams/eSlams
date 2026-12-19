@@ -16,6 +16,7 @@ import chess.engine
 from eslams.agents import AgentError
 from eslams.arenas.chess import board_from_fen_and_history
 from eslams.deadlines import action_deadline, current_deadline, remaining_seconds
+from eslams.numbers import MAX_RUNTIME_INTEGER
 from eslams.protocol import ActRequest, ActResponse
 
 
@@ -29,7 +30,7 @@ class UciChessAgent:
     version: str = field(default="1.0.0", init=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.depth, int) or isinstance(self.depth, bool) or self.depth < 1:
+        if type(self.depth) is not int or not 1 <= self.depth <= MAX_RUNTIME_INTEGER:
             raise ValueError("UCI search depth must be a positive integer")
         executable = Path(self.executable)
         if not executable.is_absolute():

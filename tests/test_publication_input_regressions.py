@@ -121,6 +121,8 @@ def test_explicit_bad_plans_artifacts_and_numeric_inputs_fail_without_output(tmp
     for options in (
         ["--elapsed-seconds", "nan"],
         ["--elapsed-seconds", "inf"],
+        ["--elapsed-seconds", "1_000"],
+        ["--elapsed-seconds", "1e400"],
         ["--completed-cases", "-1"],
     ):
         assert (

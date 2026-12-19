@@ -15,7 +15,7 @@ from eslams.eval_runtime import (
     should_skip_case,
     write_resume_checkpoint,
 )
-from eslams.planning import official_plan
+from eslams.planning import battlefield_plan, official_plan
 from eslams.providers import load_provider_registry
 from eslams.public_catalogue import PUBLIC_CATEGORY_LABELS, PUBLIC_GAME_CATALOGUE_BY_ID
 from eslams.rendering import renderer_vocabulary_hash, renderer_vocabulary_rows
@@ -162,9 +162,9 @@ def test_resume_checkpoint_requires_full_invariant_match(tmp_path: Path):
 
 
 def test_progress_event_is_jsonl_machine_readable(tmp_path: Path):
-    plan = official_plan(
-        suite="public-smoke",
-        providers=["openai"],
+    # The public registry has zero eligible official cases. Use four real plan slots.
+    plan = battlefield_plan(
+        pairs=["mock:model-a", "mock:model-b", "mock:model-c", "mock:model-d"],
         arenas=["tic-tac-toe"],
         shard_count=1,
     )
@@ -234,9 +234,9 @@ def test_cli_catalogue_and_plan_commands(tmp_path: Path, capsys):
 
 
 def test_cli_plan_progress_and_resume_check(tmp_path: Path, capsys):
-    plan = official_plan(
-        suite="public-smoke",
-        providers=["openai"],
+    # The public registry has zero eligible official cases. Use four real plan slots.
+    plan = battlefield_plan(
+        pairs=["mock:model-a", "mock:model-b", "mock:model-c", "mock:model-d"],
         arenas=["tic-tac-toe"],
         shard_count=1,
     )

@@ -74,6 +74,7 @@ from eslams.decision_agent import DecisionAgent
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
+from eslams.numbers import MAX_RUNTIME_INTEGER, MAX_TURN
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
 from eslams.state import ArenaState
@@ -130,6 +131,9 @@ class RunConfig:
     capture_provider_exchanges: bool = False
 
     def __post_init__(self) -> None:
+        validate_seed(self.seed)
+        if not isinstance(self.archive, bool) or not isinstance(self.overwrite, bool):
+            raise ValueError("archive and overwrite must be booleans")
         if not isinstance(self.capture_provider_exchanges, bool):
             raise ValueError("capture_provider_exchanges must be boolean")
         if self.cancellation is not None and not isinstance(self.cancellation, threading.Event):
@@ -137,9 +141,9 @@ class RunConfig:
         if self.max_turns is not None and (
             isinstance(self.max_turns, bool)
             or not isinstance(self.max_turns, int)
-            or self.max_turns < 1
+            or not 1 <= self.max_turns <= MAX_TURN
         ):
-            raise ValueError("max_turns must be a positive integer")
+            raise ValueError(f"max_turns must be a positive integer up to {MAX_TURN}")
         for name, number in (
             ("time_budget_ms", self.time_budget_ms),
             ("case_attempt_index", self.case_attempt_index),
@@ -149,10 +153,13 @@ class RunConfig:
                 continue
             if isinstance(number, bool) or not isinstance(number, int) or number < 1:
                 raise ValueError(f"{name} must be a positive integer")
+            maximum = MAX_RUNTIME_INTEGER if name == "time_budget_ms" else MAX_TURN
+            if number > maximum:
+                raise ValueError(f"{name} cannot exceed {maximum}")
         if self.shard_index is not None and (
             isinstance(self.shard_index, bool)
             or not isinstance(self.shard_index, int)
-            or self.shard_index < 0
+            or not 0 <= self.shard_index <= MAX_TURN
             or (self.shard_count is not None and self.shard_index >= self.shard_count)
         ):
             raise ValueError("shard_index must be a nonnegative integer less than shard_count")
@@ -235,6 +242,9 @@ class Runner:
         if config.execution_profile == "official_eval":
             _reject_official_inline_retries(list(agents.values()))
         max_turns = config.max_turns if config.max_turns is not None else arena.max_turns
+        # Continuation and recovery retain separately verified execution pins.
+        if continuation is None and recovery is None:
+            max_turns = min(max_turns, arena.max_turns)
         if continuation is not None:
             if (config.case_id != continuation.child_platform_run_id or
                     config.run_job_id != continuation.child_platform_run_id):
@@ -1248,13 +1258,21 @@ def _match_fingerprint(
 
 
 def _default_run_id(arena: Arena) -> str:
-    safe_arena_id = "".join(char if char.isalnum() else "-" for char in arena.id).strip("-")
+    safe_arena_id = re.sub(r"[^a-zA-Z0-9]", "-", arena.id).strip("-")
+    if not arena.id.isascii() or not safe_arena_id or len(safe_arena_id) > 145:
+        # Preserve the exact registered spelling in a portable disambiguator.
+        prefix = safe_arena_id[:145] or "arena"
+        safe_arena_id = f"{prefix}-{sha256_json(arena.id)[-12:]}"
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     short_uuid = uuid.uuid4().hex[:8]
     return f"run_{safe_arena_id}_{timestamp}_{short_uuid}"
 
 
 def _validate_run_id(run_id: str) -> None:
+    if not isinstance(run_id, str):
+        raise ValueError("run_id must be a portable path-safe identifier")
+    if run_id.casefold() == "latest":
+        raise ValueError("run_id 'latest' is reserved for the latest artifact link")
     windows_stem = run_id.partition(".")[0].upper()
     if (
         not run_id
