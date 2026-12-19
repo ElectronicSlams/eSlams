@@ -1,6 +1,8 @@
-# Python 0.7.0 reliability release candidate
+# Python 0.7.0 reliability release
 
-This is a local `0.7.0rc1` candidate, not a publication or a Platform deployment. It includes PR #226 at `6df70125b2ef9406c0ad609b16d5ef7182c23fa1`. Existing research pins and their prompts remain unchanged. Individual provider adapters beyond the existing five families are deferred to 0.7.1.
+The final wheel and source distribution were published on 4 November 2026. See [PyPI 0.7.0](https://pypi.org/project/eslams-core/0.7.0/) and the [v0.7.0 GitHub release](https://github.com/ElectronicSlams/eSlams/releases/tag/v0.7.0). The notes below preserve the selection and review criteria from `0.7.0rc1`.
+
+The release includes PR #226 at `6df70125b2ef9406c0ad609b16d5ef7182c23fa1`. Existing research pins and their prompts remain unchanged. Individual provider adapters beyond the existing five families are deferred to 0.7.1.
 
 ## Selected source
 
