@@ -187,7 +187,10 @@ def provider_preflight(
             isinstance(value, bool) or not isinstance(value, int) or value < 1
         ):
             raise ValueError(f"{name} must be a positive operator choice or null")
+    from eslams.providers.endpoint_models import check_path_model
+
     provider = provider.lower()
+    check_path_model(provider, model)
     if provider in baichuan.ALIASES and not isinstance(model, str):
         raise ValueError("Baichuan requires an exact provider-native model ID")
     if provider == "perplexity":
