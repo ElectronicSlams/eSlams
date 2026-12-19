@@ -147,6 +147,20 @@ booleans. Zero, negative integers and large integers are supported. JSON/session
 callers must send an integer, rather than a string or floating-point seed. The
 seed metadata and RNG commitment remain constant after actions.
 
+## Compact Mahjong
+
+Mahjong 1.1.0 uses 108 numbered tiles. A winning hand has three melds
+and a pair. On a draw, declare `mahjong` with a complete eleven-tile hand
+or discard one tile. After each discard the three opponents respond in
+turn order, including on the last discard. Every opponent can `pass`.
+An opponent whose ten tiles plus that discard complete the hand can
+instead claim `ron` and win immediately. The first claim wins.
+
+All three seats receive a turn so the public sequence does not identify
+a waiting hand. If all pass, the first opponent draws. If no tiles remain
+in the wall, compare deadwood as before. This compact game has no exposed
+meld calls or multiple winners.
+
 ## Corrected standard rule boundaries
 
 Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and

@@ -51,7 +51,7 @@ export interface NativeMatchEvent {
     | { fireworks: { R: number; B: number; }; clues: number; lives: number; deck_count: number; hand_counts: { player_1: number; player_2: number; }; discard: Array<string>; move: string; }
     | { hand_counts: { player_1: number; player_2: number; }; current_trick: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; card: string; }>; penalties: { player_1: number; player_2: number; }; move: string; }
     | { current_bid: null | { player: "player_1" | "player_2" | "player_3" | "player_4"; count: number; face: number; }; bid_history: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; count: number; face: number; }>; move: string; }
-    | { wall_count: number; hand_counts: { player_1: number; player_2: number; player_3: number; player_4: number; }; move: string; }
+    | { phase: "play" | "claim"; wall_count: number; hand_counts: { player_1: number; player_2: number; player_3: number; player_4: number; }; move: string; }
     | { last_offer: null | { player: "player_1" | "player_2" | "player_3" | "player_4"; price: number; delivery: number; }; move: string; }
     | { discard: string; deck_count: number; hand_counts: { player_1: number; player_2: number; }; move: string; }
     | { hand_counts: { player_1: number; player_2: number; }; current_trick: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; card: string; }>; tricks: { player_1: number; player_2: number; }; move: string; }
@@ -67,7 +67,7 @@ export interface NativeMatchEvent {
     | { fireworks: { R: number; B: number; }; clues: number; lives: number; deck_count: number; hand_counts: { player_1: number; player_2: number; }; discard: Array<string>; }
     | { hand_counts: { player_1: number; player_2: number; }; current_trick: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; card: string; }>; penalties: { player_1: number; player_2: number; }; }
     | { current_bid: null | { player: "player_1" | "player_2" | "player_3" | "player_4"; count: number; face: number; }; bid_history: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; count: number; face: number; }>; }
-    | { wall_count: number; hand_counts: { player_1: number; player_2: number; player_3: number; player_4: number; }; }
+    | { phase: "play" | "claim"; wall_count: number; hand_counts: { player_1: number; player_2: number; player_3: number; player_4: number; }; }
     | { last_offer: null | { player: "player_1" | "player_2" | "player_3" | "player_4"; price: number; delivery: number; }; }
     | { discard: string; deck_count: number; hand_counts: { player_1: number; player_2: number; }; }
     | { hand_counts: { player_1: number; player_2: number; }; current_trick: Array<{ player: "player_1" | "player_2" | "player_3" | "player_4"; card: string; }>; tricks: { player_1: number; player_2: number; }; }

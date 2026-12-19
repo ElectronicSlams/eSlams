@@ -41,6 +41,11 @@ def test_mahjong_hides_other_hands_and_advances_draw_discard_cycle() -> None:
 
     assert next_state.active_player == "player_2"
     assert next_state.public_state["hand_counts"]["player_1"] == 10
+    for seat in arena.players[1:]:
+        assert next_state.active_player == seat
+        assert next_state.public_state["wall_count"] == state.public_state["wall_count"]
+        next_state = arena.apply_action(next_state, seat, "pass")
+    assert next_state.active_player == "player_2"
     assert next_state.public_state["hand_counts"]["player_2"] == 11
 
 
