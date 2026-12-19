@@ -179,6 +179,13 @@ not be forwarded to browsers.
 
 ## Benchmarks, Budgets, and Golden Fixtures
 
+The arena-step benchmark accepts 1 through 10,000 iterations per game.
+The availability CLI streams its JSON array in registry order. It holds
+the registry, games and one model and availability row at a time. Text
+summaries additionally retain counts per distinct game, status and reason.
+Python callers can use `iter_availability_rows()` for the same memory bound.
+The existing `availability_rows()` API still materializes the complete list.
+
 Core v0.4.0 adds a repeatable benchmark harness:
 
 ```bash
