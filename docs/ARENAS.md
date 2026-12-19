@@ -147,6 +147,22 @@ booleans. Zero, negative integers and large integers are supported. JSON/session
 callers must send an integer, rather than a string or floating-point seed. The
 seed metadata and RNG commitment remain constant after actions.
 
+## Two-seat trick leads
+
+Hearts 1.0.1 (`core_penalty_tricks`) and Spades 1.0.1
+(`core_trump_tricks`) deal thirteen cards to each of two seats. Player 1
+leads first, then each trick winner leads. A leader can play any card in
+hand. The other player must follow suit when possible.
+
+- Hearts has no compulsory opening card. A heart can lead on the first
+  trick or any later trick, even if hearts have never been played. Each
+  heart costs one point and the queen of spades costs thirteen. Lower
+  totals win.
+- Spades are always trump. The leader can play a spade before spades are
+  broken, even when holding another suit. More tricks win.
+
+Neither variant waits for its named suit to be broken. Equal totals draw.
+
 ## Corrected standard rule boundaries
 
 Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and
