@@ -136,10 +136,13 @@ perfect fireworks. The last draw starts exactly one further turn for each seat,
 and discards are illegal while all eight clues are available. These timing and
 clue rules follow the [publisher rulebook](https://cdn.svc.asmodee.net/production-asmodeees/uploads/2023/06/Hanabi_Reglamento_ES.pdf).
 
-Shogi 1.0.1 corrects the initial bishop/rook files and applies own-king safety to
-moves and drops, consistent with the [Japan Shogi Association's check rules](https://www.shogi.or.jp/knowledge/shogi/04.php). Xiangqi 1.0.1 also checks general
-safety after every move. These remain compact adapters: Shogi pawn-drop mate,
-repetition/impasse and Xiangqi perpetual check/chase adjudication are not modeled.
+Shogi 1.2.0 rejects an immediate mate by pawn drop. A checking pawn
+drop with a legal reply remains available, as does mate by advancing an
+existing pawn. See the Japan Shogi Association's [foul rules](https://www.shogi.or.jp/knowledge/shogi/05.php)
+and [king safety rules](https://www.shogi.or.jp/knowledge/shogi/04.php).
+Shogi and Xiangqi check king or general safety after every move. The compact
+rules omit Shogi repetition and impasse adjudication and Xiangqi perpetual
+check and chase adjudication.
 Historical ruleset versions and artifact bytes are unchanged.
 
 All public arena `initial_state(seed)` calls require a Python integer excluding
