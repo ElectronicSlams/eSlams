@@ -69,8 +69,8 @@
       "version": "1.0.0"
     },
     "euchre": {
-      "sha256": "e9e39c21783929368d89842730df79d363ce5174244175d4b063ef65a08aefdf",
-      "version": "1.0.1"
+      "sha256": "04833a73fc5235d9f474a769b523e40786dc2771a159e9c56618bfc45a09bdd9",
+      "version": "1.1.0"
     },
     "first-price-sealed-bid-auction": {
       "sha256": "7561480d082273a572a8fbd9affb6a33aad3b5ec3382d0bd75af8c438f1fe0fd",

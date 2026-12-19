@@ -147,6 +147,23 @@ booleans. Zero, negative integers and large integers are supported. JSON/session
 callers must send an integer, rather than a string or floating-point seed. The
 seed metadata and RNG commitment remain constant after actions.
 
+## Two-seat Euchre
+
+Euchre 1.1.0 deals the same cards for adjacent even and odd seeds with
+opposite dealers. The nondealer acts and leads first. In round one either
+seat can order up the turned suit. The dealer then picks up the upcard
+and discards one card privately. After two passes, the upcard stays out
+and the nondealer may name any other suit or pass. Under the
+[stick-the-dealer rule](https://www.pagat.com/euchre/euchre.html)
+the dealer must then choose a different suit.
+
+The caller is the maker. Follow the led suit when possible, counting the
+other same-colour jack as trump. The maker gets one hand point for three
+or four tricks and two for all five. The defender gets two for defeating
+the maker. The outcome records the maker, whether the maker was euchred
+and the points earned by the winner. This compact game scores a single
+hand as a win or loss. It has no partnerships or lone hands.
+
 ## Corrected standard rule boundaries
 
 Cribbage 1.1.0 counts ace-low runs with physical-card multiplicity, nobs and

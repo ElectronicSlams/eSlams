@@ -273,6 +273,20 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "euchre":
+        help_payload = replace(
+            help_payload,
+            objective="Win at least three tricks in this two-seat Euchre hand.",
+            turn_rules=(
+                "Order up the turned suit or pass. After two passes name another suit. "
+                "The dealer must name one if the nondealer passes again.",
+                "On an order the dealer takes the upcard and discards privately. "
+                "The nondealer leads. Follow the effective suit, including the left bower.",
+            ),
+            scoring_summary="The maker earns one point for three or four tricks, "
+                            "two for five. Defeating the maker earns two points. "
+                            "The hand winner receives a normalized score of one.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,
