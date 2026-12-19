@@ -137,6 +137,12 @@ identity; existing artifact paths are refused unless `--overwrite` /
 Public artifacts never include hidden official eval seeds or private judge-only
 data in public traces.
 
+A timeout leaves a private attempted request in `logs/agent_io.jsonl` with
+a timeout marker, a null action and no action provenance. Its measured latency
+is in the matching `agent_io` row of `timings/timings.json`. Timeout rate
+counts timed-out calls divided by all logical calls. The public trace and
+turn count include only board transitions.
+
 ## Profiles and Public Exports
 
 Core validates artifacts with explicit profiles:

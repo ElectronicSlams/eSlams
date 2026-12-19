@@ -451,9 +451,11 @@ class Runner:
                     markers.extend(["agent_crash", "model_identity_mismatch"])
                     if response is not None:
                         response.metadata["error_kind"] = "model_identity_mismatch"
-            if recovery is not None:
-                # Preserve the new logical request even if its final attempt fails.
-                # This records intent/history, not proof that a physical call ran.
+            if "provider_timeout" in markers and "timeout" not in markers:
+                markers.append("timeout")
+            if recovery is not None or "timeout" in markers:
+                # Preserve attempted input and measured latency. A deadline
+                # creates no board transition or applied action.
                 agent_io.append({
                     "turn_id": state.turn, "agent_id": getattr(agent, "id", "agent"),
                     "request": request.to_dict(),
@@ -774,6 +776,7 @@ class Runner:
             provider_status_by_player=provider_status,
             provider_action_count_by_player=provider_action_count,
             logical_action_count_by_player=logical_action_count,
+            timeout_count=sum("timeout" in row["markers"] for row in agent_io),
             invalid_reason_codes=invalid_reason_codes,
             aggregate_usage=aggregate_usage,
             aggregate_cost=aggregate_cost,
@@ -1643,6 +1646,7 @@ def _score_summary(
     suite_context: dict[str, Any],
     requested_time_budget_ms: int | None,
     effective_time_budget_ms: int | None,
+    timeout_count: int = 0,
 ) -> ScoreSummary:
     scores = arena.score(state)
     winner = str(state.outcome["winner"]) if state.outcome and state.outcome.get("winner") else None
@@ -1655,7 +1659,7 @@ def _score_summary(
     illegal = sum(
         1 for event in trace_events if "illegal_action" in event.public.get("markers", [])
     )
-    timeouts = sum(1 for event in trace_events if "timeout" in event.public.get("markers", []))
+    attempts = max(1, sum(logical_action_count_by_player.values()))
     usage_complete = aggregate_usage.get("usageComplete") is True
     cost_complete = aggregate_usage.get("costComplete") is True
     attempt_ledger_complete = aggregate_usage.get("attemptLedgerComplete") is True
@@ -1678,7 +1682,7 @@ def _score_summary(
             else ("truncated" if "run_truncated" in invalid_reason_codes else "failed"),
             "elapsed_ms": elapsed_ms,
             "illegal_action_rate": illegal / total_turns,
-            "timeout_rate": timeouts / total_turns,
+            "timeout_rate": timeout_count / attempts,
             "match_valid_for_scoring": match_valid_for_scoring,
             "invalid_reason": invalid_reason,
             "agent_error_count_by_player": agent_error_count_by_player,
