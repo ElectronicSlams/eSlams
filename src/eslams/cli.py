@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import eslams.arenas  # noqa: F401
-from eslams.agents import HttpAgent, ModelProviderAgent
+from eslams.agents import (
+    HttpAgent,
+    ModelProviderAgent,
+    _redact_sensitive_text,
+    _sanitize_url_secrets,
+)
 from eslams.arena import registry
 from eslams.arena_transport import (
     deserialize_state,
@@ -109,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             message = f"path not found: {exc.filename or message}"
         elif isinstance(exc, FileExistsError):
             message = message.replace("overwrite=True", "--overwrite")
-        print(f"error: {message}", file=sys.stderr)
+        print(f"error: {_redact_sensitive_text(message)}", file=sys.stderr)
         return 1
 
 
@@ -1026,7 +1031,7 @@ def _main(argv: list[str] | None = None) -> int:
         if args.runner_result_json:
             job_result = runner_job_result_from_artifact(
                 artifact_path=result.artifact_path,
-                artifact_uri=args.artifact_uri or str(result.artifact_path),
+                artifact_uri=_sanitize_url_secrets(args.artifact_uri or str(result.artifact_path)),
                 job_id=result.run_id,
             )
             print(json.dumps(job_result.to_dict(), indent=2))
@@ -1403,7 +1408,7 @@ def _runner_command(args: argparse.Namespace) -> int:
     if args.runner_command == "result":
         result = runner_job_result_from_artifact(
             artifact_path=args.artifact,
-            artifact_uri=args.artifact_uri,
+            artifact_uri=_sanitize_url_secrets(args.artifact_uri),
             job_id=args.job_id,
         )
         print(json.dumps(result.to_dict(), indent=2))
@@ -1817,7 +1822,7 @@ def _agent_label(agent: str | HttpAgent | ModelProviderAgent | UciChessAgent) ->
     if isinstance(agent, ModelProviderAgent):
         return f"{agent.provider}:{agent.model}"
     if isinstance(agent, HttpAgent):
-        return agent.url
+        return _sanitize_url_secrets(agent.url)
     if isinstance(agent, UciChessAgent):
         return agent.id
     return str(agent)
@@ -1878,7 +1883,7 @@ def _provider_error_summary(result: Any) -> dict[str, Any] | None:
             "model": metadata.get("model"),
             "status_code": metadata.get("status_code"),
             "error_type": metadata.get("error_kind"),
-            "message": str(metadata.get("error") or "provider call failed")[:500],
+            "message": _redact_sensitive_text(str(metadata.get("error") or "provider call failed")),
             "details_path": str(errors_path.resolve()),
         }
     return None
@@ -1928,7 +1933,7 @@ def _agent_command(args: argparse.Namespace) -> int:
                     "name": args.name,
                     "connection": {
                         "type": "http",
-                        "endpoint": args.url,
+                        "endpoint": _sanitize_url_secrets(args.url),
                         "protocol": "eslams-act-v1",
                     },
                     "verification_level": "Community Validated",
