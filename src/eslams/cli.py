@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import eslams.arenas  # noqa: F401
+from eslams._child_environment import registry_environment
 from eslams.agents import HttpAgent, ModelProviderAgent
 from eslams.arena import registry
 from eslams.arena_transport import (
@@ -1470,12 +1471,12 @@ def _run_registry_update(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    command = [sys.executable, str(script), "--output", str(args.output)]
+    command = [sys.executable, "-I", str(script), "--output", str(args.output)]
     if args.providers:
         command.extend(["--providers", args.providers])
     if args.skip_public:
         command.append("--skip-public")
-    return subprocess.call(command)
+    return subprocess.call(command, env=registry_environment(args.providers))
 
 
 def _provider_agent(

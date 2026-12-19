@@ -140,6 +140,12 @@ configuration names; Core does not load `.env` automatically. Export selected
 settings explicitly and keep secrets in ignored local files or service
 configuration. Cross-platform development commands are in [CONTRIBUTING](https://github.com/ElectronicSlams/eSlams/blob/main/CONTRIBUTING.md).
 
+Source and editable installs require a clean checkout and a system Git
+installation for commit-bound exports. A modified checkout cannot attest to
+its current HEAD. For benchmarks use the installed `eslams bench` console command.
+Use `python -I -m` for module-only commands to exclude the working directory
+and user site from module lookup in a virtual environment.
+
 Source archives exported from commits containing this change preserve their
 commit identity using Git archive substitution. Earlier tag archives retain
 their historical packaging limitation: use the published PyPI sdist/wheel or a
@@ -1123,7 +1129,7 @@ schemas.
 python3 -m pytest -q
 python3 -m ruff check .
 python3 -m mypy src
-python3 -m eslams_core.bench arena-step --games tic-tac-toe --iterations 10 --json out/core-step-bench.json
+eslams bench arena-step --games tic-tac-toe --iterations 10 --json out/core-step-bench.json
 ```
 
 ## Release v0.3.2

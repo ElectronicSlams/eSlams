@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import runpy
 import stat
 import subprocess
 import zipfile
@@ -78,9 +79,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-    require(not subprocess.check_output(["git", "status", "--porcelain"], cwd=root,
-                                        text=True).strip(), "source changed after verification")
+    helpers = runpy.run_path(str(root / "src/eslams/_child_environment.py"))
+    git_command = helpers["git_command"]
+    git_env = helpers["git_environment"]()
+    commit = subprocess.check_output(git_command("rev-parse", "HEAD"),
+                                     cwd=root, env=git_env, text=True).strip()
+    require(not subprocess.check_output(git_command("status", "--porcelain"),
+                                        cwd=root, env=git_env, text=True).strip(),
+            "source changed after verification")
     require(args.out.name == BUNDLE_NAME, "unexpected bundle filename")
     data = seal(args.dist, args.receipt, commit)
     with args.out.open("xb") as output:
