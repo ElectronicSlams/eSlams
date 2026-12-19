@@ -501,3 +501,10 @@ network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
+
+## Spreadsheet consumers
+
+Treat every exported text field as untrusted, including model IDs and headers.
+Use [the spreadsheet projection](PLATFORM_CONTRACTS.md#spreadsheet-import-of-catalogue-and-publication-rows)
+on the final display columns before CSV, TSV or spreadsheet import. Keep the
+original JSONL files unchanged for verification.

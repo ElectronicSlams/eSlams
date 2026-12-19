@@ -701,3 +701,27 @@ measurement and does not follow from an initial-state pass.
 The Core inputs and acceptance criteria for hosted Labs onboarding are in
 [LABS_PAGE_CONTRACT.md](LABS_PAGE_CONTRACT.md). Local/public/Official custody
 boundaries are in [PUBLIC_CUSTODY.md](PUBLIC_CUSTODY.md).
+
+## Spreadsheet import of catalogue and publication rows
+
+Catalogue values and publication JSONL rows preserve upstream text and may
+contain formula-like values, including legitimate model IDs beginning with
+`@cf/`. CSV quoting alone cannot force a spreadsheet to import a value as
+text. Keep the original rows for validation, hashing, and model identity.
+
+When converting to a spreadsheet, apply the helper to the final columns.
+It prefixes formula-like strings with an apostrophe, including after leading
+whitespace, keeps numeric cells numeric and represents nested objects and
+arrays as JSON text. A header collision raises an error.
+
+```python
+from eslams.spreadsheet import spreadsheet_row
+
+display_row = spreadsheet_row(original_row)
+```
+
+Use a proper CSV or TSV writer for quoting and escaping delimiters. Specify
+text columns or raw string values when importing, since spreadsheet programs
+differ in their treatment of the apostrophe. For XLSX writers, disable automatic
+formula detection and write strings as text. Never replace signed or canonical
+rows with this display projection.
