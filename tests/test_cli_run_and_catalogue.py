@@ -106,7 +106,7 @@ def test_catalogue_text_summarizes_availability_and_uses_actual_renderer_fields(
     monkeypatch, capsys
 ):
     monkeypatch.setattr(
-        "eslams.cli.availability_rows",
+        "eslams.cli.iter_availability_rows",
         lambda: [
             {"provider": "a", "model": "m1", "game_id": "chess", "status": "ready", "reason": None},
             {"provider": "b", "model": "m2", "game_id": "chess", "status": "ready", "reason": None},

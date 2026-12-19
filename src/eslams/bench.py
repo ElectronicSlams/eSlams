@@ -16,6 +16,8 @@ from eslams.arena_transport import deserialize_state, serialize_state
 from eslams.core_contract import observation_for_view
 from eslams.hashing import canonical_json
 
+MAX_ITERATIONS = 10_000
+
 
 def arena_step_benchmark(
     *,
@@ -23,6 +25,8 @@ def arena_step_benchmark(
     iterations: int = 1000,
     seed: int = 1,
 ) -> list[dict[str, Any]]:
+    if type(iterations) is not int or not 1 <= iterations <= MAX_ITERATIONS:
+        raise ValueError(f"iterations must be an integer between 1 and {MAX_ITERATIONS}")
     selected = registry.list() if games is None or games == ["all"] else games
     rows = []
     for game_id in selected:
@@ -36,7 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     arena_step = sub.add_parser("arena-step")
     arena_step.add_argument("--games", default="all")
     arena_step.add_argument("--positions", default="fixture")
-    arena_step.add_argument("--iterations", type=int, default=1000)
+    arena_step.add_argument(
+        "--iterations", type=int, default=1000, help="Per-game iterations, 1 to 10000.",
+    )
     arena_step.add_argument("--json", type=Path, required=True)
     decision = sub.add_parser("decision-load", help="Offline native decision wire and game steps")
     decision.add_argument("--iterations", type=int, default=100)
@@ -51,11 +57,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "arena-step":
         games = ["all"] if args.games == "all" else [item for item in args.games.split(",") if item]
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+        try:
+            rows = arena_step_benchmark(games=games, iterations=args.iterations)
+        except ValueError as exc:
+            parser.error(str(exc))
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",
             "positions": args.positions,
-            "iterations": max(1, args.iterations),
+            "iterations": args.iterations,
             "results": rows,
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)

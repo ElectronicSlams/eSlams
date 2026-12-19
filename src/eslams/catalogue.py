@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from typing import Any
 
 import eslams.arenas  # noqa: F401
@@ -114,8 +115,11 @@ def game_catalogue_rows() -> list[dict[str, Any]]:
 
 
 def model_catalogue_rows() -> list[dict[str, Any]]:
+    return list(_iter_models())
+
+
+def _iter_models() -> Iterator[dict[str, Any]]:
     provider_registry = load_provider_registry()
-    rows: list[dict[str, Any]] = []
     for record in provider_registry.list_models():
         capability_flags = {
             key: CapabilityFlag(
@@ -124,7 +128,7 @@ def model_catalogue_rows() -> list[dict[str, Any]]:
             )
             for key, value in record.capability_flags.items()
         }
-        rows.append(
+        yield (
             ModelCatalogueRecord(
                 provider=record.provider,
                 model=record.model,
@@ -151,7 +155,6 @@ def model_catalogue_rows() -> list[dict[str, Any]]:
                 ),
             }
         )
-    return rows
 
 
 def _fidelity(public: Any) -> str:
@@ -183,24 +186,25 @@ def _fidelity(public: Any) -> str:
 
 
 def availability_rows() -> list[dict[str, Any]]:
+    """Retain the existing materialized Python API for callers needing random access."""
+    return list(iter_availability_rows())
+
+
+def iter_availability_rows() -> Iterator[dict[str, Any]]:
+    """Produce the model/game product in registry order, one row at a time."""
     games = game_catalogue_rows()
-    models = model_catalogue_rows()
-    rows: list[dict[str, Any]] = []
-    for model in models:
+    for model in _iter_models():
         arena_flag = _capability_flag(model, "arena")
+        allowed = arena_flag.get("enabled") is True
         for game in games:
-            allowed = arena_flag.get("enabled") is True
-            rows.append(
-                {
-                    "schema_version": CATALOGUE_AVAILABILITY_SCHEMA_VERSION,
-                    "model": model["model"],
-                    "provider": model["provider"],
-                    "game_id": game["game_id"],
-                    "status": "ready" if allowed else "not_evaluated",
-                    "reason": None if allowed else arena_flag.get("reason") or "not_evaluated",
-                }
-            )
-    return rows
+            yield {
+                "schema_version": CATALOGUE_AVAILABILITY_SCHEMA_VERSION,
+                "model": model["model"],
+                "provider": model["provider"],
+                "game_id": game["game_id"],
+                "status": "ready" if allowed else "not_evaluated",
+                "reason": None if allowed else arena_flag.get("reason") or "not_evaluated",
+            }
 
 
 def _display_name(value: str) -> str:

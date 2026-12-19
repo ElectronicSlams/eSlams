@@ -24,7 +24,7 @@ from eslams.arena_transport import (
 )
 from eslams.artifacts import ArtifactValidator, public_result_summary_for_score
 from eslams.bench import arena_step_benchmark
-from eslams.catalogue import availability_rows, game_catalogue_rows, model_catalogue_rows
+from eslams.catalogue import game_catalogue_rows, iter_availability_rows, model_catalogue_rows
 from eslams.chess_uci import UciChessAgent
 from eslams.contracts.json_schema import export_schemas
 from eslams.contracts.pricing import PriceCardReference
@@ -272,7 +272,7 @@ def _main(argv: list[str] | None = None) -> int:
         "--iterations",
         type=int,
         default=100,
-        help="Positive number of benchmark iterations per game (default: 100).",
+        help="1 to 10000 benchmark iterations per game (default: 100).",
     )
     bench_arena_step.add_argument("--json", type=Path, help="Emit structured JSON output.")
 
@@ -1159,10 +1159,10 @@ def _core_command(args: argparse.Namespace) -> int:
 def _bench_command(args: argparse.Namespace) -> int:
     if args.bench_command == "arena-step":
         games = ["all"] if args.games == "all" else _comma_list(args.games)
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+        rows = arena_step_benchmark(games=games, iterations=args.iterations)
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",
-            "iterations": max(1, args.iterations),
+            "iterations": args.iterations,
             "results": rows,
         }
         if args.json is not None:
@@ -1241,26 +1241,33 @@ def _fixtures_command(args: argparse.Namespace) -> int:
 
 
 def _catalogue_command(args: argparse.Namespace) -> int:
+    if args.catalogue_command == "availability":
+        availability = iter_availability_rows()
+        if args.json:
+            print("[", end="")
+            for index, row in enumerate(availability):
+                print(",\n" if index else "\n", json.dumps(row), sep="", end="")
+            print("\n]")
+            return 0
+        counts = Counter(
+            (str(row["game_id"]), str(row["status"]), str(row.get("reason") or "none"))
+            for row in availability
+        )
+        print(
+            f"Availability summary: {sum(counts.values())} model/game rows. "
+            "Use --json for individual models."
+        )
+        for (game, status, reason), count in sorted(counts.items()):
+            print(f"{game} status={status} reason={reason} models={count}")
+        return 0
     rows_by_command: dict[str, Callable[[], list[dict[str, Any]]]] = {
         "games": game_catalogue_rows,
         "models": model_catalogue_rows,
-        "availability": availability_rows,
         "renderers": renderer_vocabulary_rows,
     }
     rows = rows_by_command[args.catalogue_command]()
     if args.json:
         print(json.dumps(rows, indent=2))
-        return 0
-    if args.catalogue_command == "availability":
-        counts = Counter(
-            (str(row["game_id"]), str(row["status"]), str(row.get("reason") or "none"))
-            for row in rows
-        )
-        print(
-            f"Availability summary: {len(rows)} model/game rows. Use --json for individual models."
-        )
-        for (game, status, reason), count in sorted(counts.items()):
-            print(f"{game} status={status} reason={reason} models={count}")
         return 0
     for row in rows:
         if args.catalogue_command == "renderers":
