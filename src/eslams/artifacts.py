@@ -386,11 +386,31 @@ def write_artifact(
         if archive:
             staged_archive = staged / "payload.eslams"
             _write_archive(artifact_dir, staged_archive)
-            if build.provider_exchanges:
-                staged_archive.chmod(0o600)
             outputs.append((staged_archive, destinations[1].resolve()))
         _install_artifact_outputs(outputs, overwrite=overwrite)
     return destinations[-1].resolve()
+
+
+def _private_directory(path: Path) -> None:
+    """Create each missing directory privately without changing existing parents."""
+    missing = []
+    while not path.exists():
+        missing.append(path)
+        if path.parent == path:
+            break
+        path = path.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
+
+
+def _private_opener(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
+
+
+def _write_private_bytes(path: Path, content: bytes) -> None:
+    _private_directory(path.parent)
+    with open(path, "xb", opener=_private_opener) as stream:
+        stream.write(content)
 
 
 def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> None:
@@ -398,7 +418,7 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         str(Path(item).parent) for item in REQUIRED_FILES if Path(item).parent != Path(".")
     }
     for rel in sorted(required_dirs):
-        (artifact_dir / rel).mkdir(parents=True, exist_ok=True)
+        _private_directory(artifact_dir / rel)
 
     _write_jsonl(
         artifact_dir / "traces/public_trace.jsonl",
@@ -452,19 +472,14 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         (_canonical_hashed_payload(row) for row in build.provider_receipts),
     )
     if build.provider_exchanges:
-        private_log = artifact_dir / PROVIDER_EXCHANGES
-        private_log.parent.mkdir(mode=0o700)
-        private_log.write_bytes(build.provider_exchanges)
-        private_log.chmod(0o600)
+        _write_private_bytes(artifact_dir / PROVIDER_EXCHANGES, build.provider_exchanges)
     for relative, content in build.continuation_files.items():
         if relative not in {
             "continuation/lineage.json", "continuation/source_prefix.json",
             "continuation/source_provider_receipts.jsonl",
         }:
             raise ValueError("unsupported continuation evidence path")
-        destination = artifact_dir / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(content)
+        _write_private_bytes(artifact_dir / relative, content)
     for relative, content in build.recovery_files.items():
         if relative not in {
             "recovery/lineage.json", "recovery/source_prefix.json",
@@ -472,9 +487,7 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
             "recovery/public_result.json",
         }:
             raise ValueError("unsupported recovery evidence path")
-        destination = artifact_dir / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(content)
+        _write_private_bytes(artifact_dir / relative, content)
     _write_json(artifact_dir / "timings/timings.json", _timings_sidecar(build))
     _write_json(
         artifact_dir / "environment/lockfile.json",
@@ -631,7 +644,6 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
     _write_json(manifest_path, manifest_dict)
     if signing_key is not None:
         signature_path = artifact_dir / RUNNER_SIGNATURE_PATH
-        signature_path.parent.mkdir(parents=True, exist_ok=True)
         _write_json(signature_path, _runner_signature(manifest_path, manifest_dict, signing_key))
 
 
@@ -664,7 +676,7 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
         for raw in sorted(paths):
             _check_artifact_destination(raw, overwrite=overwrite)
             path = raw.resolve()
-            path.parent.mkdir(parents=True, exist_ok=True)
+            _private_directory(path.parent)
             lock = path.with_name(f".{path.name}.eslams-output.lock")
             ownership.enter_context(output_lock(lock))
         for raw in paths:
@@ -722,7 +734,10 @@ def _write_archive(artifact_dir: Path, archive_path: Path) -> None:
     paths = _artifact_file_paths(artifact_dir)
     if not paths:
         raise ValueError("refusing to write an empty artifact archive")
-    with zipfile.ZipFile(archive_path, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+    with (
+        open(archive_path, "xb", opener=_private_opener) as target,
+        zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive,
+    ):
         for path in paths:
             info = zipfile.ZipInfo(path.relative_to(artifact_dir).as_posix(), (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -1493,17 +1508,17 @@ def _artifact_source_size(source_path: Path, artifact_dir: Path) -> int | None:
 
 
 def _write_text(path: Path, text: str) -> None:
-    with path.open("w", encoding="utf-8", newline="\n") as stream:
+    with open(path, "x", encoding="utf-8", newline="\n", opener=_private_opener) as stream:
         stream.write(text)
 
 
 def _write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _private_directory(path.parent)
     _write_text(path, canonical_json(payload) + "\n")
 
 
 def _write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _private_directory(path.parent)
     _write_text(path, "".join(canonical_json(row) + "\n" for row in rows))
 
 
