@@ -327,6 +327,16 @@ eslams run \
   --on-illegal-action fallback
 ```
 
+CLI options require their full spelling. A repeated `--seat-agent` for the
+same seat is an error. A seat override replaces the corresponding agent
+before configuration checks. The progress line identifies every configured
+seat and groups provider warnings by the seats affected.
+
+A provider or transport interruption always ends the match as invalid, even
+with `--on-agent-error fallback` or `forfeit`. This includes timeouts, rejected
+or unavailable requests, incomplete or refused responses and cancellation.
+The policies below govern local action failures.
+
 Failure policies:
 
 | Policy | Effect |
