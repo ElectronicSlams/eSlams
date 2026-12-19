@@ -1645,6 +1645,13 @@ def _score_summary(
     effective_time_budget_ms: int | None,
 ) -> ScoreSummary:
     scores = arena.score(state)
+    for player, value in scores.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not -sys.float_info.max <= value <= sys.float_info.max
+        ):
+            raise ValueError(f"arena score for {player} must be a finite number")
     winner = str(state.outcome["winner"]) if state.outcome and state.outcome.get("winner") else None
     primary = float(scores.get("player_1", 0.0)) if scores else 0.0
     # best_score describes the evaluated player (metrics.evaluated_player), not the
@@ -1697,10 +1704,8 @@ def _score_summary(
             "requested_time_budget_ms": requested_time_budget_ms,
             "effective_time_budget_ms": effective_time_budget_ms,
             "sample_size": 1 if match_valid_for_scoring else 0,
-            # An invalid run (any fallback, forfeit-on-error, truncation, ...) is
-            # recorded but excluded from scoring: it must never feed best_score
-            # or a confidence interval. Raw values stay available for audit.
-            "confidence_interval": [primary, primary] if match_valid_for_scoring else None,
+            # A single observation cannot estimate sampling uncertainty.
+            "confidence_interval": None,
             "evaluated_player": "player_1",
             "best_score": best_score if match_valid_for_scoring else None,
             "scoring_status": "scored" if match_valid_for_scoring else "excluded_invalid_run",

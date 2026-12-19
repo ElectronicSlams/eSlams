@@ -322,6 +322,10 @@ For a fallback run (the engine substituted the failed seat's moves), an
 `invalid-match` stop and a truncated run, `winner` and `outcome.winner` are
 `null`: a seat that never made a legal move is never published as the winner.
 
+A valid single run has `metrics.sample_size` equal to 1 and a null
+`metrics.confidence_interval`. It supplies one observed score. Core does
+not estimate sampling uncertainty from that single observation.
+
 `scores/score.json` `metrics` for an invalid run report `best_score: null`,
 `confidence_interval: null`, `sample_size: 0` and `scoring_status`;
 `raw_best_score` keeps the board value for audit. `best_score` and
