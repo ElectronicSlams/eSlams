@@ -1805,7 +1805,7 @@ def _print_provider_warnings(agent: ModelProviderAgent) -> None:
     registry = load_provider_registry()
     for warning in registry.warnings_for(agent.provider, agent.model):
         print(f"warning: {warning}", file=sys.stderr)
-    if not os.getenv(agent.api_key_env):
+    if not os.getenv(agent.api_key_env, "").strip():
         print(
             f"warning: missing credentials for {agent.provider}:{agent.model}. "
             "Check the provider setup guide.",
