@@ -45,6 +45,7 @@ from eslams.eval_runtime import (
 )
 from eslams.fixtures import ARTIFACT_FIXTURE_KINDS, create_artifact_fixture
 from eslams.golden import golden_fixture_bundle
+from eslams.json_output import display_json
 from eslams.native_runner import add_native_cli, native_cli
 from eslams.observation_budgets import all_observation_budget_reports
 from eslams.official import merge_official_results
@@ -1029,7 +1030,7 @@ def _main(argv: list[str] | None = None) -> int:
                 artifact_uri=args.artifact_uri or str(result.artifact_path),
                 job_id=result.run_id,
             )
-            print(json.dumps(job_result.to_dict(), indent=2))
+            print(display_json(job_result.to_dict(), indent=2))
             return (
                 0
                 if job_result.validation_status == "valid"
@@ -1055,18 +1056,18 @@ def _main(argv: list[str] | None = None) -> int:
                 f"details={provider_error.get('details_path')}",
                 file=sys.stderr,
             )
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0 if not args.require_scoring_valid or result.score.match_valid_for_scoring else 1
     if args.command == "validate":
         report = ArtifactValidator().validate_report(args.artifact, profile=args.profile)
         payload = report.to_dict()
         if args.summary_json:
-            print(json.dumps(payload, sort_keys=True))
+            print(display_json(payload, sort_keys=True))
             return 0 if report.valid else 1
         if report.errors:
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
             return 1
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0
     if args.command == "replay":
         if args.artifact == "validate-public":
@@ -1074,14 +1075,14 @@ def _main(argv: list[str] | None = None) -> int:
                 print("replay validate-public requires an artifact or directory", file=sys.stderr)
                 return 2
             payload = validate_public_replay(Path(args.extra))
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
             return 0 if bool(payload.get("valid")) else 1
         if args.extra is not None:
             parser.error("replay accepts only one artifact argument")
         output = render_replay_html(
             Path(args.artifact), args.output, overwrite=args.overwrite, diagnostic=args.diagnostic
         )
-        print(json.dumps({"replay": str(output)}, indent=2))
+        print(display_json({"replay": str(output)}, indent=2))
         return 0
     if args.command == "agent":
         return _agent_command(args)
@@ -1091,7 +1092,7 @@ def _main(argv: list[str] | None = None) -> int:
 def _schemas_command(args: argparse.Namespace) -> int:
     if args.schemas_command == "export":
         written = export_schemas(args.out)
-        print(json.dumps({"schemas": [str(path) for path in written]}, indent=2))
+        print(display_json({"schemas": [str(path) for path in written]}, indent=2))
         return 0
     raise AssertionError(args.schemas_command)
 
@@ -1099,7 +1100,7 @@ def _schemas_command(args: argparse.Namespace) -> int:
 def _core_command(args: argparse.Namespace) -> int:
     if args.core_command == "step":
         step_payload = core_step(_read_json_file(args.request))
-        print(json.dumps(step_payload, indent=2))
+        print(display_json(step_payload, indent=2))
         return 0 if step_payload.get("ok") is True else 1
     if args.core_command == "prompt":
         arena = registry.create(args.game)
@@ -1118,19 +1119,19 @@ def _core_command(args: argparse.Namespace) -> int:
             history=history,
             prompt_version=args.prompt_version,
         )
-        print(json.dumps(prompt_payload, indent=2))
+        print(display_json(prompt_payload, indent=2))
         return 0
     if args.core_command == "capabilities":
         if args.game:
             capabilities_payload: Any = engine_capabilities(args.game)
         else:
             capabilities_payload = [engine_capabilities(game_id) for game_id in registry.list()]
-        print(json.dumps(capabilities_payload, indent=2))
+        print(display_json(capabilities_payload, indent=2))
         return 0
     if args.core_command == "budgets":
         budget_rows = all_observation_budget_reports()
         if args.json:
-            print(json.dumps(budget_rows, indent=2))
+            print(display_json(budget_rows, indent=2))
         else:
             for row in budget_rows:
                 status = "ok" if row["ok"] else "over-budget"
@@ -1146,12 +1147,12 @@ def _core_command(args: argparse.Namespace) -> int:
         if args.out is not None:
             write_text_file(
                 args.out,
-                json.dumps(golden_payload, sort_keys=True, indent=2) + "\n",
+                display_json(golden_payload, sort_keys=True, indent=2) + "\n",
                 overwrite=args.overwrite,
             )
-            print(json.dumps({"fixture": str(args.out)}, indent=2))
+            print(display_json({"fixture": str(args.out)}, indent=2))
         else:
-            print(json.dumps(golden_payload, indent=2))
+            print(display_json(golden_payload, indent=2))
         return 0
     raise AssertionError(args.core_command)
 
@@ -1168,11 +1169,12 @@ def _bench_command(args: argparse.Namespace) -> int:
         if args.json is not None:
             args.json.parent.mkdir(parents=True, exist_ok=True)
             args.json.write_text(
-                json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
+                display_json(payload, sort_keys=True, indent=2) + "\n",
+                encoding="utf-8", newline="\n",
             )
-            print(json.dumps({"benchmark": str(args.json)}, indent=2))
+            print(display_json({"benchmark": str(args.json)}, indent=2))
         else:
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
         return 0
     raise AssertionError(args.bench_command)
 
@@ -1184,7 +1186,7 @@ def _arena_command(args: argparse.Namespace) -> int:
             return 2
         payload = smoke_all_arenas()
         if args.json:
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
         else:
             print(f"ok={str(payload['ok']).lower()} game_count={payload['game_count']}")
         return 0 if payload["ok"] is True else 1
@@ -1196,7 +1198,7 @@ def _arena_command(args: argparse.Namespace) -> int:
             players=_json_arg(args.players_json, "players-json"),
             options=_json_arg(args.options_json, "options-json"),
         )
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0
     if args.arena_command == "step":
         payload = step_session(
@@ -1204,7 +1206,7 @@ def _arena_command(args: argparse.Namespace) -> int:
             player_id=args.player_id,
             action_token=args.action_token,
         )
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0 if payload.get("accepted") is True else 1
     if args.arena_command == "legal-actions-page":
         payload = legal_actions_page(
@@ -1215,7 +1217,7 @@ def _arena_command(args: argparse.Namespace) -> int:
             cursor=args.cursor,
             allow_legacy_cursor=args.allow_legacy_cursor,
         )
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0
     raise AssertionError(args.arena_command)
 
@@ -1223,7 +1225,7 @@ def _arena_command(args: argparse.Namespace) -> int:
 def _artifact_command(args: argparse.Namespace) -> int:
     if args.artifact_command == "public-export":
         output = export_public_replay(args.artifact, args.out)
-        print(json.dumps({"public_replay_package": str(output)}, indent=2))
+        print(display_json({"public_replay_package": str(output)}, indent=2))
         return 0
     raise AssertionError(args.artifact_command)
 
@@ -1231,11 +1233,11 @@ def _artifact_command(args: argparse.Namespace) -> int:
 def _fixtures_command(args: argparse.Namespace) -> int:
     if args.fixtures_command == "replay" and args.kind == "uploaded-smoke":
         output = create_uploaded_smoke_fixture(args.out)
-        print(json.dumps({"fixture": str(output)}, indent=2))
+        print(display_json({"fixture": str(output)}, indent=2))
         return 0
     if args.fixtures_command == "artifact":
         output = create_artifact_fixture(args.kind, args.out, overwrite=args.overwrite)
-        print(json.dumps({"fixture": str(output)}, indent=2))
+        print(display_json({"fixture": str(output)}, indent=2))
         return 0
     raise AssertionError(args.fixtures_command)
 
@@ -1249,7 +1251,7 @@ def _catalogue_command(args: argparse.Namespace) -> int:
     }
     rows = rows_by_command[args.catalogue_command]()
     if args.json:
-        print(json.dumps(rows, indent=2))
+        print(display_json(rows, indent=2))
         return 0
     if args.catalogue_command == "availability":
         counts = Counter(
@@ -1327,7 +1329,7 @@ def _plan_command(args: argparse.Namespace) -> int:
         }
     else:
         raise AssertionError(args.plan_command)
-    print(json.dumps(payload, indent=2))
+    print(display_json(payload, indent=2))
     return 0
 
 
@@ -1340,12 +1342,12 @@ def _publish_command(args: argparse.Namespace) -> int:
             artifact=args.artifact,
             plan_path=args.plan,
         )
-        print(json.dumps({"publication_bundle": str(output)}, indent=2))
+        print(display_json({"publication_bundle": str(output)}, indent=2))
         return 0
     if args.publish_command == "validate":
         payload = validate_publication_bundle(args.bundle)
         if args.json:
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
         elif payload["valid"]:
             print("publication bundle valid")
         else:
@@ -1359,7 +1361,7 @@ def _publish_command(args: argparse.Namespace) -> int:
 def _official_command(args: argparse.Namespace) -> int:
     if args.official_command == "merge":
         output = merge_official_results(args.run_dir, args.out)
-        print(json.dumps({"official_result": str(output)}, indent=2))
+        print(display_json({"official_result": str(output)}, indent=2))
         return 0
     raise AssertionError(args.official_command)
 
@@ -1374,7 +1376,7 @@ def _providers_command(args: argparse.Namespace) -> int:
             time_budget_ms=args.time_budget_ms, max_output_tokens=args.max_output_tokens,
             strict_catalogue=args.strict_catalogue,
         )
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0 if payload["ok"] is True else 1
     if args.providers_command == "models":
         if args.live:
@@ -1387,7 +1389,7 @@ def _providers_command(args: argparse.Namespace) -> int:
                 "ok": True,
                 "models": [record.to_dict() for record in records],
             }
-        print(json.dumps(payload, indent=2))
+        print(display_json(payload, indent=2))
         return 0 if payload["ok"] is True else 1
     raise AssertionError(args.providers_command)
 
@@ -1396,7 +1398,7 @@ def _runner_command(args: argparse.Namespace) -> int:
     if args.runner_command == "health":
         payload = current_runner_health()
         if args.json:
-            print(json.dumps(payload, indent=2))
+            print(display_json(payload, indent=2))
         else:
             print(f"core_version={payload['core_version']} game_count={payload['game_count']}")
         return 0
@@ -1406,7 +1408,7 @@ def _runner_command(args: argparse.Namespace) -> int:
             artifact_uri=args.artifact_uri,
             job_id=args.job_id,
         )
-        print(json.dumps(result.to_dict(), indent=2))
+        print(display_json(result.to_dict(), indent=2))
         return 0 if result.validation_status == "valid" else 1
     raise AssertionError(args.runner_command)
 
@@ -1441,7 +1443,7 @@ def _models_command(args: argparse.Namespace) -> int:
             game_agent_supported=supported_filter,
         )
         if args.json:
-            print(json.dumps([record.to_dict() for record in records], indent=2))
+            print(display_json([record.to_dict() for record in records], indent=2))
             return 0
         for record in records:
             api = (
@@ -1862,7 +1864,7 @@ def _provider_error_summary(result: Any) -> dict[str, Any] | None:
     errors_path = result.expanded_path / "logs/errors.jsonl"
     if not errors_path.exists():
         return None
-    rows = [line for line in errors_path.read_text(encoding="utf-8").splitlines() if line]
+    rows = [line for line in errors_path.read_text(encoding="utf-8").split("\n") if line]
     for line in reversed(rows):
         try:
             row = json.loads(line)
@@ -1907,7 +1909,7 @@ def _agent_command(args: argparse.Namespace) -> int:
             checks[name] == 0 for name in ("agent_errors", "illegal_actions", "fallback_actions")
         )
         print(
-            json.dumps(
+            display_json(
                 {
                     "ok": ok,
                     "run_id": result.run_id,
@@ -1923,7 +1925,7 @@ def _agent_command(args: argparse.Namespace) -> int:
         return 0 if ok else 1
     if args.agent_command == "publish":
         print(
-            json.dumps(
+            display_json(
                 {
                     "name": args.name,
                     "connection": {

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from eslams.hashing import sha256_json
+from eslams.json_output import display_json
 from eslams.native_artifact import (
     read_native_replay,
     render_native_replay,
@@ -136,10 +136,10 @@ def add_native_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def native_cli(args: argparse.Namespace) -> int:
     if args.native_command == "verify":
-        print(json.dumps(read_native_replay(args.artifact).summary(), sort_keys=True))
+        print(display_json(read_native_replay(args.artifact).summary(), sort_keys=True))
         return 0
     if args.native_command == "replay":
-        print(json.dumps({"replay": str(render_native_replay(args.artifact, args.out))}))
+        print(display_json({"replay": str(render_native_replay(args.artifact, args.out))}))
         return 0
     if args.native_command != "run":
         raise ValueError("unrecognized native command")
@@ -152,5 +152,5 @@ def native_cli(args: argparse.Namespace) -> int:
     )
     output = write_native_replay(args.out, artifact.contents)
     summary = read_native_replay(output).summary()
-    print(json.dumps({"artifact": str(output), **summary}, sort_keys=True))
+    print(display_json({"artifact": str(output), **summary}, sort_keys=True))
     return 0 if summary["status"] == "complete" else 1
