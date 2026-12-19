@@ -12,6 +12,7 @@ from test_model_agents import _request
 from eslams.agents import HttpAgent, ModelProviderAgent, ProviderCallError
 from eslams.providers.action_privacy import validate_provider_action_text
 from eslams.public_replay import export_public_replay, validate_public_replay
+from eslams.reply_privacy import clean_fields, marker_matcher
 from eslams.runner import RunConfig, Runner
 
 LABEL = "synthetic-training-label"
@@ -78,3 +79,12 @@ def test_shared_action_inspector_checks_decoded_labels():
         )
     data["public_explanation"] = PUBLIC
     validate_provider_action_text(json.dumps(data), {label}, {}, provider="fixture", model="local")
+
+
+def test_public_identifier_and_current_invocation_are_distinct():
+    label = "sample-key-index-released"
+    data = {"request_id": label, "summary": "key-synthetic-sample"}
+    assert clean_fields(data, marker_matcher(set())) == {
+        "request_id": label, "summary": "[REDACTED]",
+    }
+    assert clean_fields(data, marker_matcher({label}))["request_id"] is None

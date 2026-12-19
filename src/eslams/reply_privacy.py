@@ -30,7 +30,7 @@ FINISH_STATUSES = frozenset({
 
 Matcher = Callable[[str], bool]
 _CREDENTIAL_TEXT = re.compile(
-    r"\b(?:sk|key|token)-[a-z0-9_-]{8,}\b|\bbearer\s+[^\s,;]+|"
+    r"(?<![\w-])(?:sk|key|token)-[a-z0-9_-]{8,}\b|\bbearer\s+[^\s,;]+|"
     r"""\b(?:api[_-]?key|authorization|password|secret|token)["']?\s*[:=]\s*\S""",
     re.IGNORECASE,
 )
