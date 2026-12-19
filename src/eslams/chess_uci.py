@@ -32,14 +32,27 @@ _CALLER_STOP: ContextVar[threading.Event | None] = ContextVar(
 )
 
 
-def _has_loop_signal_handler(signum: int) -> bool:
-    """Whether the running asyncio loop owns a handler for this signal."""
+def _loop_signal_handle(signum: int) -> object | None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return False
+        return None
     handlers = getattr(loop, "_signal_handlers", None)
-    return isinstance(handlers, dict) and signum in handlers
+    if not isinstance(handlers, dict):
+        return None
+    return handlers.get(signum)
+
+
+def _dispatch_loop_signal(signum: int) -> bool:
+    """Run the loop's signal callback directly while the loop is blocked."""
+    handle = _loop_signal_handle(signum)
+    if handle is None:
+        return False
+    callback = getattr(handle, "_callback", None)
+    args = getattr(handle, "_args", ())
+    if callback is not None:
+        callback(*args)
+    return True
 
 
 class _CallerInterrupted(Exception):
@@ -187,11 +200,9 @@ class UciChessAgent:
                         signum: int, frame: object, _previous: object = previous,
                     ) -> None:
                         if callable(_previous):
-                            if _has_loop_signal_handler(signum):
-                                stop.set()
-                                raise KeyboardInterrupt
                             try:
-                                _previous(signum, frame)
+                                if not _dispatch_loop_signal(signum):
+                                    _previous(signum, frame)
                                 check_cancelled()
                                 task = asyncio.current_task()
                                 if task is None or getattr(task, "cancelling", lambda: 0)() == 0:
@@ -209,24 +220,18 @@ class UciChessAgent:
                         signum: int, frame: object, _previous: object = previous,
                     ) -> None:
                         if callable(_previous):
-                            # A handler registered on the event loop is not
-                            # dispatched while future.result() blocks the loop.
-                            # Stop the engine instead of waiting for it to run.
-                            if _has_loop_signal_handler(signum):
-                                stop.set()
-                                raise ExecutionCancelled("execution cancelled by caller")
-                            # Let a saved handler run first. A reload handler may
-                            # return without requesting cancellation, in which
-                            # case the search must continue undisturbed.
-                            _previous(signum, frame)
+                            # Let a saved handler or event-loop callback run first.
+                            # A reload handler may return without requesting
+                            # cancellation, in which case the search continues.
                             try:
+                                if not _dispatch_loop_signal(signum):
+                                    _previous(signum, frame)
                                 check_cancelled()
                                 task = asyncio.current_task()
                                 if task is None or getattr(task, "cancelling", lambda: 0)() == 0:
                                     return
-                                # The saved handler cancelled the asyncio task and
-                                # returned. Stop the engine before the blocked
-                                # future.result() can wait for the deadline.
+                                # Cancellation was requested; stop the engine before
+                                # the blocked future.result() waits for the deadline.
                                 raise ExecutionCancelled("execution cancelled by caller")
                             except BaseException:
                                 stop.set()
