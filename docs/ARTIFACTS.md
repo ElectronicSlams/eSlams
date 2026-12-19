@@ -362,7 +362,10 @@ SHA-256 hash of `manifest.json`.
 
 The private key is never written to the artifact. Set
 `RUNNER_ARTIFACT_SIGNING_KEY_ID` to include a non-secret key identifier;
-otherwise Core records `runner-artifact-env-key`.
+otherwise Core records `runner-artifact-env-key`. Omit both signing settings
+for an unsigned local run. Exporting a blank private key is an error.
+Session, runner request and artifact signing IDs must each contain 1 to 128
+visible ASCII characters without spaces.
 
 `eslams validate` verifies the signature when
 `RUNNER_ARTIFACT_VERIFY_PUBLIC_KEY` is available. If only the private signing

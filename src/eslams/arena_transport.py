@@ -23,6 +23,7 @@ from eslams.contracts.security import (
     parse_utc_timestamp,
     sign_runner_request,
     signing_payload,
+    valid_key_id,
     verify_runner_request_signature,
 )
 from eslams.contracts.versions import (
@@ -249,6 +250,7 @@ def require_session_secret() -> str:
     development secret only outside production and staging. Do not log the secret.
     """
 
+    _session_key_id()
     return _session_secret()
 
 
@@ -278,8 +280,7 @@ def _development_session_secret_allowed() -> bool:
 def _session_key_id() -> str:
     configured = os.getenv(SESSION_KEY_ID_ENV)
     if configured is not None:
-        if (not configured or configured.strip() != configured or len(configured) > 128
-                or any(char.isspace() for char in configured)):
+        if not valid_key_id(configured):
             raise SessionSecretError(f"{SESSION_KEY_ID_ENV} is misconfigured")
         return configured
     if _using_development_secret():
@@ -351,6 +352,7 @@ def start_session(
     """Start a lightweight trusted Arena session for Platform orchestration."""
 
     total_start = perf_counter_ns()
+    _session_key_id()
     arena = registry.create(game_slug)
     normalized_variant = _normalize_variant(game_slug, variant)
     player_map = _normalize_players(arena.players, players)
