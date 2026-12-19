@@ -414,6 +414,14 @@ officially complete cost also requires a reviewed, hashed
 Pass the JSON file with `--rate-card-reference`. `--rate-card-id` alone is a
 diagnostic label and cannot make cost complete.
 
+## Python host randomness
+
+Importing the base package leaves the host random sequence unchanged. Runner
+and adapter classes load HTTP dependencies on first access. Third-party
+packages may initialize their own terminal or transport state on that first
+load. Retry jitter uses an independent generator, and seeded game choices
+continue to use their per-agent generators.
+
 ## Secrets and Diagnostics
 
 Artifacts and public events never store credential values, authorization
