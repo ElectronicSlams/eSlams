@@ -17,7 +17,7 @@ SUITS = ("C", "D", "H", "S")
 
 class LeducHoldemArena(Arena):
     id = "leduc-holdem"
-    version = "1.0.1"
+    version = "1.1.0"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -62,7 +62,7 @@ class LeducHoldemArena(Arena):
 
 class LimitTexasHoldemArena(Arena):
     id = "limit-texas-holdem"
-    version = "1.0.1"
+    version = "1.1.0"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -133,13 +133,13 @@ def _apply_poker_action(
     board = list(state.public_state["board"])
     pot = int(state.public_state["pot"])
     committed = dict(state.public_state["committed"])
+    contributions = dict(state.public_state["contributions"])
     stacks = dict(state.public_state["stacks"])
     folded = list(state.public_state.get("folded", []))
     history = list(state.public_state["history"])
     street_actions = list(state.metadata["street_actions"])
     street = str(state.public_state["street"])
     outcome = None
-    active = _next_player(player_id, folded=folded)
     to_call = _to_call(committed, player_id, folded=folded)
 
     if action == "fold":
@@ -155,8 +155,6 @@ def _apply_poker_action(
                 "board": board,
                 "folded": folded,
             }
-        else:
-            active = _next_player(player_id, folded=folded)
     elif action in {"check", "call"}:
         amount = 0
         if action == "call" and to_call:
@@ -172,7 +170,12 @@ def _apply_poker_action(
         pot += amount
         street_actions = [action]
 
-    if outcome is None and _street_closed(street_actions, committed, folded):
+    contributions[player_id] += pot - int(state.public_state["pot"])
+    bettors = [p for p in _active_players(folded) if stacks[p] > 0]
+    active = _next_bettor(player_id, bettors)
+    # A short call satisfies the all-in seat only. Other players may still
+    # owe the full bet. Run out the board once further betting is impossible.
+    while outcome is None and _street_closed(street_actions, committed, folded, bettors):
         street, board, deck, committed, street_actions, active, outcome = _advance_street(
             arena=arena,
             hole=hole,
@@ -203,6 +206,7 @@ def _apply_poker_action(
             active=active,
             pot=pot,
             committed=committed,
+            contributions=contributions,
             stacks=stacks,
             folded=folded,
             street_actions=street_actions,
@@ -233,11 +237,16 @@ def _poker_state(
     turn: int,
     seed: int,
     outcome: dict[str, Any] | None,
+    contributions: dict[str, int] | None = None,
 ) -> ArenaState:
+    if contributions is None:
+        contributions = dict(committed)
     terminal = outcome is not None or turn >= arena.max_turns
     if outcome is None and (terminal or street == "showdown"):
         outcome = evaluator(hole, board, pot, folded=folded)
         terminal = True
+    if outcome is not None:
+        outcome = {**outcome, **_settle_chips(outcome, contributions)}
     legal = (
         []
         if terminal or active in folded
@@ -259,6 +268,7 @@ def _poker_state(
             "board": board,
             "pot": pot,
             "committed": committed,
+            "contributions": contributions,
             "stacks": stacks,
             "folded": folded,
             "history": history,
@@ -285,6 +295,7 @@ def _poker_observation(state: ArenaState, player_id: str) -> dict[str, Any]:
         "pot": state.public_state["pot"],
         "stacks": state.public_state["stacks"],
         "committed": state.public_state["committed"],
+        "contributions": state.public_state["contributions"],
         "folded": state.public_state.get("folded", []),
         "history": state.public_state["history"],
         "legal_actions": state.legal_actions_by_player[player_id],
@@ -349,12 +360,13 @@ def _legal_poker_actions(
 ) -> list[str]:
     to_call = _to_call(committed, active, folded=folded)
     if stacks[active] <= 0:
-        return ["fold"] if to_call else ["check"]
+        return []
     if to_call:
         actions = ["call", "fold"]
         can_raise = (
             not any(action.startswith("raise") for action in street_actions)
             and stacks[active] > to_call
+            and any(p != active and stacks[p] > 0 for p in _active_players(folded))
         )
         if can_raise:
             actions.append("raise:4" if no_limit else "raise")
@@ -384,12 +396,54 @@ def _bet_amount(
     return min(stacks[player_id], to_call + limit_bet)
 
 
-def _street_closed(street_actions: list[str], committed: dict[str, int], folded: list[str]) -> bool:
-    active_players = _active_players(folded)
-    active_committed = [committed[player] for player in active_players]
-    if not active_committed or max(active_committed) != min(active_committed):
+def _street_closed(
+    street_actions: list[str], committed: dict[str, int], folded: list[str], bettors: list[str],
+) -> bool:
+    target = max(committed[p] for p in _active_players(folded))
+    if any(committed[p] < target for p in bettors):
         return False
-    return len(street_actions) >= len(active_players)
+    if len(bettors) <= 1:
+        return True
+    # With a bet outstanding, matching it accounts for every live bettor.
+    # A check-only street still needs a decision from each of them.
+    return len(street_actions) >= len(bettors) or any(a != "check" for a in street_actions)
+
+
+def _settle_chips(
+    outcome: dict[str, Any], contributions: dict[str, int],
+) -> dict[str, Any]:
+    """Settle total hand commitments separately from the benchmark's first-place share."""
+    if sum(contributions.values()) != outcome["pot"]:
+        raise ValueError("poker contributions must equal the pot")
+    live = _active_players(outcome["folded"])
+    paid = dict(contributions)
+    refunds = dict.fromkeys(PLAYERS, 0)
+    biggest, second = sorted(PLAYERS, key=paid.__getitem__, reverse=True)[:2]
+    refunds[biggest] = paid[biggest] - paid[second]
+    paid[biggest] = paid[second]
+    payouts = dict(refunds)
+    pots = []
+    previous = 0
+    for level in sorted({paid[p] for p in live}):
+        # Folded chips fund the layer but never qualify a hand to win it.
+        amount = sum(max(0, min(n, level) - previous) for n in paid.values())
+        previous = level
+        if not amount:
+            continue
+        eligible = [p for p in live if paid[p] >= level]
+        if len(eligible) == 1:
+            winners = eligible
+        else:
+            values = outcome["hand_values"]
+            best = max(values[p] for p in eligible)
+            winners = [p for p in eligible if values[p] == best]
+        share, extra = divmod(amount, len(winners))
+        for index, winner in enumerate(winners):
+            payouts[winner] += share + int(index < extra)
+        pots.append({"amount": amount, "eligible": eligible, "winners": winners})
+    if sum(payouts.values()) != outcome["pot"]:
+        raise ValueError("unsettled poker contribution")
+    return {"pots": pots, "payouts": payouts, "refunds": refunds}
 
 
 def _to_call(committed: dict[str, int], player_id: str, *, folded: list[str]) -> int:
@@ -572,13 +626,10 @@ def _active_players(folded: list[str]) -> list[str]:
     return [player for player in PLAYERS if player not in folded_set]
 
 
-def _next_player(player_id: str, *, folded: list[str]) -> str:
-    active_players = _active_players(folded)
-    if not active_players:
-        return player_id
-    start_index = PLAYERS.index(player_id) if player_id in PLAYERS else -1
+def _next_bettor(player_id: str, bettors: list[str]) -> str:
+    start = PLAYERS.index(player_id)
     for offset in range(1, len(PLAYERS) + 1):
-        candidate = PLAYERS[(start_index + offset) % len(PLAYERS)]
-        if candidate in active_players:
+        candidate = PLAYERS[(start + offset) % len(PLAYERS)]
+        if candidate in bettors:
             return candidate
-    return active_players[0]
+    return player_id  # terminal runout with all live seats all-in

@@ -172,11 +172,23 @@ not played. Checkmate takes precedence. `legal_uci` and SAN/move descriptors
 remain actual moves; the full `legal_actions` list also includes claims. These
 conditions use [python-chess's rule checks](https://python-chess.readthedocs.io/en/latest/core.html).
 
-The three table poker arenas use 1.0.1 rules: only tied best hands share the
-normalized showdown score, and a final fold closes a betting round when all
-remaining commitments match. They retain their compact ante-based table,
-profiled bet sizes and normalized winner shares; these scores are not net chip
-returns or a full side-pot accounting implementation.
+The three compact table poker arenas use 1.1.0 rules. All-in seats stay
+eligible for the pots they funded and skip further betting. If fewer than
+two seats have chips after every outstanding call is resolved, the rest
+of the board runs out. A fold still removes a seat from contention.
+
+The table records current-street commitments and cumulative contributions.
+At settlement, return any unmatched excess and [divide the remainder into
+pots](https://www.pagat.com/poker/rules/betting.html) capped by each live
+contribution. Each pot lists its amount, eligible seats and winning seats.
+Tied winners split integer chips, with odd chips going to tied seats in
+player order. Folded chips remain in the pot. The outcome records refunds
+and gross payouts including those refunds. The pre-award stacks plus the
+payouts give final chip holdings.
+
+Benchmark scores remain normalized first-place shares. Only the best
+remaining hand or tied best hands share one unit. Side-pot payouts are
+reported separately. The ante and profiled bet sizes are unchanged.
 
 Gin Rummy 1.0.1 computes minimum deadwood from disjoint sets and ace-low runs.
 The stock reaching two cards cancels the hand only after a discard without

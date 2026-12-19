@@ -41,7 +41,7 @@ def seat_facts(rules: Arena, state: ArenaState, position: str) -> str:
     if state.terminal or position != state.active_player:
         raise ValueError("only the active seat receives game facts")
     if rules.id in POKER:
-        version, fields = "1.0.1", "street board pot hole"
+        version, fields = "1.1.0", "street board pot hole"
     else:
         version, fields = _SEAT_FIELDS[rules.id]
     if rules.version != version:

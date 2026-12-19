@@ -273,6 +273,13 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id in {"leduc-holdem", "limit-texas-holdem", "no-limit-texas-holdem"}:
+        notes = (*notes, {
+            "title": "All-in seats and side pots",
+            "body": "An all-in seat skips future betting and contests only the pots it "
+                    "funded. Payouts include returned excess. Benchmark scores split one "
+                    "unit among the best remaining hands.",
+        })
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,
