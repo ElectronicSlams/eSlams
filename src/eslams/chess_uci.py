@@ -180,7 +180,20 @@ class UciChessAgent:
                             stop.set()
                     handler = interrupt
                 else:
-                    def terminate(signum: int, frame: object) -> None:
+                    def terminate(
+                        signum: int, frame: object, _previous: object = previous,
+                    ) -> None:
+                        if callable(_previous):
+                            # Let a saved handler run first. A reload handler may
+                            # return without requesting cancellation, in which
+                            # case the search must continue undisturbed.
+                            _previous(signum, frame)
+                            try:
+                                check_cancelled()
+                            except BaseException:
+                                stop.set()
+                                raise
+                            return
                         stop.set()
                         raise _TerminationSignal(signum)
                     handler = terminate
