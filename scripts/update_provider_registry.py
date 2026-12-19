@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refresh the eSlams provider model registry.
 
-The updater is deliberately dependency-light so it can run in a clean checkout.
+Run the updater from a checkout with the Core runtime dependencies installed.
 It merges public model metadata, optional configured provider model lists, and
 local overrides into an explicitly requested new snapshot. Review the result
 before replacing any packaged registry data.
@@ -12,16 +12,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "src" / "eslams" / "providers" / "data"
 DEFAULT_OVERRIDES = DATA_DIR / "overrides.json"
 sys.path.insert(0, str(ROOT / "src"))
+MAX_PUBLIC_BYTES = 64 * 1024 * 1024
 MODELS_DEV_URL = "https://models.dev/api.json"
 LITELLM_URL = (
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
@@ -287,17 +288,29 @@ def _organizations(overrides: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def _fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "eSlams-Core-Registry/0.1", **(headers or {})},
-    )
+def _fetch_json(url: str) -> dict[str, Any]:
+    """Read a single public source without provider authentication or redirects."""
+    if url not in {MODELS_DEV_URL, LITELLM_URL}:
+        raise ValueError("unknown public registry source")
     try:
-        with urllib.request.urlopen(req, timeout=30) as response:
-            return json.load(response)
-    except (OSError, urllib.error.HTTPError, json.JSONDecodeError) as exc:
-        raise ValueError("public registry source fetch failed; no snapshot written") from exc
-        return None
+        with httpx.stream(
+            "GET", url,
+            headers={"User-Agent": "eSlams-Core-Registry/0.1", "Accept-Encoding": "identity"},
+            follow_redirects=False, trust_env=False, timeout=30,
+        ) as response:
+            encoding = response.headers.get("content-encoding", "identity").strip().lower()
+            if response.status_code == 200 and encoding in {"identity", ""}:
+                body = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    if len(body) + len(chunk) > MAX_PUBLIC_BYTES:
+                        raise ValueError("registry source too large")
+                    body.extend(chunk)
+                payload = json.loads(body)
+                if isinstance(payload, dict):
+                    return payload
+    except (OSError, httpx.HTTPError, ValueError, RecursionError):
+        pass
+    raise ValueError("public registry source fetch failed, no snapshot written")
 
 
 def _read_json(path: Path) -> dict[str, Any]:

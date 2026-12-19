@@ -4,6 +4,14 @@ The native adapters below use secret-free artifacts and raw HTTP APIs. Their
 parsers are pinned to documented REST envelopes rather than SDK convenience
 properties.
 
+The public metadata step in `scripts/update_provider_registry.py` requests only
+the configured models.dev and LiteLLM snapshots. It uses direct HTTPS, ignores
+environment proxies and sends no provider credentials. Each source must return
+an uncompressed JSON object of at most 64 MiB with status 200. A redirect or
+incomplete refresh stops the command before it creates the requested output
+file. The separate provider API step still uses explicitly configured provider
+credentials.
+
 The 0.7.1-targeted [Moonshot/Kimi native adapter](PROVIDER_MOONSHOT.md) also
 supports direct Chat Completions, regional endpoint selection, and account
 model discovery through `MOONSHOT_API_KEY`.
