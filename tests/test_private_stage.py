@@ -9,6 +9,7 @@ import tempfile
 
 import pytest
 
+import eslams.private_stage as stages
 from eslams.artifacts import ArtifactValidator
 from eslams.cli import main
 from eslams.output import staged_directory
@@ -133,3 +134,44 @@ def test_stage_in_shared_unrestricted_parent_is_retained(tmp_path, caplog):
             assert stage.exists() and "manual cleanup" in caplog.text
     finally:
         public.chmod(0o700)
+
+
+@_POSIX
+def test_recovery_never_sees_a_writer_before_the_lease_is_locked(tmp_path, monkeypatch):
+    acquire = stages._lock
+    seen = []
+
+    def acquire_while_another_writer_scans(descriptor):
+        monkeypatch.setattr(stages, "_lock", acquire)
+        seen.extend(tmp_path.glob(".eslams-stage-v1-*/owner"))
+        recover_private_stages(tmp_path)
+        acquire(descriptor)
+
+    monkeypatch.setattr(stages, "_lock", acquire_while_another_writer_scans)
+    with private_stage(tmp_path) as payload:
+        assert seen == []
+        assert (payload.parent / "owner").is_file()
+        recover_private_stages(tmp_path)
+        assert payload.exists()
+    assert not list(tmp_path.iterdir())
+
+
+@_POSIX
+def test_failed_lease_setup_removes_the_preparation_marker(tmp_path, monkeypatch):
+    def fail(descriptor):
+        raise OSError("fixture lock failed")
+
+    monkeypatch.setattr(stages, "_lock", fail)
+    with pytest.raises(OSError, match="fixture lock failed"), private_stage(tmp_path):
+        pytest.fail("owner was published despite setup failure")
+    assert not list(tmp_path.iterdir())
+
+
+@_POSIX
+def test_payload_without_published_owner_still_requires_inspection(tmp_path, caplog):
+    root = tmp_path / ".eslams-stage-v1-abcdefgh"
+    root.mkdir(mode=0o700)
+    (root / "payload").mkdir(mode=0o700)
+    recover_private_stages(tmp_path)
+    assert "manual cleanup" in caplog.text
+    assert (root / "payload").is_dir()

@@ -58,6 +58,12 @@ def _recover(root: Path) -> bool:
     ):
         return False
     owner, payload = root / "owner", root / "payload"
+    # Writers publish the locked owner before creating any payload. A scanner
+    # can see a new, still-empty root in the gap between those operations.
+    try:
+        data = payload.lstat()
+    except FileNotFoundError:
+        return True
     marker = owner.lstat()
     if not (_private(marker) and stat.S_ISREG(marker.st_mode) and marker.st_nlink == 1):
         return False
@@ -70,7 +76,6 @@ def _recover(root: Path) -> bool:
             return True  # A live writer owns this stage.
         if not os.path.samestat(marker, os.fstat(descriptor)):
             return False
-        data = payload.lstat()
         if not _private(data) or not stat.S_ISDIR(data.st_mode):
             return False
         if os.read(descriptor, 512) != _record(root, directory, data):
@@ -134,12 +139,17 @@ def private_stage(parent: Path | None = None) -> Iterator[Path]:
     root = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=parent))
     directory = root.lstat()
     owner, payload = root / "owner", root / "payload"
+    preparing = root / "preparing" if os.name == "posix" else owner
     lease = None
     data = None
     try:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-        lease = os.open(owner, flags, 0o600)
+        # A concurrent recovery scan can otherwise take the newly created
+        # file's lock before this writer has had a chance to acquire it.
+        lease = os.open(preparing, flags, 0o600)
         _lock(lease)
+        if preparing != owner:
+            preparing.rename(owner)
         payload.mkdir(mode=0o700)
         data = payload.lstat()
         record = _record(root, directory, data)
@@ -156,11 +166,13 @@ def private_stage(parent: Path | None = None) -> Iterator[Path]:
                 if not os.path.samestat(payload.lstat(), data):
                     raise OSError("private payload changed during cleanup")
                 shutil.rmtree(payload)
-            if lease is not None and os.path.samestat(owner.lstat(), os.fstat(lease)):
-                if sys.platform == "win32":
-                    os.close(lease)
-                    lease = None
-                owner.unlink()
+            if lease is not None:
+                marker = owner if owner.exists() else preparing
+                if os.path.samestat(marker.lstat(), os.fstat(lease)):
+                    if sys.platform == "win32":
+                        os.close(lease)
+                        lease = None
+                    marker.unlink()
             root.rmdir()
         finally:
             if lease is not None:
