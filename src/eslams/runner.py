@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -76,6 +76,7 @@ from eslams.execution_policy import model_execution_policy
 from eslams.hashing import canonical_json, sha256_json
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, make_act_request
 from eslams.provider_exchanges import append_exchanges, observe_action
+from eslams.reply_privacy import clean_fields, clean_response, marker_matcher, reply_markers
 from eslams.state import ArenaState
 
 FAILURE_POLICIES = {"invalid-match", "forfeit", "fallback"}
@@ -385,12 +386,17 @@ class Runner:
                 shard_index=config.shard_index,
                 logical_action_id=logical_action_id,
             )
+            matches_reply = marker_matcher(reply_markers(
+                agent.bearer_token if isinstance(agent, HttpAgent) else None,
+                url=agent.url if isinstance(agent, HttpAgent) else None,
+            ))
             with observe_action(config.capture_provider_exchanges) as exchanges:
                 response, markers, latency_ms = _call_agent(
                     agent,
                     request,
                     time_budget_ms=effective_time_budget_ms,
                     cancellation=config.cancellation,
+                    reply_matcher=matches_reply,
                 )
             enriched_receipts: list[dict[str, Any]] = []
             receipt = None
@@ -398,8 +404,11 @@ class Runner:
                 attempt_receipts = response.metadata.pop("_deadline_receipts")
             else:
                 receipt = _last_provider_receipt(agent)
+                if receipt is not None:
+                    receipt = clean_fields(receipt, matches_reply)
                 attempt_receipts = _provider_attempt_receipts(agent, fallback=receipt)
             if attempt_receipts:
+                attempt_receipts = [clean_fields(row, matches_reply) for row in attempt_receipts]
                 provider_status[player_id] = _provider_receipt_status(attempt_receipts[-1])
                 enriched_receipts = _enrich_attempt_receipts(
                     attempt_receipts,
@@ -1362,6 +1371,7 @@ def _call_agent(
     *,
     time_budget_ms: int | None,
     cancellation: threading.Event | None = None,
+    reply_matcher: Callable[[str], bool] | None = None,
 ) -> tuple[ActResponse | None, list[str], int]:
     start = time.perf_counter()
     markers: list[str] = []
@@ -1395,6 +1405,8 @@ def _call_agent(
             else:
                 response = ActResponse(action=response)
         response = ActResponse.from_mapping(response.to_dict())
+        if reply_matcher is not None:
+            response = clean_response(response, reply_matcher)
     except ExecutionCancelled as exc:
         markers.extend(["agent_error", "operator_cancelled"])
         response = ActResponse(action=None, metadata={

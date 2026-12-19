@@ -108,6 +108,16 @@ from eslams.providers.stepfun import usage_fields as stepfun_usage_fields
 from eslams.providers.stepfun import validate_configuration as validate_stepfun_configuration
 from eslams.providers.tencent_hunyuan import ALIASES as HUNYUAN_ALIASES
 from eslams.providers.xiaomi import canonical_provider as canonical_xiaomi_provider
+from eslams.reply_privacy import (
+    FINISH_REASONS,
+    FINISH_STATUSES,
+    Matcher,
+    clean_fields,
+    clean_response,
+    marker_matcher,
+    protected_text,
+    reply_markers,
+)
 
 _PROVIDERS_WITH_RAW_ACTION_DIAGNOSTICS = frozenset({
     "openai", "anthropic", "google", "gemini", "openrouter", "bedrock",
@@ -236,6 +246,7 @@ class HttpAgent:
     def _act(self, request: ActRequest) -> ActResponse:
         self.attempt_receipts = []
         self.last_receipt = None
+        matches = marker_matcher(reply_markers(self.bearer_token, url=self.url))
         headers = {"content-type": "application/json"}
         if self.bearer_token:
             headers["authorization"] = f"Bearer {self.bearer_token}"
@@ -257,7 +268,7 @@ class HttpAgent:
             except (ValueError, UnicodeError, RecursionError):
                 failure = None
             kind = _http_failure_kind(exc.response.status_code, failure)
-            self._remember_failure_receipt(failure, kind, error_envelope=True)
+            self._remember_failure_receipt(failure, kind, error_envelope=True, matches=matches)
             raise ProviderCallError(
                 f"agent HTTP request failed with status {exc.response.status_code}",
                 status_code=exc.response.status_code,
@@ -285,7 +296,7 @@ class HttpAgent:
             act_response = ActResponse.from_mapping(payload)
         except ProtocolError:
             self._remember_failure_receipt(
-                payload, "action_response_unparseable", error_envelope=False,
+                payload, "action_response_unparseable", error_envelope=False, matches=matches,
             )
             raise
         receipt = act_response.metadata.get("provider_receipt")
@@ -302,6 +313,7 @@ class HttpAgent:
                 model=self.model,
                 endpoint_metadata=self.endpoint_metadata,
             )
+            normalized_receipt = clean_fields(normalized_receipt, matches)
             normalized_receipt.setdefault("attempt", attempt_index)
             normalized_receipt.setdefault("attempt_index", attempt_index)
             normalized_receipt.setdefault("attempt_kind", "primary")
@@ -313,10 +325,11 @@ class HttpAgent:
             act_response.metadata["attempt_receipts"] = [
                 dict(item) for item in self.attempt_receipts
             ]
-        return act_response
+        # Preserve accounting even when an unsafe action itself must be refused.
+        return clean_response(act_response, matches)
 
     def _remember_failure_receipt(
-        self, payload: Any, failure_kind: str, *, error_envelope: bool,
+        self, payload: Any, failure_kind: str, *, error_envelope: bool, matches: Matcher,
     ) -> None:
         # This first contract supports one structured callback receipt. Multi-
         # attempt carriers need an explicit complete/gap-free ledger contract.
@@ -376,6 +389,7 @@ class HttpAgent:
                 normalized["usage_unavailable_reason"] = None
             else:
                 normalized["usage_unavailable_reason"] = "provider_outcome_unknown"
+            normalized = clean_fields(normalized, matches)
             normalized.update(attempt=1, attempt_index=1, attempt_kind="primary")
             validate_json_payload(normalized)
         except (ProtocolError, ValueError, TypeError, OverflowError, UnicodeError, RecursionError):
@@ -734,10 +748,13 @@ class ModelProviderAgent:
             or DEFAULT_PROVIDER_ENV.get(self.provider)
         )
         canonical_key = os.getenv(default_key_env, "").strip() if default_key_env else ""
-        credentials = {value for value in (api_key, canonical_key) if value}
+        credentials = reply_markers(
+            api_key, canonical_key,
+            url=self.runtime_config.gateway_base_url if self.runtime_config else None,
+        )
 
-        def matches_credential(value: str) -> bool:
-            return any(key in value for key in credentials)
+        matches_credential = marker_matcher(credentials)
+        matches_active = marker_matcher({key for key in (api_key, canonical_key) if key})
 
         prompt = _provider_prompt(
             request, history_window_turns=(
@@ -765,7 +782,7 @@ class ModelProviderAgent:
                         )
                     if (
                         self.provider not in _PROVIDERS_WITH_RAW_ACTION_DIAGNOSTICS
-                        and action_text_matches(text, matches_credential)
+                        and action_text_matches(text, matches_active)
                     ):
                         raise ProviderCallError(
                             "provider returned credential material in its action",
@@ -798,7 +815,7 @@ class ModelProviderAgent:
                     retryable = _provider_error_is_retryable(exc)
                     exc.retry_permitted = retryable
                     if exc.receipt is not None:
-                        exc.receipt = _redact_provider_receipt_ids(exc.receipt, matches_credential)
+                        exc.receipt = _redact_provider_receipt(exc.receipt, matches_credential)
                     if normalized_text_matches(str(exc), matches_credential):
                         exc.args = ("provider request failed",)
                     if isinstance(exc.model, str) and normalized_text_matches(
@@ -853,7 +870,7 @@ class ModelProviderAgent:
                     raise exc from None
                 self._remember_receipt(
                     _attempt_receipt(
-                        _redact_provider_receipt_ids(receipt, matches_credential),
+                        _redact_provider_receipt(receipt, matches_credential),
                         agent_id=str(self.id),
                         agent_version=self.version,
                         turn_id=request.turn_id,
@@ -880,7 +897,9 @@ class ModelProviderAgent:
                     }
                 )
                 continue
-            return ActResponse(
+            # Check the complete diagnostic before applying its display limit.
+            diagnostic = "[REDACTED]" if protected_text(text, matches_credential) else text[:500]
+            return clean_response(ActResponse(
                 action=action,
                 confidence=confidence,
                 public_explanation=explanation,
@@ -888,13 +907,13 @@ class ModelProviderAgent:
                     "provider": self.provider,
                     "model": self.model,
                     **(
-                        {"raw_action_text": text[:500]}
+                        {"raw_action_text": diagnostic}
                         if self.provider in _PROVIDERS_WITH_RAW_ACTION_DIAGNOSTICS else {}
                     ),
                     "provider_receipt": self.last_receipt,
                     "attempt_receipts": [dict(item) for item in self.attempt_receipts],
                 },
-            )
+            ), matches_credential)
         raise ProviderCallError(
             str(parse_error or "model response could not be parsed"),
             error_kind="action_response_unparseable",
@@ -2150,20 +2169,10 @@ def _receipt(
     }
 
 
-def _redact_provider_receipt_ids(
+def _redact_provider_receipt(
     receipt: dict[str, Any], matches_credential: Callable[[str], bool],
 ) -> dict[str, Any]:
-    result = dict(receipt)
-    for name in (
-        "request_id", "gateway_request_id", "provider_response_id",
-        "locked_model_id", "served_model_name",
-    ):
-        value = result.get(name)
-        if isinstance(value, str) and normalized_text_matches(value, matches_credential):
-            result[name] = None
-            if name == "locked_model_id":
-                result["model_identity_source"] = None
-    return result
+    return clean_fields(receipt, matches_credential)
 
 
 def _attempt_receipt(
@@ -3301,23 +3310,13 @@ def _check_provider_completion(
             error_kind="provider_response_schema_mismatch", provider=provider, model=model,
         )
 
-    known_reasons = {
-        "max_output_tokens", "content_filter", "steered", "refusal", "max_tokens",
-        "end_turn", "stop_sequence", "tool_use", "pause_turn", "model_context_window_exceeded",
-        "STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "LANGUAGE", "OTHER", "BLOCKLIST",
-        "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT",
-        "IMAGE_RECITATION", "ESCALATION", "PUP_LIMITED_DISABLED", "MALFORMED_FUNCTION_CALL",
-        "MALFORMED_RESPONSE", "FINISH_REASON_UNSPECIFIED", "BLOCK_REASON_UNSPECIFIED",
-        "stop", "length", "error", "tool_calls", "guardrail_intervened", "content_filtered",
-        "malformed_model_output", "malformed_tool_use",
-        "insufficient_system_resource", "aborted",
-    }
-    receipt["finish_reason"] = reason if isinstance(reason, str) and reason in known_reasons else (
+    receipt["finish_reason"] = reason if isinstance(reason, str) and reason in FINISH_REASONS else (
         "unknown" if reason is not None else None
     )
-    receipt["finish_status"] = status if isinstance(status, str) and status in {
-        "completed", "failed", "incomplete", "cancelled", "queued", "in_progress"
-    } else ("unknown" if status is not None else "completed" if reason is not None else None)
+    known_status = isinstance(status, str) and status in FINISH_STATUSES
+    receipt["finish_status"] = status if known_status else (
+        "unknown" if status is not None else "completed" if reason is not None else None
+    )
 
     if error or status == "failed" or reason == "error" or data.get("type") == "error":
         receipt["finish_status"] = "failed"
