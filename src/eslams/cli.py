@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -77,6 +78,12 @@ from eslams.replay import render_replay_html
 from eslams.runner import FAILURE_POLICIES, RunConfig, Runner
 from eslams.runner_health import current_runner_health
 from eslams.runner_result import runner_job_result_from_artifact
+
+
+def _provider_count(text: str) -> int:
+    if not re.fullmatch(r"0|[1-9][0-9]{0,9}", text) or int(text) > 2**31 - 1:
+        raise argparse.ArgumentTypeError("expected a non-negative 32-bit decimal count")
+    return int(text)
 
 
 def _agent_port(value: str) -> int:
@@ -770,6 +777,22 @@ def _main(argv: list[str] | None = None) -> int:
         ),
     )
     run.add_argument(
+        "--max-retries", type=_provider_count, default=0,
+        help="Maximum retries after a definitive provider rejection (default 0).",
+    )
+    run.add_argument(
+        "--retry-backoff-ms", type=_provider_count, default=250,
+        help="Base milliseconds of jittered backoff when no provider wait is given (default 250).",
+    )
+    run.add_argument(
+        "--max-output-tokens", type=_provider_count,
+        help="Explicit positive output token maximum for each provider seat.",
+    )
+    run.add_argument(
+        "--reasoning-effort", choices=["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        help="Provider-specific effort, subject to model support (default omitted).",
+    )
+    run.add_argument(
         "--reasoning",
         choices=["disabled", "enabled", "auto"],
         default="auto",
@@ -971,7 +994,14 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "models":
         return _models_command(args)
     if args.command == "run":
+        if args.max_output_tokens == 0:
+            raise ValueError("--max-output-tokens must be positive")
+        if args.execution_profile == "official_eval" and args.max_retries:
+            raise ValueError("official_eval rejects provider runtime max_retries > 0")
         provider_runtime = ProviderRuntimeConfig(
+            max_retries=args.max_retries,
+            retry_backoff_ms=args.retry_backoff_ms,
+            reasoning_effort=args.reasoning_effort,
             reasoning=args.reasoning,
             openrouter_provider_order=tuple(_comma_list(args.openrouter_provider_order)),
             openrouter_allow_fallbacks=False,
@@ -979,8 +1009,12 @@ def _main(argv: list[str] | None = None) -> int:
             rate_card_id=args.rate_card_id,
             rate_card_reference=_read_price_card_reference(args.rate_card_reference),
         )
-        agent_1 = _local_run_agent(args.agent, args.uci_depth, provider_runtime)
-        agent_2 = _local_run_agent(args.opponent, args.uci_depth, provider_runtime)
+        agent_1 = _local_run_agent(
+            args.agent, args.uci_depth, provider_runtime, args.max_output_tokens,
+        )
+        agent_2 = _local_run_agent(
+            args.opponent, args.uci_depth, provider_runtime, args.max_output_tokens,
+        )
         seat_agents: dict[str, Any] = {}
         for assignment in args.seat_agent:
             player, separator, agent = assignment.partition("=")
@@ -990,7 +1024,9 @@ def _main(argv: list[str] | None = None) -> int:
                 )
             if player in seat_agents:
                 raise ValueError(f"duplicate --seat-agent assignment for {player}")
-            seat_agents[player] = _local_run_agent(agent, args.uci_depth, provider_runtime)
+            seat_agents[player] = _local_run_agent(
+                agent, args.uci_depth, provider_runtime, args.max_output_tokens,
+            )
         agent_1 = seat_agents.get("player_1", agent_1)
         agent_2 = seat_agents.get("player_2", agent_2)
         _print_run_preflight(args, agent_1, agent_2)
@@ -1413,20 +1449,29 @@ def _runner_command(args: argparse.Namespace) -> int:
 
 def _local_run_agent(
     value: str, uci_depth: int, runtime_config: ProviderRuntimeConfig,
+    max_output_tokens: int | None = None,
 ) -> str | HttpAgent | ModelProviderAgent | UciChessAgent:
     if value.startswith("uci:"):
         return UciChessAgent(Path(value[4:]), depth=uci_depth)
-    return _agent_arg(value, runtime_config=runtime_config)
+    agent = _agent_arg(value, runtime_config=runtime_config, max_output_tokens=max_output_tokens)
+    if isinstance(agent, ModelProviderAgent) and agent.provider == "anthropic":
+        from eslams.providers.anthropic import output_limit
+
+        output_limit(agent.capabilities, max_output_tokens)
+    return agent
 
 
 def _agent_arg(
     value: str,
     *,
     runtime_config: ProviderRuntimeConfig | None = None,
+    max_output_tokens: int | None = None,
 ) -> str | HttpAgent | ModelProviderAgent:
     if value.startswith("http://") or value.startswith("https://"):
         return HttpAgent(url=value)
-    provider = _provider_agent(value, runtime_config=runtime_config)
+    provider = _provider_agent(
+        value, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
+    )
     if provider is not None:
         return provider
     return value
@@ -1482,6 +1527,7 @@ def _provider_agent(
     value: str,
     *,
     runtime_config: ProviderRuntimeConfig | None = None,
+    max_output_tokens: int | None = None,
 ) -> ModelProviderAgent | None:
     from eslams.providers.snowflake import canonical_provider as canonical_snowflake_provider
 
@@ -1491,7 +1537,7 @@ def _provider_agent(
         model = value.split(":", 1)[1] if ":" in value else ""
         return ModelProviderAgent(
             provider="perplexity", model=model, api_key_env=PERPLEXITY_API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     from eslams.providers import longcat
 
@@ -1501,7 +1547,7 @@ def _provider_agent(
         model = value.partition(":")[2]
         return ModelProviderAgent(
             provider="sakana", model=model, api_key_env=API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     provider, separator, model = value.partition(":")
     if provider.lower() in {"ant-group", "bailing"}:
@@ -1509,7 +1555,7 @@ def _provider_agent(
 
         return ModelProviderAgent(
             provider=PROVIDER_ID, model=model if separator else "", api_key_env=API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     from eslams.providers import cohere
     from eslams.providers.inception import API_KEY_ENV as INCEPTION_API_KEY_ENV
@@ -1573,7 +1619,7 @@ def _provider_agent(
             raise ValueError("Fireworks requires an explicit model resource: fireworks:<model>")
         return ModelProviderAgent(
             provider=fireworks.PROVIDER_ID, model=model, api_key_env=fireworks.API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     from eslams.providers import databricks
 
@@ -1596,7 +1642,7 @@ def _provider_agent(
 
         return ModelProviderAgent(
             provider="arcee-ai", model=model, api_key_env=API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     provider = normalize_inception_provider(provider)
     provider = azure.normalize_provider(provider)
@@ -1605,7 +1651,7 @@ def _provider_agent(
             raise ValueError("Azure requires an explicit deployment name: azure:<deployment>")
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=azure.credential_environment(),
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     provider = canonical_deepseek_provider(provider)
     if provider == "deepseek":
@@ -1629,7 +1675,7 @@ def _provider_agent(
     if provider.strip().replace("_", "-") in {"liquid", "liquid-ai"}:
         return ModelProviderAgent(
             provider="liquid-ai", model=model, api_key_env="LIQUID_API_KEY",
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     from eslams.providers.watsonx import normalize_alias
     from eslams.providers.watsonx import validate_model as validate_watsonx_model
@@ -1643,14 +1689,14 @@ def _provider_agent(
             raise ValueError("LongCat requires an explicit provider-native model ID")
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=longcat.API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider in {"baidu", "qianfan", "baidu-qianfan"}:
         if not model:
             raise ValueError("Baidu Qianfan requires an explicit model API name")
         return ModelProviderAgent(
             provider="baidu", model=model, api_key_env="QIANFAN_API_KEY",
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider.strip().replace("_", "-") in {"hunyuan", "tencent-hunyuan"}:
         from eslams.providers.tencent_hunyuan import require_model as require_hunyuan_model
@@ -1662,7 +1708,7 @@ def _provider_agent(
             raise ValueError("BytePlus requires an explicit model or ep-* endpoint ID")
         return ModelProviderAgent(
             provider="byteplus", model=model, api_key_env=BYTEPLUS_API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider in SENSENOVA_ALIASES:
         provider = "sensetime"
@@ -1677,26 +1723,26 @@ def _provider_agent(
         from eslams.providers.krutrim import API_KEY_ENV as KRUTRIM_API_KEY_ENV
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=KRUTRIM_API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider == "perceptron":
         from eslams.providers.perceptron import API_KEY_ENV
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider == "contextual-ai":
         from eslams.providers.contextual import API_KEY_ENV
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider == "huawei":
         from eslams.providers.huawei import API_KEY_ENV as HUAWEI_API_KEY_ENV
 
         return ModelProviderAgent(
             provider=provider, model=model, api_key_env=HUAWEI_API_KEY_ENV,
-            version=model, runtime_config=runtime_config,
+            version=model, runtime_config=runtime_config, max_output_tokens=max_output_tokens,
         )
     if provider.strip().replace("_", "-") in {"mistral", "mistral-ai"}:
         provider = "mistral-ai"
@@ -1722,7 +1768,7 @@ def _provider_agent(
         model=model or default_model,
         api_key_env=env_name,
         version=model or default_model,
-        runtime_config=runtime_config,
+        runtime_config=runtime_config, max_output_tokens=max_output_tokens,
     )
 
 

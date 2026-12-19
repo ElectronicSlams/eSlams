@@ -366,6 +366,22 @@ Use `--reasoning disabled`, `enabled`, or `auto`.
 capabilities. The exact effective control is visible in registry metadata; do
 not infer it from a model name in official infrastructure.
 
+## Run controls
+
+`eslams run` applies the following choices to provider agents in every seat,
+including `--opponent` and `--seat-agent`.
+
+- `--max-retries N` enables up to N extra physical attempts on retryable
+  rejections. It defaults to zero. The official profile requires zero.
+- `--retry-backoff-ms N` sets the base delay for jittered backoff when no
+  valid provider delay is available. The default is 250 milliseconds.
+- `--max-output-tokens N` supplies a positive output maximum. Anthropic
+  requires this option when no verified catalogue limit is available.
+  Use the same option for `eslams providers preflight`.
+- `--reasoning-effort high` forwards an explicit choice to adapters such as
+  StepFun and Upstage. Supported values vary by model. The default leaves
+  effort unspecified.
+
 ## Failure and Retry Semantics
 
 Stable provider failures include transport, request rejection, response-schema

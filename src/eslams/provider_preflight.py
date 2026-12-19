@@ -322,6 +322,13 @@ def provider_preflight(
 
         ant_ling_validate_config(model, runtime_config or ProviderRuntimeConfig())
     record = provider_registry.resolve(provider, registry_model)
+    if record.provider == "anthropic":
+        from eslams.providers.anthropic import output_limit
+
+        try:
+            output_limit(record, max_output_tokens)
+        except ValueError as exc:
+            configuration_error = {"error_class": "provider_request_rejected", "message": str(exc)}
     if record.provider == contextual.PROVIDER_ID:
         contextual.validate_configuration(model, runtime_config, max_output_tokens)
     adapter_configuration_error = (

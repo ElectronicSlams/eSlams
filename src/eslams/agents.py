@@ -1147,16 +1147,15 @@ class ModelProviderAgent:
         return text, receipt
 
     def _call_anthropic(self, api_key: str, prompt: str) -> tuple[str, dict[str, Any]]:
-        max_output_tokens = self._effective_max_output_tokens()
-        if max_output_tokens is None:
-            max_output_tokens = self.capabilities.max_output_tokens
-            if max_output_tokens is None or not self.capabilities.sources:
-                raise ProviderCallError(
-                    "Anthropic requires max_tokens; no verified maximum is available. "
-                    "Supply an operator limit or a verified capability record.",
-                    error_kind="provider_request_rejected",
-                    provider=self.provider, model=self.model,
-                )
+        from eslams.providers.anthropic import output_limit
+
+        try:
+            max_output_tokens = output_limit(self.capabilities, self._effective_max_output_tokens())
+        except ValueError as exc:
+            raise ProviderCallError(
+                str(exc), error_kind="provider_request_rejected",
+                provider=self.provider, model=self.model,
+            ) from exc
         payload = {
             "model": self.model,
             "max_tokens": max_output_tokens,
