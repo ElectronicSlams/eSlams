@@ -75,6 +75,13 @@ Responses include `coreVersion`, `coreContractVersion`, `rulesetVersion`,
 observation, compact/full legal-action views, replay event, terminal summary,
 structured error, and `timingsMs`.
 
+Set `deadlineMs` to a positive integer. Omit it for unbounded steps.
+Both Core and runner sessions also accept an explicit null for compatibility.
+`includeObservation` and `includeReplayEvent` default to true and require
+JSON booleans. Invalid options return a validation error before the action
+is applied. When the input has no encodable action, the error response uses
+the digest of a null action and includes no next state.
+
 `timingsMs` always includes `receivedAt` and `totalMs`; successful responses
 also report stage timings such as `initMs`, `deserializeMs`, `legalActionsMs`,
 `validateMs`, `applyMs`, `scoringMs`, `observationMs`, `replayEventMs`, and

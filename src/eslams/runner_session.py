@@ -184,6 +184,7 @@ class RunnerSessionStore:
         request_id: str | None = None,
         deadline_ms: int | None = None,
         include_observation: bool = True,
+        include_replay_event: bool = True,
         include_legal_actions: str = "compact",
         include_signed_state: bool = False,
     ) -> dict[str, Any]:
@@ -198,7 +199,7 @@ class RunnerSessionStore:
                 "requestId": request_id or f"{session_id}:{session.state.turn}",
                 "includeObservation": include_observation,
                 "includeLegalActions": include_legal_actions,
-                "includeReplayEvent": True,
+                "includeReplayEvent": include_replay_event,
             }
             if deadline_ms is not None:
                 payload["deadlineMs"] = deadline_ms

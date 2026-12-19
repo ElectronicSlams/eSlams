@@ -235,3 +235,30 @@ def test_runner_http_does_not_coerce_seed_types(runner_env: None) -> None:
     body = {"gameId": "tic-tac-toe", "initialSeed": 0}
     response = client.post(path, json=body, headers=_headers("POST", path, body, nonce="seed-zero"))
     assert response.status_code == 200
+
+
+def test_signed_step_validates_options_before_advancing(runner_env: None) -> None:
+    del runner_env
+    store = RunnerSessionStore()
+    store.create(game_id="tic-tac-toe", session_id="step_options")
+    client = TestClient(create_runner_app(store))
+    path = "/runner/session/step_options/step"
+    for index, options in enumerate([
+        {"deadlineMs": 0}, {"deadlineMs": -5}, {"deadlineMs": True},
+        {"deadlineMs": "1"}, {"deadlineMs": 1.0}, {"includeObservation": "false"},
+        {"includeReplayEvent": "false"},
+    ]):
+        body = {"action": 4, **options}
+        response = client.post(
+            path, json=body, headers=_headers("POST", path, body, nonce=f"option-{index}")
+        )
+        assert response.status_code == 422
+        assert next(iter(options)) in response.json()["detail"]
+        assert store.snapshot("step_options")["state"]["turn"] == 0
+    body = {"action": 4, "deadlineMs": None, "includeObservation": False,
+            "includeReplayEvent": False}
+    response = client.post(path, json=body, headers=_headers("POST", path, body, nonce="option-ok"))
+    assert response.status_code == 200
+    assert response.json()["ok"] and response.json()["observation"] is None
+    assert response.json()["replayEvent"] is None
+    assert store.snapshot("step_options")["state"]["turn"] == 1
