@@ -295,7 +295,8 @@ class EuchreArena(Arena):
 
 class CribbageArena(Arena):
     id = "cribbage"
-    version = "1.1.0"
+    version = "1.2.0"
+    pending_action_key = "pending_discard"
     players = PLAYERS
     action_schema = {"type": "string", "description": "Discard two cards as discard:<card>,<card>."}
     max_turns = 2
@@ -336,7 +337,11 @@ class CribbageArena(Arena):
         if not isinstance(action, str) or not self.is_legal(state, player_id, action):
             raise ValueError("illegal cribbage action")
         hands = _hands_from_state(state)
-        discards = {player: list(cards) for player, cards in state.public_state["discards"].items()}
+        starter = str(state.metadata["starter"])
+        discards = {
+            player: list(state.private_state_by_player[player]["pending_discard"] or [])
+            for player in PLAYERS
+        }
         cards = action.split(":", 1)[1].split(",")
         for card in cards:
             hands[player_id].remove(card)
@@ -347,14 +352,14 @@ class CribbageArena(Arena):
             outcome = _cribbage_outcome(
                 hands,
                 discards,
-                str(state.public_state["starter"]),
+                starter,
                 str(state.public_state["dealer"]),
             )
-        history = [*state.public_state["history"], {"player": player_id, "action": action}]
+        history = [*state.metadata["discard_history"], {"player": player_id, "action": action}]
         return self._state(
             hands=hands,
             discards=discards,
-            starter=str(state.public_state["starter"]),
+            starter=starter,
             dealer=str(state.public_state["dealer"]),
             active=active,
             turn=state.turn + 1,
@@ -383,25 +388,34 @@ class CribbageArena(Arena):
         if outcome is None and terminal:
             outcome = _cribbage_outcome(hands, discards, starter, dealer, reason="turn_limit")
         legal = [] if terminal else _cribbage_legal(hands[active])
+        private = _private_hands(hands, [])
+        for player in PLAYERS:
+            private[player]["pending_discard"] = (
+                list(discards[player]) if discards[player] and not terminal else None
+            )
+        # Only discard counts are visible to the other seat before the show.
+        visible_discards = discards if terminal else {player: [] for player in PLAYERS}
+        visible_history = history if terminal else []
         return _table_state(
             arena_id=self.id,
             turn=turn,
             active=active,
             seed=seed,
             public_state={
-                "starter": starter,
+                "starter": starter if terminal else None,
                 "dealer": dealer,
-                "discards": discards,
+                "discards": visible_discards,
                 "discard_counts": {player: len(cards) for player, cards in discards.items()},
                 "hand_counts": _hand_counts(hands),
-                "history": history,
+                "history": visible_history,
             },
-            private_state=_private_hands(hands, []),
+            private_state=private,
             legal={player: (legal if player == active else []) for player in PLAYERS},
             scores=_winner_scores(outcome),
             terminal=terminal,
             outcome=outcome,
             renderer="card-table",
+            metadata={"starter": starter, "discard_history": history},
         )
 
 
@@ -588,6 +602,7 @@ def _table_state(
     terminal: bool,
     outcome: dict[str, Any] | None,
     renderer: str,
+    metadata: dict[str, Any] | None = None,
 ) -> ArenaState:
     return ArenaState(
         state_id=f"state_{turn:06d}",
@@ -601,7 +616,7 @@ def _table_state(
         outcome=outcome,
         rng_commitment=sha256_text(f"{arena_id}:{seed}"),
         render_hints={"renderer": renderer},
-        metadata={"seed": seed},
+        metadata={**(metadata or {}), "seed": seed},
     )
 
 
@@ -789,12 +804,16 @@ def _cribbage_outcome(
 ) -> dict[str, Any]:
     hand_scores = {player: _cribbage_hand_score([*hands[player], starter]) for player in PLAYERS}
     crib_cards = [*discards["player_1"], *discards["player_2"], starter]
-    hand_scores[dealer] += _cribbage_hand_score(crib_cards, crib=True)
+    heels = 2 if _rank(starter) == "J" else 0
+    hand_scores[dealer] += _cribbage_hand_score(crib_cards, crib=True) + heels
     if hand_scores["player_1"] == hand_scores["player_2"]:
         winner = None
     else:
         winner = "player_1" if hand_scores["player_1"] > hand_scores["player_2"] else "player_2"
-    return {"winner": winner, "reason": reason, "hand_scores": hand_scores, "starter": starter}
+    return {
+        "winner": winner, "reason": reason, "hand_scores": hand_scores,
+        "starter": starter, "heels": heels,
+    }
 
 
 def _cribbage_hand_score(cards: list[str], *, crib: bool = False) -> int:

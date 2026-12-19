@@ -95,7 +95,7 @@ _TABLE: dict[str, dict[str, Check]] = {
     "euchre": {"phase": _one("call", "play"), "dealer": _seat, "upcard": _card,
                "trump": _nullable(_pattern(r"[CDHS]")), "passes": _many(_seat, 2),
                "current_trick": _trick, "tricks": _count(2), "hand_counts": _count(2)},
-    "cribbage": {"starter": _card, "dealer": _seat, "discard_counts": _count(2),
+    "cribbage": {"starter": _nullable(_card), "dealer": _seat, "discard_counts": _count(2),
                  "hand_counts": _count(2)},
     "hanabi": {"fireworks": _obj(R=_number(0, 3), B=_number(0, 3)),
                "clues": _number(0, 8), "lives": _number(0, 3),
@@ -165,6 +165,9 @@ def valid_shared_facts(game: str, kind: str, facts: Any) -> bool:
     layout = _layout(game, kind)
     if not _obj(**layout)(facts):
         return False
+    if game == "cribbage":
+        ready = all(count == 2 for count in facts["discard_counts"].values())
+        return ready == (facts["starter"] is not None)
     return game != "bridge" or bool(facts["contract"]["target"] == facts["contract"]["level"] + 6)
 
 
