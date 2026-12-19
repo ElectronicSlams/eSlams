@@ -13,6 +13,7 @@ from eslams.contracts.versions import (
     EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_json
+from eslams.numbers import MAX_SAFE_INTEGER, finite_number
 
 PROGRESS_SCHEMA_VERSION = EVAL_PROGRESS_SCHEMA_VERSION
 RESUME_CHECKPOINT_SCHEMA_VERSION = EVAL_RESUME_CHECKPOINT_SCHEMA_VERSION
@@ -135,21 +136,31 @@ def progress_event(
     if (
         isinstance(elapsed_seconds, bool)
         or not isinstance(elapsed_seconds, (int, float))
-        or not math.isfinite(elapsed_seconds)
+        or not finite_number(elapsed_seconds)
         or elapsed_seconds < 0
     ):
         raise ValueError("elapsed_seconds must be finite and non-negative")
     if provider_latencies_ms is not None and any(
-        type(value) is not int or value < 0 for value in provider_latencies_ms
+        type(value) is not int or not 0 <= value <= MAX_SAFE_INTEGER
+        for value in provider_latencies_ms
     ):
         raise ValueError("provider latencies must be non-negative integers")
-    total_cases = int(plan.get("case_count_expected") or len(plan_case_ids(plan)))
+    total_cases = plan.get("case_count_expected")
+    if total_cases is None:
+        total_cases = len(plan_case_ids(plan))
+    if type(total_cases) is not int or not 0 <= total_cases <= MAX_SAFE_INTEGER:
+        raise ValueError("plan case_count_expected must be a non-negative safe integer")
     processed = completed_cases + failed_cases + skipped_cases
+    if processed > total_cases:
+        raise ValueError("completed, failed and skipped cases exceed the plan total")
     case_rate = processed / elapsed_seconds if elapsed_seconds > 0 else None
     remaining = max(total_cases - processed, 0)
     estimated_remaining_time_seconds = (
         remaining / case_rate if case_rate and case_rate > 0 else None
     )
+    if any(value is not None and not math.isfinite(value)
+           for value in (case_rate, estimated_remaining_time_seconds)):
+        raise ValueError("elapsed_seconds is outside the supported range for this plan")
     latencies = provider_latencies_ms or []
     return {
         "schema_version": PROGRESS_SCHEMA_VERSION,

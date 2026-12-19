@@ -11,6 +11,7 @@ from typing import Any
 
 from eslams.hashing import canonical_json, sha256_text
 from eslams.nonce_store import NonceStore
+from eslams.numbers import decimal_integer
 
 DEFAULT_SIGNATURE_ALGORITHM = "hmac-sha256"
 MIN_HMAC_SECRET_LENGTH = 32
@@ -373,12 +374,12 @@ def _require_key_id(value: str | None, label: str) -> str:
 
 def _positive_seconds(name: str, default: int) -> int:
     raw = os.getenv(name)
-    if raw is None or raw.strip() == "":
+    if raw is None:
         return default
     try:
-        parsed = int(raw)
+        parsed = decimal_integer(raw)
     except ValueError as exc:
         raise RunnerAuthConfigError(f"{name} is misconfigured") from exc
-    if parsed <= 0:
+    if not 1 <= parsed <= 24 * 60 * 60:
         raise RunnerAuthConfigError(f"{name} is misconfigured")
     return parsed

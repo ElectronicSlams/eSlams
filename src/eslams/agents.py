@@ -20,6 +20,7 @@ from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
+from eslams.arena import validate_seed
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
@@ -43,6 +44,7 @@ from eslams.model_actions import (
     normalized_text_matches,
     parse_model_action,
 )
+from eslams.numbers import MAX_RUNTIME_INTEGER
 from eslams.protocol import ActRequest, ActResponse, ProtocolError, validate_json_payload
 from eslams.provider_credentials import contains_credentials, provider_key, redact_credentials
 from eslams.provider_exchanges import observe_post, prepare_attempt
@@ -167,6 +169,7 @@ class RandomAgent:
     seed: int = 0
 
     def __post_init__(self) -> None:
+        validate_seed(self.seed)
         self._rng = random.Random(self.seed)
 
     def act(self, request: ActRequest) -> ActResponse:
@@ -640,7 +643,8 @@ class ModelProviderAgent:
         self.capabilities = load_provider_registry().resolve(self.provider, self.model)
         if self.max_output_tokens is not None and (
             isinstance(self.max_output_tokens, bool)
-            or not isinstance(self.max_output_tokens, int) or self.max_output_tokens < 1
+            or not isinstance(self.max_output_tokens, int)
+            or not 1 <= self.max_output_tokens <= MAX_RUNTIME_INTEGER
         ):
             raise ValueError("max_output_tokens must be a positive operator limit or null")
 
@@ -1574,6 +1578,11 @@ def _reasoning_enabled_for_request(
 def _provider_prompt(
     request: ActRequest, *, history_window_turns: int | None = None,
 ) -> str:
+    if history_window_turns is not None and (
+        type(history_window_turns) is not int
+        or not 1 <= history_window_turns <= MAX_RUNTIME_INTEGER
+    ):
+        raise ValueError("history_window_turns must be a positive bounded integer")
     payload = {
         "arena": request.arena.to_dict(),
         "active_player": request.active_player,
@@ -3617,6 +3626,7 @@ def _find_legal_action(text: str, legal_actions: list[Any]) -> Any:
 
 
 def create_builtin_agent(name: str, *, seed: int = 0) -> FirstLegalAgent | RandomAgent:
+    validate_seed(seed)
     if name == "first-legal":
         return FirstLegalAgent()
     if name == "random":

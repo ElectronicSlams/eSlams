@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from eslams.hashing import sha256_json
+from eslams.numbers import MAX_TURN
 
 
 @dataclass(frozen=True)
@@ -30,8 +31,10 @@ class ArenaState:
     )
 
     def __post_init__(self) -> None:
-        if self.turn < 0:
-            raise ValueError("turn must be non-negative")
+        if type(self.turn) is not int or not 0 <= self.turn <= MAX_TURN:
+            raise ValueError(f"turn must be a non-negative integer up to {MAX_TURN}")
+        if type(self.terminal) is not bool:
+            raise ValueError("terminal must be boolean")
         if not self.state_id:
             raise ValueError("state_id is required")
         if not self.active_player:

@@ -13,6 +13,7 @@ from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.usage import aggregate_provider_receipts
 from eslams.execution_policy import model_execution_policy
 from eslams.model_actions import normalized_text_matches
+from eslams.numbers import MAX_RUNTIME_INTEGER
 from eslams.protocol import make_act_request
 from eslams.provider_credentials import provider_key
 from eslams.providers import (
@@ -187,6 +188,8 @@ def provider_preflight(
             isinstance(value, bool) or not isinstance(value, int) or value < 1
         ):
             raise ValueError(f"{name} must be a positive operator choice or null")
+        if value is not None and value > MAX_RUNTIME_INTEGER:
+            raise ValueError(f"{name} cannot exceed {MAX_RUNTIME_INTEGER}")
     provider = provider.lower()
     if provider in baichuan.ALIASES and not isinstance(model, str):
         raise ValueError("Baichuan requires an exact provider-native model ID")

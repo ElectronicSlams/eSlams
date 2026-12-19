@@ -15,6 +15,7 @@ from eslams.contracts.versions import (
     PROVIDER_RECEIPT_SCHEMA_VERSION,
 )
 from eslams.hashing import sha256_json
+from eslams.numbers import MAX_RUNTIME_INTEGER
 
 PROVIDER_OUTCOMES: tuple[str, ...] = (
     "ok",
@@ -141,6 +142,14 @@ class ProviderRuntimeConfig:
             or not isinstance(self.rate_limit_per_minute, int) or self.rate_limit_per_minute < 1
         ):
             raise ValueError("rate_limit_per_minute must be a positive integer or null")
+        for name in (
+            "timeout_ms", "connect_timeout_ms", "read_timeout_ms", "concurrency_limit",
+            "max_retries", "action_repair_attempts", "retry_backoff_ms", "rate_limit_per_minute",
+            "history_window_turns", "reasoning_budget_tokens", "gemini_thinking_budget",
+        ):
+            number = getattr(self, name)
+            if isinstance(number, int) and number > MAX_RUNTIME_INTEGER:
+                raise ValueError(f"{name} cannot exceed {MAX_RUNTIME_INTEGER}")
         if not isinstance(self.retry_jitter, bool):
             raise ValueError("retry_jitter must be boolean")
         if self.gateway_mode not in GATEWAY_MODES:

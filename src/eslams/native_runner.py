@@ -33,6 +33,7 @@ from eslams.native_rounds_demo import (
     NativeProfile as NativeProfile,
 )
 from eslams.native_scope_demo import NATIVE_SCOPE
+from eslams.numbers import decimal_integer
 
 
 def _first(view: NativeObservation) -> object:
@@ -121,8 +122,8 @@ def add_native_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     run = commands.add_parser("run", help="Run one keyless native match with first-legal seats.")
     run.add_argument("--arena", required=True, choices=sorted(NATIVE_SCOPE))
     run.add_argument("--run-id", required=True)
-    run.add_argument("--blocks", type=int, default=1, help="Three native units per block.")
-    run.add_argument("--seed", type=int, default=1)
+    run.add_argument("--blocks", type=decimal_integer, default=1, help="Three units per block.")
+    run.add_argument("--seed", type=decimal_integer, default=1)
     run.add_argument("--rotate-positions", action="store_true")
     run.add_argument("--memoryless", action="store_true")
     run.add_argument("--auction-authority-file", type=Path)

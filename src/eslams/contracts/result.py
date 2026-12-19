@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 
 from eslams.contracts.versions import COOPERATIVE_RESULT_SCHEMA_VERSION, GAME_RESULT_SCHEMA_VERSION
+from eslams.numbers import finite_number
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,7 @@ def validate_result(payload: dict[str, Any], topology: dict[str, Any]) -> list[s
     else:
         for player in controlled_players:
             score = scores.get(player)
-            if not isinstance(score, (int, float)) or not math.isfinite(float(score)):
+            if not finite_number(score):
                 errors.append(f"result.scores.{player} must be finite")
 
     if mode == "cooperative":
@@ -124,7 +124,7 @@ def validate_result(payload: dict[str, Any], topology: dict[str, Any]) -> list[s
         if payload.get("draw") is not False:
             errors.append("solo result draw must be false")
         primary_score = payload.get("primaryScore")
-        if not isinstance(primary_score, (int, float)) or not math.isfinite(float(primary_score)):
+        if not finite_number(primary_score):
             errors.append("solo result primaryScore must be finite")
         if payload.get("resultType") != "score":
             errors.append("solo resultType must be score")

@@ -339,7 +339,29 @@ Execution profiles are `interactive`, `smoke`, and `official_eval`.
 `official_eval` rejects fallback policies and provider-local retries; the
 official orchestrator owns whole-case retries. Set `--case-attempt-index` on a
 replayed case so physical attempt IDs stay idempotent and retry-scoped. Each run normally has a unique ID. Use `--run-id NAME` to select a fixed
-artifact path; existing output is refused unless `--overwrite` is explicit.
+artifact path. Existing output requires `--overwrite`. The name `latest` is
+reserved in every letter case. A custom Unicode arena gets a portable generated
+run ID with a suffix derived from its full registered name.
+
+### Execution limits
+
+CLI integer flags use ungrouped ASCII decimal digits with an optional minus
+sign. Use `--provider-latencies-ms 1000,250` for two samples. Grouping,
+leading zeroes, whitespace and fractional counts are rejected. Completed,
+failed and skipped cases together cannot exceed the plan total. The JSON
+`legal_actions_limit` option accepts integers from 1 through 200.
+
+- An ordinary run uses the smaller of `--max-turns` and the arena horizon.
+  The CLI warns on a reduction and the artifact records the effective value.
+  Continuation and recovery keep their verified policies. Turn numbers and
+  requested horizons fit unsigned 64-bit integers.
+- Explicit action budgets in milliseconds, provider runtime counts and
+  timeouts, UCI depth and output token limits are at most 2,147,483,647.
+  Omitting the action deadline still selects unbounded thinking. Individual
+  providers can impose tighter limits.
+- Python seeds remain signed integers. Use the range from −9,007,199,254,740,991
+  to 9,007,199,254,740,991 for exact interoperability with JSON number consumers
+  using JavaScript. Boolean seeds are rejected.
 
 Native provider reasoning defaults are used unless the caller explicitly selects
 an adapter-supported control. Core does not infer reasoning settings from the game.

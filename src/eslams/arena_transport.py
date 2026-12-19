@@ -32,6 +32,7 @@ from eslams.contracts.versions import (
     ARENA_STEP_RESULT_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_json
+from eslams.numbers import decimal_integer
 from eslams.public_catalogue import PUBLIC_GAME_CATALOGUE_BY_ID
 from eslams.replay_projection import display_frame_for_state
 from eslams.state import ArenaState
@@ -129,7 +130,7 @@ def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> Aren
     provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
     state = ArenaState(
         state_id=str(payload["state_id"]),
-        turn=int(payload["turn"]),
+        turn=payload["turn"],
         active_player=str(payload["active_player"]),
         public_state=_dict(payload["public_state"]),
         private_state_by_player={
@@ -141,7 +142,7 @@ def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> Aren
             for key, value in _dict(payload["legal_actions_by_player"]).items()
         },
         scores={str(key): float(value) for key, value in _dict(payload["scores"]).items()},
-        terminal=bool(payload["terminal"]),
+        terminal=payload["terminal"],
         outcome=_optional_dict(payload.get("outcome")),
         rng_commitment=str(payload["rng_commitment"]),
         render_hints=_dict(payload["render_hints"]),
@@ -296,13 +297,13 @@ def _using_development_secret() -> bool:
 
 def _session_max_age_seconds() -> int:
     raw = os.getenv(SESSION_MAX_AGE_ENV)
-    if raw is None or raw.strip() == "":
+    if raw is None:
         return DEFAULT_SESSION_MAX_AGE_SECONDS
     try:
-        parsed = int(raw)
+        parsed = decimal_integer(raw)
     except ValueError as exc:
         raise SessionSecretError(f"{SESSION_MAX_AGE_ENV} is misconfigured") from exc
-    if parsed <= 0:
+    if not 1 <= parsed <= 30 * 24 * 60 * 60:
         raise SessionSecretError(f"{SESSION_MAX_AGE_ENV} is misconfigured")
     return parsed
 
@@ -696,6 +697,7 @@ def _normalize_options(options: dict[str, Any] | None) -> dict[str, Any]:
     if options is not None and not isinstance(options, dict):
         raise ValueError("options must be a JSON object")
     value = {} if options is None else _dict(options)
+    _response_action_limit(value)
     assert_public_payload_safe(value, root="arena.options")
     return value
 
@@ -734,17 +736,13 @@ def _session_metadata(state: ArenaState) -> dict[str, Any]:
 
 def _response_action_limit(options: dict[str, Any]) -> int:
     limit = options.get("legal_actions_limit", DEFAULT_SESSION_ACTION_LIMIT)
-    return _bounded_limit(limit, default=DEFAULT_SESSION_ACTION_LIMIT)
+    return _bounded_limit(limit)
 
 
-def _bounded_limit(value: Any, *, default: int = DEFAULT_PAGE_LIMIT) -> int:
-    if isinstance(value, bool):
-        return default
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return default
-    return max(1, min(parsed, MAX_ACTION_LIMIT))
+def _bounded_limit(value: Any) -> int:
+    if type(value) is not int or not 1 <= value <= MAX_ACTION_LIMIT:
+        raise ValueError(f"legal_actions_limit must be an integer from 1 to {MAX_ACTION_LIMIT}")
+    return value
 
 
 def _legal_action_page(

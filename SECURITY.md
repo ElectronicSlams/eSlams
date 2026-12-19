@@ -57,7 +57,11 @@ Arena `session_state` HMACs require `ESLAMS_ARENA_SESSION_SECRET`. A missing or
 misconfigured secret fails closed. The development opt-in
 `ESLAMS_ARENA_SESSION_ALLOW_DEVELOPMENT_SECRET=1` is refused for those same
 `ESLAMS_ENV` values. Do not log the secret or any development constant.
-Stale session signatures are rejected.
+Stale session signatures are rejected. Leave `ESLAMS_ARENA_SESSION_MAX_AGE_SECONDS`
+unset to use 86,400 seconds or supply a decimal integer from 1 to 2,592,000
+(30 days). `ESLAMS_RUNNER_REQUEST_MAX_AGE_SECONDS` defaults to 300 seconds
+and accepts 1 to 86,400 (one day). Explicitly empty or padded values are
+configuration errors. These limits apply to separate session and request lifetimes.
 
 Explicit run IDs are portable path-safe identifiers and cannot select paths
 outside the configured output directory. Artifact output symlinks are never
