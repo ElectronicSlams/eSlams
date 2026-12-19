@@ -26,6 +26,7 @@ from eslams.artifacts import ArtifactValidator, public_result_summary_for_score
 from eslams.bench import arena_step_benchmark
 from eslams.catalogue import availability_rows, game_catalogue_rows, model_catalogue_rows
 from eslams.chess_uci import UciChessAgent
+from eslams.cli_values import cli_path, game_names, path_value
 from eslams.contracts.json_schema import export_schemas
 from eslams.contracts.pricing import PriceCardReference
 from eslams.contracts.provider import ProviderRuntimeConfig
@@ -161,7 +162,7 @@ def _main(argv: list[str] | None = None) -> int:
     arena_step = arena_sub.add_parser("step", help="Apply one action token to a session.")
     arena_step.add_argument(
         "--state",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to state JSON; Arena commands also accept saved start/step responses.",
     )
@@ -181,7 +182,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     arena_page.add_argument(
         "--state",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to state JSON; Arena commands also accept saved start/step responses.",
     )
@@ -211,7 +212,7 @@ def _main(argv: list[str] | None = None) -> int:
     core_step_cmd = core_sub.add_parser("step", help="Apply one CoreStepRequest v2.")
     core_step_cmd.add_argument(
         "--request",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to the request JSON object described by this command's contract.",
     )
@@ -224,7 +225,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     core_prompt.add_argument(
         "--state",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to state JSON; Arena commands also accept saved start/step responses.",
     )
@@ -237,7 +238,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Prompt content version; legacyv2 retains its historical24-record window.",
     )
     core_prompt.add_argument(
-        "--history", type=Path,
+        "--history", type=cli_path,
         help='Actor-authorized public history JSON object: {"history": [...]}.',
     )
     core_capabilities = core_sub.add_parser(
@@ -256,7 +257,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Comma-separated game IDs to include in this fixture or benchmark.",
     )
     core_golden.add_argument(
-        "--out", type=Path, help="Destination path for this command's generated file or directory."
+        "--out", type=cli_path, help="Output path for the generated file or directory."
     )
     core_golden.add_argument("--overwrite", action="store_true", help="Replace an existing file.")
 
@@ -274,14 +275,14 @@ def _main(argv: list[str] | None = None) -> int:
         default=100,
         help="Positive number of benchmark iterations per game (default: 100).",
     )
-    bench_arena_step.add_argument("--json", type=Path, help="Emit structured JSON output.")
+    bench_arena_step.add_argument("--json", type=cli_path, help="Emit structured JSON output.")
 
     schemas = sub.add_parser("schemas", help="Export versioned contract schemas.")
     schemas_sub = schemas.add_subparsers(dest="schemas_command", required=True)
     schemas_export = schemas_sub.add_parser("export", help="Write JSON schema files.")
     schemas_export.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -294,12 +295,12 @@ def _main(argv: list[str] | None = None) -> int:
     )
     artifact_public.add_argument(
         "artifact",
-        type=Path,
+        type=cli_path,
         help="Existing artifact directory or .eslams ZIP to validate or export.",
     )
     artifact_public.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -315,7 +316,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     fixtures_replay.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -328,7 +329,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     fixtures_artifact.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -396,7 +397,7 @@ def _main(argv: list[str] | None = None) -> int:
     plan_public = plan_sub.add_parser("public-match", help="Plan a public match request.")
     plan_public.add_argument(
         "--request",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to the request JSON object described by this command's contract.",
     )
@@ -410,7 +411,7 @@ def _main(argv: list[str] | None = None) -> int:
     plan_progress = plan_sub.add_parser("progress", help="Append a progress JSONL event.")
     plan_progress.add_argument(
         "--plan",
-        type=Path,
+        type=cli_path,
         required=True,
         help=(
             "Path to an existing evaluation plan JSON envelope; contents and plan_hash are checked."
@@ -418,7 +419,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     plan_progress.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -457,7 +458,7 @@ def _main(argv: list[str] | None = None) -> int:
     plan_resume = plan_sub.add_parser("resume-check", help="Check if a case can be skipped.")
     plan_resume.add_argument(
         "--checkpoint",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to an existing resume checkpoint JSON file.",
     )
@@ -506,22 +507,22 @@ def _main(argv: list[str] | None = None) -> int:
     )
     publish_export.add_argument(
         "--plan",
-        type=Path,
+        type=cli_path,
         help=(
             "Path to an existing evaluation plan JSON envelope; contents and plan_hash are checked."
         ),
     )
     publish_export.add_argument(
         "--artifacts",
-        type=Path,
+        type=cli_path,
         help="Directory of source artifacts; latest pointers and duplicate identities are skipped.",
     )
     publish_export.add_argument(
-        "--artifact", type=Path, help="Path to one existing artifact directory or .eslams archive."
+        "--artifact", type=cli_path, help="An existing artifact directory or .eslams archive."
     )
     publish_export.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -530,7 +531,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Validate a deterministic publication bundle.",
     )
     publish_validate.add_argument(
-        "bundle", type=Path, help="Existing publication bundle directory to validate."
+        "bundle", type=cli_path, help="Existing publication bundle directory to validate."
     )
     publish_validate.add_argument(
         "--json", action="store_true", help="Emit structured JSON output."
@@ -541,12 +542,12 @@ def _main(argv: list[str] | None = None) -> int:
     official_merge = official_sub.add_parser("merge", help="Merge official result artifacts.")
     official_merge.add_argument(
         "run_dir",
-        type=Path,
+        type=cli_path,
         help="Existing directory of valid artifacts to merge; empty input fails.",
     )
     official_merge.add_argument(
         "--out",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Destination path for this command's generated file or directory.",
     )
@@ -609,7 +610,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     runner_result.add_argument(
         "--artifact",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Path to one existing artifact directory or .eslams archive.",
     )
@@ -653,7 +654,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     models_update.add_argument(
         "--output",
-        type=Path,
+        type=cli_path,
         required=True,
         help="Write a new snapshot to this path; never update the packaged registry implicitly.",
     )
@@ -720,7 +721,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     run.add_argument(
         "--output-dir",
-        type=Path,
+        type=cli_path,
         default=Path("runs"),
         help="Artifact output directory (default: runs).",
     )
@@ -794,7 +795,7 @@ def _main(argv: list[str] | None = None) -> int:
     )
     run.add_argument(
         "--rate-card-reference",
-        type=Path,
+        type=cli_path,
         help="Path to a complete eslams.price-card-reference.v1 JSON object.",
     )
     run.add_argument(
@@ -857,7 +858,7 @@ def _main(argv: list[str] | None = None) -> int:
     validate = sub.add_parser("validate", help="Validate an artifact directory or .eslams zip.")
     validate.add_argument(
         "artifact",
-        type=Path,
+        type=cli_path,
         help="Existing artifact directory or .eslams ZIP to validate or export.",
     )
     validate.add_argument(
@@ -888,7 +889,7 @@ def _main(argv: list[str] | None = None) -> int:
         "extra", nargs="?", help="Public package path when using replay validate-public."
     )
     replay.add_argument(
-        "--output", type=Path, help="Destination HTML path; defaults beside the source artifact."
+        "--output", type=cli_path, help="HTML path, by default beside the source artifact."
     )
     replay.add_argument(
         "--diagnostic",
@@ -911,6 +912,10 @@ def _main(argv: list[str] | None = None) -> int:
     )
     agent_test.add_argument(
         "--seed", type=int, default=1, help="Signed integer deterministic seed (default: 1)."
+    )
+    agent_test.add_argument(
+        "--output-dir", type=cli_path, default=Path("runs/protocol-tests"),
+        help="Destination for the test artifact (default runs/protocol-tests).",
     )
     agent_publish = agent_sub.add_parser("publish", help="Print a platform registration payload.")
     agent_publish.add_argument(
@@ -1073,13 +1078,14 @@ def _main(argv: list[str] | None = None) -> int:
             if args.extra is None:
                 print("replay validate-public requires an artifact or directory", file=sys.stderr)
                 return 2
-            payload = validate_public_replay(Path(args.extra))
+            payload = validate_public_replay(path_value(args.extra))
             print(json.dumps(payload, indent=2))
             return 0 if bool(payload.get("valid")) else 1
         if args.extra is not None:
             parser.error("replay accepts only one artifact argument")
         output = render_replay_html(
-            Path(args.artifact), args.output, overwrite=args.overwrite, diagnostic=args.diagnostic
+            path_value(args.artifact), args.output, overwrite=args.overwrite,
+            diagnostic=args.diagnostic,
         )
         print(json.dumps({"replay": str(output)}, indent=2))
         return 0
@@ -1141,7 +1147,7 @@ def _core_command(args: argparse.Namespace) -> int:
                 )
         return 0 if all(row["ok"] for row in budget_rows) else 1
     if args.core_command == "golden":
-        games = _comma_list(args.games)
+        games = game_names(args.games)
         golden_payload = golden_fixture_bundle(game_ids=games)
         if args.out is not None:
             write_text_file(
@@ -1158,7 +1164,7 @@ def _core_command(args: argparse.Namespace) -> int:
 
 def _bench_command(args: argparse.Namespace) -> int:
     if args.bench_command == "arena-step":
-        games = ["all"] if args.games == "all" else _comma_list(args.games)
+        games = ["all"] if args.games == "all" else game_names(args.games)
         rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",
@@ -1415,7 +1421,7 @@ def _local_run_agent(
     value: str, uci_depth: int, runtime_config: ProviderRuntimeConfig,
 ) -> str | HttpAgent | ModelProviderAgent | UciChessAgent:
     if value.startswith("uci:"):
-        return UciChessAgent(Path(value[4:]), depth=uci_depth)
+        return UciChessAgent(path_value(value[4:]), depth=uci_depth)
     return _agent_arg(value, runtime_config=runtime_config)
 
 
@@ -1893,7 +1899,7 @@ def _agent_command(args: argparse.Namespace) -> int:
                 agent_2="first-legal",
                 seed=args.seed,
                 max_turns=2,
-                output_dir=Path("runs/protocol-tests"),
+                output_dir=args.output_dir,
             )
         )
         actor = "player_1"

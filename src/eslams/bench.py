@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 from statistics import quantiles
 from time import perf_counter_ns
 from typing import Any
@@ -13,6 +12,7 @@ import eslams.arenas  # noqa: F401
 from eslams.action_descriptors import action_token
 from eslams.arena import registry
 from eslams.arena_transport import deserialize_state, serialize_state
+from eslams.cli_values import cli_path, game_names
 from eslams.core_contract import observation_for_view
 from eslams.hashing import canonical_json
 
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     arena_step.add_argument("--games", default="all")
     arena_step.add_argument("--positions", default="fixture")
     arena_step.add_argument("--iterations", type=int, default=1000)
-    arena_step.add_argument("--json", type=Path, required=True)
+    arena_step.add_argument("--json", type=cli_path, required=True)
     decision = sub.add_parser("decision-load", help="Offline native decision wire and game steps")
     decision.add_argument("--iterations", type=int, default=100)
     decision.add_argument("--concurrency", type=int, default=4)
@@ -50,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
         return decision_load(parser, args)
 
     if args.command == "arena-step":
-        games = ["all"] if args.games == "all" else [item for item in args.games.split(",") if item]
+        try:
+            games = game_names(args.games)
+        except ValueError as exc:
+            parser.error(str(exc))
         rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",

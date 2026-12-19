@@ -182,6 +182,10 @@ class ProviderRuntimeConfig:
             raise ValueError("OpenRouter provider fallback is unsupported; pin one route order")
         if not re.fullmatch(r"[a-z0-9-]+", self.bedrock_region):
             raise ValueError("bedrock_region must contain lowercase letters, digits, or hyphens")
+        if self.rate_card_id is not None and (
+            not isinstance(self.rate_card_id, str) or not self.rate_card_id.strip()
+        ):
+            raise ValueError("--rate-card-id must be nonempty when provided")
         if (
             self.rate_card_id is not None
             and self.rate_card_reference is not None

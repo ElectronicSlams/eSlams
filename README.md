@@ -409,7 +409,7 @@ server.run()
 Test it locally:
 
 ```bash
-eslams agent test --url http://localhost:8000/act --arena chess
+eslams agent test --url http://localhost:8000/act --arena chess --output-dir runs/checks
 ```
 
 Print a platform registration payload:
