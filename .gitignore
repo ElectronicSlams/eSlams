@@ -15,3 +15,5 @@ runs/
 .env.*
 !.env.example
 .checks/
+
+/scripts/release_tools/node_modules/

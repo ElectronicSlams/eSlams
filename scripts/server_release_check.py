@@ -6,13 +6,48 @@ import hashlib
 import json
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
 import time
+from importlib import metadata
 from pathlib import Path
 from xml.etree import ElementTree
+
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
+
+def project_version(path: Path) -> str:
+    """Read only static PEP 621 version metadata, including prereleases."""
+    with path.open("rb") as stream:
+        project = tomllib.load(stream).get("project")
+    version = project.get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("missing static project.version")
+    return version
+
+
+def toolchain(node: str, tsc: Path, env: dict[str, str]) -> dict[str, object]:
+    """Retain resolved versions without recording install origins or credentials."""
+    packages = sorted(
+        (dist.metadata["Name"], dist.version) for dist in metadata.distributions()
+        if dist.metadata.get("Name")
+    )
+    node_version = subprocess.check_output([node, "--version"], text=True, env=env).strip()
+    typescript = subprocess.check_output(
+        [node, str(tsc), "--version"], text=True, env=env,
+    ).strip()
+    if typescript != "Version 5.5.4":
+        raise ValueError("expected TypeScript 5.5.4 from scripts/release_tools")
+    return {
+        "python_packages": [{"name": name, "version": version} for name, version in packages],
+        "node": node_version,
+        "typescript": typescript.removeprefix("Version "),
+        "tsc_sha256": hashlib.sha256(tsc.read_bytes()).hexdigest(),
+    }
 
 
 def main() -> None:
@@ -21,6 +56,7 @@ def main() -> None:
     parser.add_argument("--tsc", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    args.tsc = args.tsc.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     if shutil.disk_usage(out).free < 5 * 1024**3:
@@ -84,12 +120,9 @@ def main() -> None:
                             str(out / "portable-bytes.json")], 90),
         ("build", [python, "-m", "build", "--no-isolation", "--outdir", str(out / "dist")], 90),
     ]
-    version_match = re.search(
-        r'^version = "([0-9]+\.[0-9]+\.[0-9]+)"$', (root / "pyproject.toml").read_text(), re.M,
-    )
-    if version_match is None:
-        raise ValueError("unrecognized source release version")
-    receipt: dict[str, object] = {"source_commit": commit, "version": version_match.group(1),
+    receipt: dict[str, object] = {
+        "source_commit": commit, "version": project_version(root / "pyproject.toml"),
+        "toolchain": toolchain(node, args.tsc, env),
         "platform": platform.platform(), "python": sys.version,
         "steps": [], "status": "in_progress",
         "excluded": "previously denied elapsed-deadline listener fixtures not opened or retried"}
