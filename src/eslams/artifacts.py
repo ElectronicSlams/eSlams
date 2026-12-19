@@ -1889,7 +1889,7 @@ def _validate_deterministic_replay(
 
         if previous_state is not None and state_before.state_hash != previous_state.state_hash:
             errors.append(f"auditor trace event {index} state_before does not continue prior state")
-        if row.get("turn_id") != state_before.turn:
+        if not _canonical_equal(row.get("turn_id"), state_before.turn):
             errors.append(f"auditor trace event {index} turn_id does not match state_before")
         if row.get("active_player") != state_before.active_player:
             errors.append(f"auditor trace event {index} active_player does not match state_before")
@@ -1933,6 +1933,10 @@ def _validate_deterministic_replay(
             previous_state = state_after
             continue
 
+        if index + 1 < len(replay_rows) and not _canonical_equal(
+            replay_rows[index + 1].get("action"), arena.public_action(computed_state, action)
+        ):
+            errors.append(f"replay event {index + 1} action does not match public action")
         if computed_state.state_hash != state_after.state_hash:
             errors.append(f"auditor trace event {index} state_after does not match replayed action")
         if not _canonical_equal(computed_state.to_dict(), state_after.to_dict()):
@@ -2026,6 +2030,7 @@ def _validate_score_terminal_matches_last_replay(
         ))
     ):
         errors.append("nonterminal replay cannot be eligible for scoring or publication")
+    _validate_terminal_score_fields(artifact_dir, score, last_replay, errors)
     if score_outcome is None:
         if last_replay.get("terminal") and replay_outcome is not None:
             errors.append("last replay terminal outcome does not match score.json")
@@ -2034,6 +2039,62 @@ def _validate_score_terminal_matches_last_replay(
         errors.append("score.json has terminal outcome but last replay event is not terminal")
     if not _canonical_equal(score_outcome, replay_outcome):
         errors.append("score.json terminal outcome does not match last replay event")
+
+
+def _validate_terminal_score_fields(
+    root: Path, score: dict[str, Any], replay: dict[str, Any], errors: list[str]
+) -> None:
+    outcome = replay.get("outcome")
+    winner = outcome.get("winner") if isinstance(outcome, dict) else None
+    scores = replay.get("scores")
+    if not isinstance(scores, dict):
+        errors.append("last replay event is missing scores")
+        return
+    primary = scores.get("player_1", 0.0)
+    if type(primary) not in (float, int):
+        errors.append("last replay event has invalid primary score")
+        return
+    if "winner" not in score or not _canonical_equal(score["winner"], winner):
+        errors.append("score.json winner does not match terminal outcome")
+    if not _canonical_equal(score.get("scores_by_player"), scores):
+        errors.append("score.json scores_by_player does not match last replay event")
+    if type(score.get("primary_score")) not in (float, int) or score["primary_score"] != primary:
+        errors.append("score.json primary_score does not match last replay event")
+
+    # A non-scoring run exposes the board result separately and cannot declare a win.
+    valid = score.get("match_valid_for_scoring") is True
+    for member in ("scores/official_result.json", "public/public_result_summary.json"):
+        path = root / member
+        if not path.exists():
+            continue
+        try:
+            summary = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError, RecursionError):
+            errors.append(f"{member} cannot be read for terminal replay check")
+            continue
+        if not isinstance(summary, dict) or not isinstance(summary.get("score"), dict):
+            errors.append(f"{member} must include a score object")
+            continue
+        if summary.get("valid_for_scoring") is not valid:
+            errors.append(f"{member} valid_for_scoring differs from score.json")
+        if "winner" not in summary or not _canonical_equal(
+            summary["winner"], winner if valid else None
+        ):
+            errors.append(f"{member} winner does not match terminal outcome")
+        expected_outcome = outcome
+        if not valid and isinstance(outcome, dict) and outcome:
+            expected_outcome = {**outcome, "winner": None, "board_winner": winner}
+        if not _canonical_equal(summary.get("outcome"), expected_outcome):
+            errors.append(f"{member} outcome does not match terminal outcome")
+        expected = {
+            "scores_by_player": scores if valid else None,
+            "primary_score": score.get("primary_score") if valid else None,
+        }
+        if not valid:
+            expected["board_scores_by_player"] = scores
+        for key, value in expected.items():
+            if key not in summary["score"] or not _canonical_equal(summary["score"][key], value):
+                errors.append(f"{member} {key} does not match the recorded score")
 
 
 def _validate_deterministic_replay_counts(
@@ -2046,9 +2107,9 @@ def _validate_deterministic_replay_counts(
         return
     action_count = deterministic_metadata.get("action_event_count")
     replay_count = deterministic_metadata.get("replay_event_count")
-    if isinstance(action_count, int) and action_count != len(action_rows):
+    if type(action_count) is not int or action_count != len(action_rows):
         errors.append("deterministic replay action_event_count does not match auditor trace")
-    if isinstance(replay_count, int) and replay_count != len(replay_rows):
+    if type(replay_count) is not int or replay_count != len(replay_rows):
         errors.append("deterministic replay replay_event_count does not match replay trace")
 
 
@@ -2059,6 +2120,9 @@ def _arena_state_from_payload(
 ) -> Any | None:
     if not isinstance(payload, dict):
         errors.append(f"{context} must be a JSON object")
+        return None
+    if type(payload.get("turn")) is not int:
+        errors.append(f"{context} turn must be an integer")
         return None
     try:
         from eslams.state import ArenaState
@@ -2086,11 +2150,8 @@ def _arena_state_from_payload(
 
 
 def _resolve_recorded_action(*, legal_actions: list[Any], recorded_action: Any) -> Any:
-    recorded_json = json.loads(canonical_json(recorded_action))
     for action in legal_actions:
-        if action == recorded_action:
-            return action
-        if json.loads(canonical_json(action)) == recorded_json:
+        if _canonical_equal(action, recorded_action):
             return action
     return recorded_action
 
@@ -2121,7 +2182,7 @@ def _compare_replay_snapshot(
     for key, value in expected.items():
         if not _canonical_equal(replay.get(key), value):
             errors.append(f"replay event {index} {key} does not match deterministic state")
-    if replay.get("turn_id") != state.turn:
+    if not _canonical_equal(replay.get("turn_id"), state.turn):
         errors.append(f"replay event {index} turn_id does not match deterministic state")
 
 
