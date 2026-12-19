@@ -406,6 +406,11 @@ def act(request):
 server.run()
 ```
 
+The sample server sends application and access logs to stderr. It disables
+color for a non-terminal by default. Set `NO_COLOR=1` or `TERM=dumb` to
+suppress colors, including when `FORCE_COLOR=1` is set. Use `FORCE_COLOR=0`
+to turn color off explicitly.
+
 Test it locally:
 
 ```bash
