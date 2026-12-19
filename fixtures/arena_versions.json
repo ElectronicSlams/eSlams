@@ -186,7 +186,7 @@
     },
     "taxi": {
       "sha256": "182fb65ddb34ee4b1a76e6fad91ad360ecbc8b120e66ca5b587e4e9bfc03840c",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     "tic-tac-toe": {
       "sha256": "550a278599a9cc496f144e36d61d7c55ef09ee28bd544b4fc07020acc3f8221f",
