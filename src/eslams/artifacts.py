@@ -48,7 +48,7 @@ from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
-from eslams.zip_extract import extract_archive, portable_member_path
+from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS, extract_archive, portable_member_path
 
 ARTIFACT_VERSION = "eslams-artifact-v1"
 RUNNER_SIGNATURE_VERSION = "eslams-runner-signature-v2"
@@ -1012,15 +1012,18 @@ def _validate_file_table(
     file_entries: list[Any],
 ) -> list[str]:
     errors: list[str] = []
+    if len(file_entries) > DEFAULT_ARCHIVE_LIMITS.members:
+        return ["manifest.files exceeds the member-count limit"]
     valid_entries: list[dict[str, Any]] = []
     listed_paths: set[str] = set()
     for entry in file_entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
             errors.append("manifest.files contains invalid entry")
             continue
-        valid_entries.append(entry)
         if entry["path"] in listed_paths:
             errors.append(f"duplicate manifest path: {entry['path']}")
+            continue
+        valid_entries.append(entry)
         listed_paths.add(entry["path"])
         file_path, path_error = _confine_artifact_member(artifact_dir, entry["path"])
         if path_error is not None:
@@ -1062,6 +1065,9 @@ def _validate_unhashed_file_table(
     entries = manifest.get("unhashed_files", [])
     if not isinstance(entries, list):
         errors.append("manifest.unhashed_files must be a list")
+        return set()
+    if len(entries) > DEFAULT_ARCHIVE_LIMITS.members:
+        errors.append("manifest.unhashed_files exceeds the member-count limit")
         return set()
     paths: set[str] = set()
     for entry in entries:
@@ -2145,21 +2151,31 @@ def _artifact_file_paths(artifact_dir: Path) -> list[Path]:
         raise ValueError("artifact root must be a real directory")
     paths: list[Path] = []
 
-    def raise_on_walk_error(error: OSError) -> None:
-        raise error
-
-    for root, directories, filenames in os.walk(
-        artifact_dir, onerror=raise_on_walk_error, followlinks=False
-    ):
-        for name in directories:
-            path = Path(root) / name
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise ValueError(f"artifact directory must not be a symlink: {path}")
-        for name in filenames:
-            path = Path(root) / name
-            if not stat.S_ISREG(path.lstat().st_mode):
-                raise ValueError(f"artifact member must be a regular file: {path}")
-            paths.append(path)
+    limits = DEFAULT_ARCHIVE_LIMITS
+    pending = [artifact_dir]
+    members = total_bytes = 0
+    while pending:
+        # Bound the enumeration itself, even for a single very wide directory.
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                members += 1
+                if members > limits.members:
+                    raise ValueError("artifact directory exceeds the member-count limit")
+                path = Path(entry.path)
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError(f"artifact member must be a regular file: {path}")
+                if info.st_size > limits.member_bytes:
+                    raise ValueError(f"artifact member exceeds the byte limit: {path.name}")
+                if path == artifact_dir / "manifest.json" and info.st_size > 8 * 1024 * 1024:
+                    raise ValueError("manifest.json exceeds the 8 MiB metadata limit")
+                total_bytes += info.st_size
+                if total_bytes > limits.total_bytes:
+                    raise ValueError("artifact directory exceeds the total-byte limit")
+                paths.append(path)
     return sorted(paths)
 
 

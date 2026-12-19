@@ -55,3 +55,42 @@ def test_cli_validates_declared_empty_member_and_rejects_duplicate_timing(tmp_pa
     path.write_text(json.dumps(manifest))
     assert main(["validate", str(artifact)]) == 1
     assert "duplicate manifest path" in capsys.readouterr().out
+
+
+def test_directory_limits_precede_reading_and_hashing(tmp_path, monkeypatch, capsys):
+    from eslams import artifacts
+    from eslams.zip_extract import ArchiveLimits
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"example": true}')
+    monkeypatch.setattr(artifacts, "DEFAULT_ARCHIVE_LIMITS", ArchiveLimits(member_bytes=8))
+    monkeypatch.setattr(artifacts, "sha256_file", lambda path: pytest.fail("unexpected hash"))
+    assert main(["validate", str(tmp_path), "--summary-json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["valid"] and "byte limit" in report["errors"][0]
+    with pytest.raises(ValueError, match="byte limit"):
+        artifacts.read_member(tmp_path, "manifest.json")
+    monkeypatch.setattr(artifacts, "DEFAULT_ARCHIVE_LIMITS", ArchiveLimits(total_bytes=8))
+    assert "total-byte limit" in ArtifactValidator().validate(tmp_path)[0]
+    monkeypatch.setattr(artifacts, "DEFAULT_ARCHIVE_LIMITS", ArchiveLimits(members=1))
+    (tmp_path / "logs").mkdir()
+    assert "member-count limit" in ArtifactValidator().validate(tmp_path)[0]
+
+
+def test_duplicate_entries_do_not_repeat_file_digest_work(tmp_path, monkeypatch):
+    from eslams import artifacts
+
+    path = tmp_path / "report.txt"
+    path.write_text("ok")
+    row = artifacts._file_entries(tmp_path)[0]
+    reads = []
+    original = artifacts.sha256_file
+
+    def observed(member):
+        reads.append(member)
+        return original(member)
+
+    monkeypatch.setattr(artifacts, "sha256_file", observed)
+    errors = artifacts._validate_file_table(tmp_path, {}, [row, row])
+    assert reads == [path]
+    assert "duplicate manifest path: report.txt" in errors

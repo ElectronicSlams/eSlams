@@ -21,6 +21,12 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
+Expanded artifacts use the same 4,096-entry, 64 MiB member and 256 MiB total
+limits during directory enumeration. Directory entries count toward the limit.
+The top-level manifest is limited to 8 MiB before parsing, with up to 4,096
+rows per file table. Repeated paths are invalid and are checked only once per
+table. The timing table also requires an exact byte count and digest.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate
