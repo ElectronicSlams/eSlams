@@ -74,3 +74,32 @@ def test_action_json_limit_uses_the_normal_provider_parse_error(monkeypatch):
     assert parse_model_action('{"action":[0]}', [[0]]).action == [0]
     with pytest.raises(InvalidModelAction, match="invalid_json"):
         parse_model_action('{"action":[[0]]}', [[0]])
+
+
+def test_native_journal_preserves_canonical_array_and_counts_each_record(monkeypatch):
+    from eslams.hashing import sha256_json
+    from eslams.native_rounds_demo import NativeProfile, NativeRoundArena
+
+    arena = NativeRoundArena(NativeProfile("rock-paper-scissors"), "native-records")
+    state = arena.start()
+    for _turn in range(4):
+        seat = arena.active_seat(state)
+        view = arena.observe(state, seat, history=True)
+        documents = [event.public_document() for event in view.journal]
+        assert view.public_digest == sha256_json(documents)
+        documents[0].clear()
+        assert arena.observe(state, seat, history=True).public_digest == view.public_digest
+        state = arena.transition(state, seat, "rock")
+
+    seat = arena.active_seat(state)
+    documents = [event.public_document() for event in state.events]
+    nodes, chars, height = json_tree.check_json_tree(documents)
+    for name, value in [
+        ("MAX_JSON_NODES", nodes), ("MAX_TEXT_CHARS", chars), ("MAX_CONTAINERS", height),
+    ]:
+        with monkeypatch.context() as context:
+            context.setattr(json_tree, name, value)
+            arena.observe(state, seat, history=True)
+            context.setattr(json_tree, name, value - 1)
+            with pytest.raises(ValueError):
+                arena.observe(state, seat, history=True)

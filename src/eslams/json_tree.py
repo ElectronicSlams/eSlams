@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 MAX_CONTAINERS = 128
@@ -9,7 +10,7 @@ MAX_JSON_NODES = 1_000_000
 MAX_TEXT_CHARS = 64 * 1024 * 1024
 
 
-def check_json_tree(value: Any) -> None:
+def check_json_tree(value: Any) -> tuple[int, int, int]:
     """Check mapping keys, nesting and expansion before walking shared inputs.
 
     A repeated container is legal. Charge its logical contents for each use,
@@ -18,9 +19,23 @@ def check_json_tree(value: Any) -> None:
     if not isinstance(value, (list, tuple, dict)):
         if isinstance(value, str) and len(value) > MAX_TEXT_CHARS:
             raise ValueError("JSON exceeds the expanded text limit")
-        return
+        return 1, len(value) if isinstance(value, str) else 0, 0
     seen: dict[int, tuple[int, int, int] | None] = {}
-    _measure(value, 0, seen)
+    return _measure(value, 0, seen)
+
+
+def check_record_sequence(records: Iterable[tuple[int, int, int]]) -> None:
+    """Apply the same array limits when records were measured individually."""
+    nodes, chars = 1, 0
+    for count, length, height in records:
+        nodes += count
+        chars += length
+        if height + 1 > MAX_CONTAINERS:
+            raise ValueError("JSON exceeds the nesting limit")
+        if nodes > MAX_JSON_NODES:
+            raise ValueError("JSON exceeds the expanded node limit")
+        if chars > MAX_TEXT_CHARS:
+            raise ValueError("JSON exceeds the expanded text limit")
 
 
 def _measure(
