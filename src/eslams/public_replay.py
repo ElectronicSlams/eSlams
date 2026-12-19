@@ -9,6 +9,7 @@ from typing import Any
 
 from eslams.artifacts import (
     ARTIFACT_VERSION,
+    PUBLIC_EXPORTS,
     ArtifactValidator,
     open_artifact,
 )
@@ -17,14 +18,7 @@ from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.replay_projection import display_frame_rows_from_dicts
 
-PUBLIC_EXPORT_MEMBERS: tuple[str, ...] = (
-    "replay/replay_events.jsonl",
-    "replay/display_frames.jsonl",
-    "replay/replay_manifest.json",
-    "public/public_manifest.json",
-    "public/public_result_summary.json",
-    "public_reasoning/reasoning.jsonl",
-)
+PUBLIC_EXPORT_MEMBERS = tuple(PUBLIC_EXPORTS.values())
 
 
 def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
@@ -37,11 +31,21 @@ def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
 
 def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
     with open_artifact(artifact_path) as artifact_dir:
+        validation = ArtifactValidator().validate_report(artifact_dir, profile="auto")
+        if not validation.valid or not validation.artifact_id:
+            details = "; ".join(validation.errors) or "missing artifact identity"
+            raise ValueError(f"source artifact failed validation: {details}")
         manifest = _read_json(artifact_dir / "manifest.json")
+        metadata = manifest.get("run_metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("manifest.run_metadata must be an object")
         if (manifest.get("artifact_kind") == "recovered_position"
-                or manifest.get("run_metadata", {}).get("execution_mode")
-                == "unscored_recovered_position" or (artifact_dir / "recovery").exists()):
+                or metadata.get("execution_mode") == "unscored_recovered_position"
+                or (artifact_dir / "recovery").exists()):
             raise ValueError("recovered positions require the separate unscored publication reader")
+        inventory = {entry["path"]: entry for entry in manifest["files"]}
+        if sha256_json([inventory[key] for key in sorted(inventory)]) != validation.artifact_id:
+            raise ValueError("source artifact changed during export")
         for member in PUBLIC_EXPORT_MEMBERS:
             source = artifact_dir / member
             if not source.exists():
@@ -49,6 +53,19 @@ def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
             target = output_dir / member
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
+            if member not in inventory or sha256_file(target) != inventory[member]["sha256"]:
+                raise ValueError(f"source member changed during export: {member}")
+    summary_path = output_dir / "public/public_result_summary.json"
+    if summary_path.is_file():
+        summary = _read_json(summary_path)
+        if not summary:
+            raise ValueError("public result summary must be a nonempty object")
+        summary.update(
+            per_case_scoring_eligible=False,
+            proof_row_publication_eligible=False,
+            aggregate_leaderboard_eligible=False,
+        )
+        _write_json(summary_path, summary)
     _ensure_display_frames(output_dir)
     files = _file_entries(output_dir)
     optional_files = _optional_file_rows(output_dir)
@@ -58,19 +75,17 @@ def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
         "artifact_profile": "public_replay_package",
         "artifact_kind": "uploaded_replay",
         "artifact_id": sha256_json(files),
-        "source_artifact_id": _optional_str(manifest.get("artifact_id")),
-        "run_id": _optional_str(manifest.get("run_id")) or "unknown-run",
-        "created_at": _optional_str(manifest.get("created_at")),
+        "source_artifact_id": validation.artifact_id,
+        "source_validation_status": "valid",
+        "source_profile": validation.profile,
+        "omitted_member_count": len(set(inventory) - set(PUBLIC_EXPORT_MEMBERS)),
+        "omitted_manifest_field_count": len(set(manifest) - {"artifact_id", "run_id"}),
+        "run_id": validation.run_id or "unknown-run",
         "files": files,
         "optional_files": optional_files,
         "hash_algorithm": "sha256",
         "public_exports": {
-            "public_replay_manifest": "replay/replay_manifest.json",
-            "public_replay_events": "replay/replay_events.jsonl",
-            "public_display_frames": "replay/display_frames.jsonl",
-            "public_manifest": "public/public_manifest.json",
-            "public_result_summary": "public/public_result_summary.json",
-            "public_reasoning": "public_reasoning/reasoning.jsonl",
+            key: rel for key, rel in PUBLIC_EXPORTS.items() if (output_dir / rel).is_file()
         },
     }
     _write_json(output_dir / "manifest.json", package_manifest)
@@ -245,7 +260,3 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
         if isinstance(value, dict):
             rows.append(value)
     return rows
-
-
-def _optional_str(value: Any) -> str | None:
-    return value if isinstance(value, str) else None

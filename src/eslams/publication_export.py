@@ -54,6 +54,9 @@ def export_publication_bundle(
             artifact=artifact,
             plan_path=plan_path,
         )
+        validation = validate_publication_bundle(staged)
+        if not validation["valid"]:
+            raise ValueError("generated bundle is invalid: " + "; ".join(validation["errors"]))
     return output_dir.resolve()
 
 
@@ -92,6 +95,7 @@ def _export_publication_bundle(
 
     for index, artifact_path in enumerate(artifacts):
         validation = ArtifactValidator().validate_report(artifact_path, profile="auto")
+        public_only = validation.profile == "public_replay_package"
         identity = str(validation.artifact_id).removeprefix("sha256:")
         public_dir = output_dir / "public_replays" / f"{index:05d}_{identity}"
         export_public_replay(artifact_path, public_dir)
@@ -105,9 +109,11 @@ def _export_publication_bundle(
                     "run_id": summary.get("run_id"),
                     "arena_id": summary.get("arena_id"),
                     "winner": summary.get("winner"),
-                    "valid_for_scoring": summary.get("valid_for_scoring"),
-                    "per_case_run_valid": summary.get("per_case_run_valid"),
-                    "per_case_scoring_eligible": summary.get("per_case_scoring_eligible"),
+                    "valid_for_scoring": not public_only and validation.scoring_eligible is True,
+                    "per_case_run_valid": not public_only and validation.per_case_run_valid is True,
+                    "per_case_scoring_eligible": (
+                        not public_only and validation.per_case_scoring_eligible is True
+                    ),
                     "aggregate_leaderboard_eligible": False,
                     "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
                     "source": "artifact_public_summary",
@@ -126,9 +132,13 @@ def _export_publication_bundle(
                 "artifact_id": validation.artifact_id,
                 "run_id": validation.run_id,
                 "validation_status": "valid" if validation.valid else "invalid",
-                "per_case_run_valid": validation.per_case_run_valid,
-                "per_case_scoring_eligible": validation.per_case_scoring_eligible,
-                "proof_row_publication_eligible": validation.proof_row_publication_eligible,
+                "per_case_run_valid": not public_only and validation.per_case_run_valid is True,
+                "per_case_scoring_eligible": (
+                    not public_only and validation.per_case_scoring_eligible is True
+                ),
+                "proof_row_publication_eligible": (
+                    not public_only and validation.proof_row_publication_eligible is True
+                ),
                 "aggregate_leaderboard_eligible": False,
                 "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
                 "public_replay_path": public_dir.relative_to(output_dir).as_posix(),

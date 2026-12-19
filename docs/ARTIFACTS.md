@@ -431,6 +431,16 @@ out of committed files and shared logs. Missing key IDs use
 `runner-artifact-env-key`; explicitly empty/whitespace IDs fail before agents
 run. This recipe is local signing, not an Official evaluation.
 
+## Public export evidence
+
+Public export validates the source profile before copying any members and checks
+the copy against the validated file table. It records the source artifact ID,
+content validation status and profile. Omitted members and manifest fields are
+reported as counts to avoid disclosing private names. The export lists only
+present public targets and leaves out wall-clock creation time. A public package
+provides replay evidence and cannot grant scoring or leaderboard eligibility.
+Publication validates the staged bundle before installing the destination.
+
 ## Aggregate selection and receipt projections
 
 Publication export and Official merge require at least one valid artifact.

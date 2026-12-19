@@ -82,6 +82,14 @@ REQUIRED_FILES = {
     "broadcast/broadcast_manifest.json",
     "broadcast/vod_metadata.json",
 }
+PUBLIC_EXPORTS = {
+    "public_manifest": "public/public_manifest.json",
+    "public_result_summary": "public/public_result_summary.json",
+    "public_replay_manifest": "replay/replay_manifest.json",
+    "public_replay_events": "replay/replay_events.jsonl",
+    "public_display_frames": "replay/display_frames.jsonl",
+    "public_reasoning": "public_reasoning/reasoning.jsonl",
+}
 PUBLIC_REPLAY_PACKAGE_REQUIRED_FILES = {
     "manifest.json",
     "replay/replay_events.jsonl",
@@ -612,14 +620,7 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
             "artifact_writer": "eslams-core",
             **build.run_metadata,
         },
-        public_exports={
-            "public_manifest": "public/public_manifest.json",
-            "public_result_summary": "public/public_result_summary.json",
-            "public_replay_manifest": "replay/replay_manifest.json",
-            "public_replay_events": "replay/replay_events.jsonl",
-            "public_display_frames": "replay/display_frames.jsonl",
-            "public_reasoning": "public_reasoning/reasoning.jsonl",
-        },
+        public_exports=dict(PUBLIC_EXPORTS),
         validation_summary_path="validation/validation_summary.json",
         files=files,
         unhashed_files=unhashed_files,
@@ -1110,6 +1111,15 @@ def _profile_specific_errors(
     signature: SignatureValidationStatus,
 ) -> list[str]:
     errors: list[str] = []
+    exports = manifest.get("public_exports", {})
+    if not isinstance(exports, dict):
+        errors.append("manifest.public_exports must be an object")
+    else:
+        for key, member in exports.items():
+            if key not in PUBLIC_EXPORTS or member != PUBLIC_EXPORTS[key]:
+                errors.append(f"unsupported public_exports target for {key}")
+            elif not (artifact_dir / PUBLIC_EXPORTS[key]).is_file():
+                errors.append(f"missing public_exports target for {key}")
     if profile in {"official_bundle", "official_case"}:
         if signature.status in {"unsigned", "missing", "not_checked"}:
             errors.append("runner_signature_missing")
@@ -1123,6 +1133,11 @@ def _profile_specific_errors(
     if profile == "official_case":
         errors.extend(_official_case_integrity_errors(artifact_dir, manifest))
     if profile == "public_replay_package":
+        if any(manifest.get(field) is True for field in (
+            "match_valid_for_scoring", "per_case_scoring_eligible",
+            "proof_row_publication_eligible", "aggregate_leaderboard_eligible",
+        )):
+            errors.append("public replay packages cannot grant scoring eligibility")
         if (artifact_dir / PROVIDER_EXCHANGES).exists():
             errors.append("public replay package contains private provider exchanges")
         artifact_profile = manifest.get("artifact_profile")
