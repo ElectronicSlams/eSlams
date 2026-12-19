@@ -21,6 +21,11 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
+Runner reserves the final output names before the first arena turn. A competing
+run with the same output and run ID receives an error before agent dispatch,
+including when overwrite is requested. A completed run releases its reservation.
+Explicit overwrite still permits a subsequent run to replace that output.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate

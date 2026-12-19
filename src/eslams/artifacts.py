@@ -13,7 +13,7 @@ import stat
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -368,6 +368,39 @@ def write_artifact(
 ) -> Path:
     """Write a directory artifact or zip-compatible .eslams archive."""
 
+    with reserve_artifact(output_path, archive=archive, overwrite=overwrite) as write:
+        return write(build)
+
+
+@contextmanager
+def reserve_artifact(
+    output_path: Path, *, archive: bool, overwrite: bool,
+) -> Iterator[Callable[[ArtifactBuildInput], Path]]:
+    """Reserve the final names from admission through a single artifact write."""
+    validate_artifact_signing_configuration()
+    output_path = output_path.parent.resolve() / output_path.name
+    destinations = [expanded_artifact_path(output_path)]
+    if archive:
+        destinations.append(archive_artifact_path(output_path))
+    active = True
+    owner = os.getpid()
+    with _staged_artifact_outputs(destinations, overwrite=overwrite) as staged:
+        def write(build: ArtifactBuildInput) -> Path:
+            nonlocal active
+            if not active or owner != os.getpid():
+                raise RuntimeError("artifact reservation is no longer active")
+            active = False
+            return _write_reserved_artifact(build, staged, destinations, overwrite=overwrite)
+
+        try:
+            yield write
+        finally:
+            active = False
+
+
+def _write_reserved_artifact(
+    build: ArtifactBuildInput, staged: Path, destinations: list[Path], *, overwrite: bool,
+) -> Path:
     validate_artifact_signing_configuration()
     for index, receipt in enumerate(build.provider_receipts):
         receipt_errors = provider_receipt_validation_errors(receipt)
@@ -376,20 +409,18 @@ def write_artifact(
                 f"invalid provider receipt at index {index}: " + "; ".join(receipt_errors)
             )
 
-    destinations = [expanded_artifact_path(output_path)]
-    if archive:
-        destinations.append(archive_artifact_path(output_path))
-    with _staged_artifact_outputs(destinations, overwrite=overwrite) as staged:
-        artifact_dir = staged / "payload.eslams.d"
-        _write_artifact_directory(build, artifact_dir)
-        outputs = [(artifact_dir, destinations[0].resolve())]
-        if archive:
-            staged_archive = staged / "payload.eslams"
-            _write_archive(artifact_dir, staged_archive)
-            if build.provider_exchanges:
-                staged_archive.chmod(0o600)
-            outputs.append((staged_archive, destinations[1].resolve()))
-        _install_artifact_outputs(outputs, overwrite=overwrite)
+    for destination in destinations:
+        _check_artifact_destination(destination, overwrite=overwrite)
+    artifact_dir = staged / "payload.eslams.d"
+    _write_artifact_directory(build, artifact_dir)
+    outputs = [(artifact_dir, destinations[0])]
+    if len(destinations) == 2:
+        staged_archive = staged / "payload.eslams"
+        _write_archive(artifact_dir, staged_archive)
+        if build.provider_exchanges:
+            staged_archive.chmod(0o600)
+        outputs.append((staged_archive, destinations[1]))
+    _install_artifact_outputs(outputs, overwrite=overwrite)
     return destinations[-1].resolve()
 
 
@@ -666,7 +697,10 @@ def _staged_artifact_outputs(paths: list[Path], *, overwrite: bool) -> Iterator[
             path = raw.resolve()
             path.parent.mkdir(parents=True, exist_ok=True)
             lock = path.with_name(f".{path.name}.eslams-output.lock")
-            ownership.enter_context(output_lock(lock))
+            try:
+                ownership.enter_context(output_lock(lock))
+            except FileExistsError as exc:
+                raise FileExistsError(f"cannot reserve {path}: {exc}") from exc
         for raw in paths:
             _check_artifact_destination(raw, overwrite=overwrite)
         with tempfile.TemporaryDirectory(
