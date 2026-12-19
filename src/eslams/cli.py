@@ -45,6 +45,7 @@ from eslams.eval_runtime import (
 )
 from eslams.fixtures import ARTIFACT_FIXTURE_KINDS, create_artifact_fixture
 from eslams.golden import golden_fixture_bundle
+from eslams.identity_fields import require_identity
 from eslams.native_runner import add_native_cli, native_cli
 from eslams.observation_budgets import all_observation_budget_reports
 from eslams.official import merge_official_results
@@ -1922,6 +1923,7 @@ def _agent_command(args: argparse.Namespace) -> int:
         )
         return 0 if ok else 1
     if args.agent_command == "publish":
+        require_identity(args.name, "agent --name")
         print(
             json.dumps(
                 {
