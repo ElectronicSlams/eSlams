@@ -180,7 +180,8 @@ class ProviderRuntimeConfig:
             raise ValueError("openrouter_allow_fallbacks must be boolean")
         if self.openrouter_allow_fallbacks:
             raise ValueError("OpenRouter provider fallback is unsupported; pin one route order")
-        if not re.fullmatch(r"[a-z0-9-]+", self.bedrock_region):
+        if (not isinstance(self.bedrock_region, str)
+                or not re.fullmatch(r"[a-z0-9-]+", self.bedrock_region)):
             raise ValueError("bedrock_region must contain lowercase letters, digits, or hyphens")
         if (
             self.rate_card_id is not None
@@ -401,6 +402,18 @@ class ProviderAttemptEvent:
             raise ValueError("; ".join(endpoint_errors))
         if self.attempt_kind not in ATTEMPT_KINDS:
             raise ValueError(f"unsupported attempt_kind {self.attempt_kind!r}")
+        for name, value in (
+            ("shard_index", self.shard_index),
+            ("turn_index", self.turn_index),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        for name, value in (
+            ("case_attempt_index", self.case_attempt_index),
+            ("attempt_index", self.attempt_index),
+        ):
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         if (
             self.case_attempt_index > 1
             and self.attempt_index == 1
@@ -411,24 +424,12 @@ class ProviderAttemptEvent:
             raise ValueError("initial cases cannot use a case_retry attempt")
         if self.status not in {"started", "completed", "failed"}:
             raise ValueError(f"unsupported provider-attempt status {self.status!r}")
-        for name, value in (
-            ("shard_index", self.shard_index),
-            ("turn_index", self.turn_index),
-        ):
-            if isinstance(value, bool) or value < 0:
-                raise ValueError(f"{name} must be a non-negative integer")
-        for name, value in (
-            ("case_attempt_index", self.case_attempt_index),
-            ("attempt_index", self.attempt_index),
-        ):
-            if isinstance(value, bool) or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
         if self.http_status is not None and (
-            isinstance(self.http_status, bool) or not 100 <= self.http_status <= 599
+            type(self.http_status) is not int or not 100 <= self.http_status <= 599
         ):
             raise ValueError("http_status must be an HTTP status code")
         if self.latency_ms is not None and (
-            isinstance(self.latency_ms, bool) or self.latency_ms < 0
+            type(self.latency_ms) is not int or self.latency_ms < 0
         ):
             raise ValueError("latency_ms must be a non-negative integer")
         token_fields: dict[str, Any] = {
@@ -605,9 +606,9 @@ def provider_attempt_event_id(
 
     if not physical_run_id or not logical_action_id:
         raise ValueError("physical_run_id and logical_action_id are required")
-    if isinstance(case_attempt_index, bool) or case_attempt_index < 1:
+    if type(case_attempt_index) is not int or case_attempt_index < 1:
         raise ValueError("case_attempt_index must be a positive integer")
-    if isinstance(attempt_index, bool) or attempt_index < 1:
+    if type(attempt_index) is not int or attempt_index < 1:
         raise ValueError("attempt_index must be a positive integer")
     return sha256_json(
         {

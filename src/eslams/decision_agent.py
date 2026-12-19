@@ -126,6 +126,9 @@ class DecisionAgent:
         if type(self.timeout_ms) is not int or not 0 < self.timeout_ms <= 300_000:
             raise DecisionError("invalid_timeout")
         # Validate the versioned protocol even for callers constructing dataclasses directly.
+        # Ask about an isolated snapshot. Check the original position after
+        # the callback so a caller moving on still invalidates the answer.
+        caller_request = request
         request = ActRequest.from_mapping(request.to_dict())
         if (request.agent.id, request.agent.version) != (self.id, self.version):
             raise DecisionError("wrong_agent")
@@ -148,7 +151,7 @@ class DecisionAgent:
             )
             if selection.selected is None:
                 raise DecisionError("abstained")
-            if _position(request) != (question, actions):
+            if _position(caller_request) != (question, actions):
                 raise DecisionError("stale_position")
             remaining_seconds(current_deadline())
             metadata: dict[str, Any] = {

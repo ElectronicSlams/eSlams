@@ -9,6 +9,7 @@ from eslams._build_provenance import core_source_commit
 from eslams.contracts.board_recovery import board_recovery_schemas
 from eslams.contracts.board_recovery import no_secret_examples as board_recovery_examples
 from eslams.contracts.integrity import ACTION_PROVENANCE_VALUES, ATTEMPT_KINDS, FAILURE_CLASSES
+from eslams.contracts.limits import MAX_SEATS, MAX_SHARDS, MAX_TIMER_MS, MAX_WIRE_INTEGER
 from eslams.contracts.native_replay import native_replay_examples, native_replay_schemas
 from eslams.contracts.pricing import no_secret_example as price_card_no_secret_example
 from eslams.contracts.provider import GATEWAY_MODES, PROVIDER_OUTCOMES
@@ -399,18 +400,23 @@ def _runner_job_request_schema() -> dict[str, Any]:
                   "artifact_output", "time_budget_ms", "metadata"],
         properties={
             "schema_version": {"const": RUNNER_JOB_REQUEST_SCHEMA_VERSION},
-            "job_id": {"type": "string", "minLength": 1},
-            "arena_id": {"type": "string", "minLength": 1},
-            "seed": {"type": "integer"},
-            "agents": {"type": "object"},
-            "artifact_output": {"type": "object"},
+            "job_id": {"type": "string", "minLength": 1, "pattern": r"\S"},
+            "arena_id": {"type": "string", "minLength": 1, "pattern": r"\S"},
+            "seed": {"type": "integer", "minimum": -MAX_WIRE_INTEGER,
+                     "maximum": MAX_WIRE_INTEGER},
+            "agents": {"type": "object", "minProperties": 1,
+                       "propertyNames": {"pattern": r"\S"},
+                       "additionalProperties": {"type": "object", "minProperties": 1}},
+            "artifact_output": {"type": "object", "minProperties": 1},
             "suite_context": {"type": "object"},
-            "case_id": {"type": ["string", "null"]},
-            "model_id": {"type": ["string", "null"]},
-            "time_budget_ms": {"type": ["integer", "null"], "minimum": 1},
-            "shard_index": {"type": ["integer", "null"]},
-            "shard_count": {"type": ["integer", "null"]},
-            "policy_ids": {"type": "array", "items": {"type": "string"}},
+            "case_id": {"type": ["string", "null"], "pattern": r"\S"},
+            "model_id": {"type": ["string", "null"], "pattern": r"\S"},
+            "time_budget_ms": {"type": ["integer", "null"], "minimum": 1,
+                               "maximum": MAX_TIMER_MS},
+            "shard_index": {"type": ["integer", "null"], "minimum": 0,
+                            "maximum": MAX_SHARDS - 1},
+            "shard_count": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_SHARDS},
+            "policy_ids": {"type": "array", "items": {"type": "string", "pattern": r"\S"}},
             "metadata": {"type": "object", "required": ["model_execution_policy"],
                          "properties": {"model_execution_policy": model_execution_policy_schema()}},
         },
@@ -1250,9 +1256,9 @@ def _schemas() -> dict[str, dict[str, Any]]:
                 "evaluatedPlayer": {"type": "string"},
                 "controlledPlayers": {"type": "array", "items": {"type": "string"}},
                 "environmentPlayers": {"type": "array", "items": {"type": "string"}},
-                "minPlayers": {"type": "integer", "minimum": 1},
-                "maxPlayers": {"type": "integer", "minimum": 1},
-                "defaultPlayers": {"type": "integer", "minimum": 1},
+                "minPlayers": {"type": "integer", "minimum": 1, "maximum": MAX_SEATS},
+                "maxPlayers": {"type": "integer", "minimum": 1, "maximum": MAX_SEATS},
+                "defaultPlayers": {"type": "integer", "minimum": 1, "maximum": MAX_SEATS},
                 "winnerRequired": {"type": "boolean"},
                 "drawAllowed": {"type": "boolean"},
                 "placementsAllowed": {"type": "boolean"},
@@ -1355,9 +1361,9 @@ def _schemas() -> dict[str, dict[str, Any]]:
             properties={
                 "schemaVersion": {"const": GAME_ANIMATION_SCHEMA_VERSION},
                 "family": {"type": "string"},
-                "defaultMoveMs": {"type": "integer", "minimum": 0},
-                "defaultRevealMs": {"type": "integer", "minimum": 0},
-                "defaultResultMs": {"type": "integer", "minimum": 0},
+                "defaultMoveMs": {"type": "integer", "minimum": 0, "maximum": MAX_TIMER_MS},
+                "defaultRevealMs": {"type": "integer", "minimum": 0, "maximum": MAX_TIMER_MS},
+                "defaultResultMs": {"type": "integer", "minimum": 0, "maximum": MAX_TIMER_MS},
                 "reducedMotionBehavior": {"enum": ["static_final_state", "fade_only"]},
                 "events": {"type": "object"},
             },

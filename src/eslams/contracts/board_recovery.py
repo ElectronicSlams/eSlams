@@ -11,6 +11,7 @@ import copy
 import re
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
+from eslams.contracts.limits import MAX_WIRE_INTEGER
 from eslams.contracts.versions import (
     BOARD_RECOVERY_ENGINE_SCHEMA_VERSION,
     BOARD_RECOVERY_LINEAGE_SCHEMA_VERSION,
@@ -301,7 +302,8 @@ def board_recovery_contract_definitions() -> dict[str, dict[str, Any]]:
     })
     history = _object({
         "coreVersion": {"const": "0.6.2"}, "arenaSlug": arena, "arenaVersion": text,
-        "seed": {"type": "integer"}, "maxTurns": positive,
+        "seed": {"type": "integer", "minimum": -MAX_WIRE_INTEGER, "maximum": MAX_WIRE_INTEGER},
+        "maxTurns": positive,
         "timeBudgetMs": budget, "requestedTimeBudgetMs": budget,
         "requestedTimeBudgetRecorded": {"type": "boolean"},
         "requestedParticipants": _seats(participant),

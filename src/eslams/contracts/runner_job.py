@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field, fields
 from typing import Any
 
+from eslams.contracts.limits import MAX_SHARDS, MAX_TIMER_MS, MAX_WIRE_INTEGER, bounded_integer
 from eslams.contracts.versions import RUNNER_JOB_REQUEST_SCHEMA_VERSION, RUNNER_JOB_SCHEMA_VERSION
 from eslams.execution_policy import model_execution_policy, validate_model_execution_policy
 from eslams.hashing import sha256_json
@@ -48,18 +50,16 @@ class RunnerJobRequest:
 
     def __post_init__(self) -> None:
         budget = self.time_budget_ms
-        if budget is not None and (
-            isinstance(budget, bool) or not isinstance(budget, int) or budget < 1
-        ):
+        if budget is not None and not bounded_integer(budget, 1, MAX_TIMER_MS):
             raise ValueError("time_budget_ms must be a positive operator choice or null")
-        if self.schema_version not in {RUNNER_JOB_SCHEMA_VERSION,
-                                       RUNNER_JOB_REQUEST_SCHEMA_VERSION}:
+        if self.schema_version not in (RUNNER_JOB_SCHEMA_VERSION,
+                                       RUNNER_JOB_REQUEST_SCHEMA_VERSION):
             raise ValueError("unsupported runner job request version")
         if self.schema_version == RUNNER_JOB_SCHEMA_VERSION and budget is None:
             raise ValueError("legacy runner job v1 requires an explicit finite time budget")
         if not isinstance(self.metadata, dict):
             raise ValueError("runner metadata must be an object")
-        metadata = dict(self.metadata)
+        metadata = deepcopy(self.metadata)
         if self.schema_version == RUNNER_JOB_REQUEST_SCHEMA_VERSION:
             metadata.setdefault("model_execution_policy", model_execution_policy(budget))
         validate_model_execution_policy(
@@ -67,14 +67,43 @@ class RunnerJobRequest:
             else "eslams-act-v1", budget, metadata,
         )
         object.__setattr__(self, "metadata", metadata)
-        if (not isinstance(self.job_id, str) or not self.job_id
-                or not isinstance(self.arena_id, str) or not self.arena_id
-                or isinstance(self.seed, bool)):
-            raise ValueError("job_id/arena_id and an integer seed are required")
-        if not isinstance(self.seed, int) or not isinstance(self.agents, dict):
-            raise ValueError("invalid runner seed or agents object")
-        if not isinstance(self.artifact_output, dict):
-            raise ValueError("artifact_output must be an object")
+        for name in ("job_id", "arena_id", "case_id", "model_id"):
+            item = getattr(self, name)
+            if name in ("case_id", "model_id") and item is None:
+                continue
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(f"{name} must be a nonempty string")
+        if type(self.seed) is not int or (
+            self.schema_version == RUNNER_JOB_REQUEST_SCHEMA_VERSION
+            and abs(self.seed) > MAX_WIRE_INTEGER
+        ):
+            raise ValueError("seed must be an exact integer within the supported wire range")
+        if self.shard_count is not None and not bounded_integer(self.shard_count, 1, MAX_SHARDS):
+            raise ValueError(f"shard_count must be an integer from 1 to {MAX_SHARDS}")
+        if self.shard_index is not None and not bounded_integer(
+            self.shard_index, 0, (self.shard_count or MAX_SHARDS) - 1
+        ):
+            raise ValueError("shard_index must be a nonnegative integer below the shard count")
+        if not isinstance(self.agents, dict) or not self.agents or any(
+            not isinstance(seat, str) or not seat.strip() or not isinstance(agent, dict)
+            or not agent for seat, agent in self.agents.items()
+        ):
+            raise ValueError("agents must map nonempty seat names to agent objects")
+        if not isinstance(self.artifact_output, dict) or not self.artifact_output:
+            raise ValueError("artifact_output must be a nonempty object")
+        if not isinstance(self.suite_context, dict):
+            raise ValueError("suite_context must be an object")
+        if not isinstance(self.policy_ids, list) or any(
+            not isinstance(item, str) or not item.strip() for item in self.policy_ids
+        ):
+            raise ValueError("policy_ids must be an array of nonempty strings")
+        # Copy each seat separately so two seats backed by one caller object
+        # cannot affect one another after construction.
+        object.__setattr__(self, "agents", {
+            seat: deepcopy(agent) for seat, agent in self.agents.items()
+        })
+        for name in ("artifact_output", "suite_context", "policy_ids"):
+            object.__setattr__(self, name, deepcopy(getattr(self, name)))
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any]) -> RunnerJobRequest:
@@ -101,16 +130,16 @@ class RunnerJobRequest:
             "job_id": self.job_id,
             "arena_id": self.arena_id,
             "seed": self.seed,
-            "agents": dict(self.agents),
-            "artifact_output": dict(self.artifact_output),
-            "suite_context": dict(self.suite_context),
+            "agents": deepcopy(self.agents),
+            "artifact_output": deepcopy(self.artifact_output),
+            "suite_context": deepcopy(self.suite_context),
             "case_id": self.case_id,
             "model_id": self.model_id,
             "time_budget_ms": self.time_budget_ms,
             "shard_index": self.shard_index,
             "shard_count": self.shard_count,
             "policy_ids": list(self.policy_ids),
-            "metadata": dict(self.metadata),
+            "metadata": deepcopy(self.metadata),
         }
 
 
@@ -235,6 +264,8 @@ def no_secret_examples() -> dict[str, dict[str, Any]]:
             artifact_output={"kind": "local_path", "path": "runs/job_example.eslams"},
             case_id="case_example",
             model_id="builtin:first-legal",
+            shard_index=0,
+            shard_count=1,
             policy_ids=["public-smoke-v1"],
         ).to_dict()
     }
