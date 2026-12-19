@@ -25,7 +25,7 @@ SECONDARY = "fixture-secondary-ant-credential"
 @pytest.mark.parametrize("model", [None, "", " \t"])
 @pytest.mark.parametrize("live", [False, True])
 def test_missing_model_fails_preflight_before_network(monkeypatch, provider, model, live):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", _no_transport)
+    monkeypatch.setattr("eslams.http_io.bounded_get", _no_transport)
     monkeypatch.setattr("eslams.agents.bounded_post", _no_transport)
     with pytest.raises(ValueError, match="explicit nonblank"):
         provider_preflight(provider, model, "tic-tac-toe", live=live)
@@ -43,7 +43,7 @@ def _no_transport(*args, **kwargs):
 ])
 @pytest.mark.parametrize("live", [False, True])
 def test_reasoning_controls_fail_preflight(monkeypatch, provider, controls, live):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", _no_transport)
+    monkeypatch.setattr("eslams.http_io.bounded_get", _no_transport)
     monkeypatch.setattr("eslams.agents.bounded_post", _no_transport)
     with pytest.raises(ValueError, match="thinking.type"):
         provider_preflight(provider, "Ling-3.1-flash", "tic-tac-toe", live=live,
@@ -171,7 +171,7 @@ def test_percent_encoded_secondary_credential_is_rejected(monkeypatch):
 def test_discovery_is_keyless_and_does_not_create_an_echo_surface(monkeypatch):
     monkeypatch.setenv("ANT_LING_API_KEY", SECRET)
     monkeypatch.setenv("BAILING_API_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", _no_transport)
+    monkeypatch.setattr("eslams.http_io.bounded_get", _no_transport)
     for provider in ("ant-group", "bailing", "ANT_GROUP"):
         assert provider_models_live(provider) is None
         result = provider_preflight(provider, "Ling-3.1-flash", "tic-tac-toe")

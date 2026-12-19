@@ -7,10 +7,12 @@ from typing import Any
 import httpx
 
 import eslams.arenas  # noqa: F401
+from eslams import http_io
 from eslams.agents import ModelProviderAgent, ProviderCallError, _google_invalid_key
 from eslams.arena import registry
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.usage import aggregate_provider_receipts
+from eslams.deadlines import action_deadline, current_deadline, remaining_seconds
 from eslams.execution_policy import model_execution_policy
 from eslams.model_actions import normalized_text_matches
 from eslams.protocol import make_act_request
@@ -187,6 +189,25 @@ def provider_preflight(
             isinstance(value, bool) or not isinstance(value, int) or value < 1
         ):
             raise ValueError(f"{name} must be a positive operator choice or null")
+    with action_deadline(time_budget_ms if live else None):
+        return _preflight(
+            provider, model, arena_id, live=live, time_budget_ms=time_budget_ms,
+            max_output_tokens=max_output_tokens, runtime_config=runtime_config,
+            strict_catalogue=strict_catalogue,
+        )
+
+
+def _preflight(
+    provider: str,
+    model: str,
+    arena_id: str,
+    *,
+    live: bool = False,
+    time_budget_ms: int | None = None,
+    max_output_tokens: int | None = None,
+    runtime_config: ProviderRuntimeConfig | None = None,
+    strict_catalogue: bool = False,
+) -> dict[str, Any]:
     provider = provider.lower()
     if provider in baichuan.ALIASES and not isinstance(model, str):
         raise ValueError("Baichuan requires an exact provider-native model ID")
@@ -507,11 +528,18 @@ def provider_preflight(
         }
     else:
         try:
+            remaining_seconds(current_deadline())
             visible_models = provider_models_live(provider)
+            remaining_seconds(current_deadline())
+        except TimeoutError as exc:
+            visible_models = None
+            error = _public_error(exc, provider=provider, model=model)
         except ProviderCallError as exc:
             visible_models = None
             discovery_error = _public_error(exc, provider=provider, model=model)
-            if strict_catalogue:
+            if strict_catalogue or (
+                time_budget_ms is not None and exc.error_kind == "provider_timeout"
+            ):
                 error = discovery_error
             else:
                 warnings.append(
@@ -566,8 +594,10 @@ def provider_preflight(
                 runtime_config=runtime_config or ProviderRuntimeConfig(),
             )
             try:
+                remaining_seconds(current_deadline())
                 inference_invoked = True
                 response = agent.act(request)
+                remaining_seconds(current_deadline())
                 checks["minimal_inference"] = True
                 checks["response_parsing"] = response.action in legal_actions
                 receipt = agent.last_receipt
@@ -741,7 +771,9 @@ def provider_models_live(provider: str) -> list[str] | None:
     cursors: set[str] = set()
     for _ in range(20):
         try:
-            response = httpx.get(endpoint, headers=headers, params=dict(params), timeout=20.0)
+            response = http_io.bounded_get(
+                endpoint, headers=headers, params=dict(params), timeout=20.0,
+            )
         except httpx.TimeoutException:
             raise ProviderCallError(
                 "model discovery timed out", error_kind="provider_timeout", provider=provider,

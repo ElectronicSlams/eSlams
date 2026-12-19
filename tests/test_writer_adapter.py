@@ -31,7 +31,7 @@ def no_network(monkeypatch):
     monkeypatch.setenv(API_KEY_ENV, "synthetic-writer-key")
     monkeypatch.setattr("eslams.agents.bounded_post",
                         lambda *a, **k: pytest.fail("unexpected network call"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("unexpected model discovery"))
 
 
@@ -264,7 +264,7 @@ def test_models_discovery_and_mock_live_preflight(monkeypatch, wire, alias):
     def get(url, **kwargs):
         discovered.append((url, kwargs))
         return httpx.Response(200, json={"models": [{"id":"palmyra-x5", "name":"Palmyra X5"}]})
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == ["palmyra-x5"]
     assert discovered[0][0] == MODELS_ENDPOINT
     assert discovered[0][1]["headers"]["Authorization"] == "Bearer synthetic-writer-key"
@@ -329,7 +329,7 @@ def test_failed_generation_is_receipted_but_never_applied_or_scored(
 @pytest.mark.parametrize("raw", [b"not-json", b"[]", b'{"data": []}',
                                b'{"models": [{"name":"missing-id"}]}'])
 def test_malformed_model_discovery_is_not_account_visibility(monkeypatch, raw):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: httpx.Response(200, content=raw))
     with pytest.raises(ProviderCallError) as exc:
         provider_models_live("writer-ai")
@@ -511,7 +511,7 @@ def test_discovery_rejects_credential_ids_without_exposing_partial_results(
 ):
     from eslams.provider_preflight import provider_models_result
     secret = configured_credentials[credential_index]
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
         httpx.Response(200, json={"models": [{"id":"safe-model"}, {"id": f"echo-{secret}"}]}))
     result = provider_models_result("writer-ai")
     assert not result["ok"] and result["models"] == []
@@ -530,7 +530,7 @@ def test_discovery_failures_do_not_echo_primary_or_secondary_credentials(
         if case == "transport":
             raise httpx.ReadError(private)
         return httpx.Response(503 if case == "http-error" else 200, content=private.encode())
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_models_result("writer")
     assert not result["ok"]
     assert all(value not in json.dumps(result) for value in configured_credentials)

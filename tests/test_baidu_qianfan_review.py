@@ -24,7 +24,7 @@ SECONDARY = "secondary-credential-must-not-be-published"
 @pytest.mark.parametrize("model", [None, "", " ", "\t\n", 123])
 def test_model_must_be_nonblank_before_registry_preflight_or_transport(monkeypatch, alias, model):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     with pytest.raises(ValueError, match="explicit nonblank model"):
         ModelProviderAgent(alias, model, "QIANFAN_API_KEY")
@@ -53,7 +53,7 @@ def test_preflight_rejects_unsupported_budget_before_discovery_or_inference(
 ):
     monkeypatch.setenv("QIANFAN_API_KEY", SECRET)
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("transport"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     runtime = ProviderRuntimeConfig(**config)
     result = provider_preflight(alias, model, "tic-tac-toe", live=live, runtime_config=runtime)
@@ -217,7 +217,7 @@ def test_encoded_secondary_credential_is_scrubbed(monkeypatch):
 def test_discovery_rejects_credential_echo_instead_of_publishing_it(monkeypatch, credential):
     monkeypatch.setenv("QIANFAN_API_KEY", SECRET)
     monkeypatch.setenv("QIANFAN_SECRET_KEY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         httpx.Response(200, json={"data": [{"id": credential}]}))
     result = provider_models_result("qianfan")
     assert result["ok"] is False and result["models"] == []

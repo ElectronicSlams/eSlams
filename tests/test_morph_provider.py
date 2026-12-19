@@ -69,7 +69,7 @@ def isolated_provider(monkeypatch):
         pytest.fail("unexpected real network call")
 
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
 
 
 def respond(monkeypatch, data=None, *, status=200, headers=None, content=None):
@@ -472,7 +472,7 @@ def test_mocked_models_discovery_and_live_preflight(monkeypatch):
         gets.append((endpoint, kwargs))
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("morph") == [MODEL]
     calls = respond(monkeypatch)
     result = provider_preflight("morph", MODEL, "tic-tac-toe", live=True)
@@ -527,7 +527,7 @@ def test_discovery_rejects_configured_credential_echoes(monkeypatch, capsys, sec
     def get(*args, **kwargs):
         return httpx.Response(200, json={"data": [{"id": f"prefix-{secret}-suffix"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_models_result("morph")
     assert not result["ok"] and not result["models"]
     assert secret not in json.dumps(result)
@@ -669,7 +669,7 @@ def test_discovery_faults_never_publish_either_credential(monkeypatch, status, s
             {"id": MODEL}, {"id": SECRET}, {"id": SECONDARY},
         ]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     calls = respond(monkeypatch)
     result = provider_models_result("morph")
     assert not result["ok"] and not result["models"]
@@ -699,7 +699,7 @@ def test_custom_primary_environment_also_protects_default_credential(monkeypatch
     b'\xffopaque-secondary-credential-Y8',
 ])
 def test_discovery_rejects_ambiguous_and_malformed_wire_without_echo(monkeypatch, content):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: httpx.Response(200, content=content))
     result = provider_models_result("morph")
     assert not result["ok"] and not result["models"]
@@ -711,7 +711,7 @@ def test_discovery_keeps_credential_snapshot_during_environment_rotation(monkeyp
         monkeypatch.delenv("OTHER_PROVIDER_API_KEY")
         return httpx.Response(200, json={"data": [{"id": SECONDARY}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_models_result("morph")
     assert not result["ok"] and not result["models"]
     assert SECONDARY not in json.dumps(result)

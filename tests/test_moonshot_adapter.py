@@ -67,7 +67,7 @@ def test_aliases_agree_across_registry_cli_preflight_discovery_and_dispatch(alia
         seen.append(url)
         assert kwargs["headers"]["Authorization"] == "Bearer synthetic-moonshot-credential-canary"
         return httpx.Response(200, json={"object": "list", "data": [{"id": "kimi-k3"}]})
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == ["kimi-k3"]
     assert seen == [moonshot.models_endpoint(alias)]
     calls = post(monkeypatch)
@@ -283,7 +283,7 @@ def test_documented_429_only_retries_definitive_rejection(observed_work, error_t
 
 def test_live_preflight_is_mocked_and_cli_offline_is_keyless(monkeypatch, capsys):
     calls = post(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k:
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k:
                         httpx.Response(200, json={"data": [{"id": moonshot.DEFAULT_MODEL}]}))
     ready = provider_preflight("moonshotai-cn", moonshot.DEFAULT_MODEL, "tic-tac-toe", live=True)
     assert ready["ok"] and ready["checks"]["usage_extraction"]

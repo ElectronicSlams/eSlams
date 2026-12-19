@@ -37,7 +37,7 @@ def test_google_reports_structured_auth_error_in_discovery_preflight_and_run(
             },
         )
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", response)
+    monkeypatch.setattr("eslams.http_io.bounded_get", response)
     monkeypatch.setattr("eslams.agents.bounded_post", response)
     discovery = provider_models_result(provider)
     status = provider_preflight(provider, model, "tic-tac-toe", live=True)
@@ -82,7 +82,7 @@ def test_only_final_success_reaches_inference_and_catalogue(monkeypatch, code):
     monkeypatch.setenv("OPENAI_API_KEY", "offline-test")
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **kw: httpx.Response(code))
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **kw: httpx.Response(code)
+        "eslams.http_io.bounded_get", lambda *a, **kw: httpx.Response(code)
     )
     agent = ModelProviderAgent("openai", "gpt-test", "OPENAI_API_KEY")
     with pytest.raises(ProviderCallError) as failure:

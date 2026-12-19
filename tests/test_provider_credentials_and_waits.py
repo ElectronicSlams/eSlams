@@ -42,7 +42,7 @@ def test_invalid_provider_credentials_fail_before_network_without_revealing_the_
         raise AssertionError("invalid credential must not reach the network")
 
     monkeypatch.setattr("eslams.agents.bounded_post", network)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", network)
+    monkeypatch.setattr("eslams.http_io.bounded_get", network)
     for key in ("bad\tkey", "bad key", "unicode-☃-key", "", " \r\n "):
         monkeypatch.setenv("OPENAI_API_KEY", key)
         agent = ModelProviderAgent("openai", "gpt-5-mini", "OPENAI_API_KEY")
@@ -61,7 +61,7 @@ def test_preflight_distinguishes_catalogue_namespaces_from_available_adapters(mo
     def network(*args, **kwargs):
         raise AssertionError("unsupported adapter must not make network calls")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", network)
+    monkeypatch.setattr("eslams.http_io.bounded_get", network)
     model = load_provider_registry().list_models(provider="together-ai")[0].model
     for live in (False, True):
         result = provider_preflight("together-ai", model, "tic-tac-toe", live=live)

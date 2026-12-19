@@ -149,7 +149,7 @@ def test_cli_rejects_missing_and_blank_models_without_transport(monkeypatch, tmp
 @pytest.mark.parametrize("model", [None, "", " ", "\t\n"])
 def test_direct_and_preflight_reject_missing_model(monkeypatch, model):
     calls = install(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("invalid configuration must not discover"))
     with pytest.raises(ValueError, match="explicit nonblank model ID"):
         ModelProviderAgent("stepfun", model, "STEPFUN_API_KEY")
@@ -164,7 +164,7 @@ def test_direct_and_preflight_reject_missing_model(monkeypatch, model):
 def test_unsupported_budgets_fail_configuration_preflight_and_transport(monkeypatch, field):
     calls = install(monkeypatch)
     runtime = ProviderRuntimeConfig(**{field: 2048})
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("invalid controls must not discover"))
     with pytest.raises(ValueError, match="StepFun does not support"):
         agent(runtime_config=runtime)
@@ -516,7 +516,7 @@ def test_models_and_live_preflight_are_mocked_and_preserve_native_defaults(monke
         return httpx.Response(200, json={"object": "list", "data": [
             {"id": MODEL, "object": "model", "created": 1789747200, "owned_by": "stepai"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("StepFun") == [MODEL]
     calls = install(monkeypatch)
     result = provider_preflight("stepfun", MODEL, "tic-tac-toe", live=True)

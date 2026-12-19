@@ -195,7 +195,7 @@ def test_discovery_does_not_publish_primary_or_sdk_secondary_credentials(monkeyp
             data["next_page_token"] = value
         return httpx.Response(200, json=data)
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_models_result("cohere-ai")
     assert not result["ok"] and result["models"] == []
     assert all(credential not in json.dumps(result) for credential in credentials)

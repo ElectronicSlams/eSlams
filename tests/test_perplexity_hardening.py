@@ -44,7 +44,7 @@ def test_mixed_unicode_action_echo_is_rejected_before_shared_decode(monkeypatch,
 def test_public_discovery_never_returns_a_credential_as_model_id(monkeypatch, encoded):
     monkeypatch.setenv(API_KEY_ENV, SECONDARY)
     value = _mixed(SECONDARY) if encoded else SECONDARY
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": MODEL}, {"id": "provider/" + value}]}))
     result = provider_models_result("perplexity")
     assert not result["ok"] and result["models"] == []
@@ -64,7 +64,7 @@ def test_incoherent_usage_stays_incomplete_in_preflight_and_aggregate(monkeypatc
     data["usage"] = usage
     data["output"][0]["content"][0]["text"] = '{"action":0}'
     monkeypatch.setenv(API_KEY_ENV, SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": MODEL}]}))
     monkeypatch.setattr("eslams.agents.bounded_post",
                         lambda *a, **k: httpx.Response(200, json=data))
@@ -81,7 +81,7 @@ def test_incoherent_usage_stays_incomplete_in_preflight_and_aggregate(monkeypatc
 
 @pytest.mark.parametrize("model", [None, "", " ", "\t"])
 def test_preflight_blank_model_fails_without_network(monkeypatch, model):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("GET"))
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("GET"))
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("POST"))
     with pytest.raises(ValueError, match="Perplexity"):
         provider_preflight("perplexity", model, "tic-tac-toe", live=True)
@@ -93,7 +93,7 @@ def test_unsupported_budget_fails_preflight_and_even_after_agent_config_replacem
 ):
     agent = _agent(monkeypatch)
     agent.runtime_config = replace(ProviderRuntimeConfig(), **{setting: 2048})
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("GET"))
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("GET"))
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("POST"))
     with pytest.raises(ValueError, match="budgets"):
         agent.act(_request())
@@ -152,7 +152,7 @@ def test_custom_primary_and_canonical_secondary_discovery_guard(monkeypatch, cre
         assert headers == {"Accept": "application/json"}  # Public list needs no credential.
         return httpx.Response(200, json={"data": [{"id": MODEL}, {"id": "provider/" + value}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         discover_models(PRIMARY)
     assert failure.value.error_kind == "provider_response_schema_mismatch"
@@ -172,7 +172,7 @@ def test_discovery_errors_never_expose_bodies_or_transport_details(monkeypatch, 
             return httpx.Response(200, text='{"data":[],"data":[{"id":"' + SECONDARY + '"}]}')
         return httpx.Response(200, text=PRIMARY + _mixed(SECONDARY))
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     with pytest.raises(ProviderCallError) as failure:
         discover_models(PRIMARY)
     assert PRIMARY not in str(failure.value) and SECONDARY not in str(failure.value)

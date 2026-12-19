@@ -58,7 +58,7 @@ def no_live_requests(monkeypatch):
     monkeypatch.setattr(
         "eslams.agents.bounded_post", lambda *a, **k: pytest.fail("unexpected POST"),
     )
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("unexpected GET"))
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("unexpected GET"))
 
 
 @pytest.mark.parametrize("alias", ALIASES)
@@ -85,7 +85,7 @@ def test_alias_cli_preflight_dispatch_and_models(monkeypatch, capsys, alias):
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
     monkeypatch.setattr("eslams.agents.bounded_post", post)
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     parsed = _provider_agent(f"{alias}:{MODEL}")
     assert parsed.provider == "poolside" and parsed.model == MODEL
     assert load_provider_registry().resolve(alias, MODEL).provider == "poolside"
@@ -331,7 +331,7 @@ def test_credentials_are_required_and_validated_without_leaking(monkeypatch, key
 
 @pytest.mark.parametrize("status", [401, 403, 429, 503])
 def test_models_discovery_errors_are_explicit(monkeypatch, status):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         status, text="PRIVATE_SENTINEL",
     ))
     with pytest.raises(ProviderCallError) as caught:
@@ -393,7 +393,7 @@ def test_echoed_opaque_credential_is_scrubbed_from_every_receipt_path(monkeypatc
 
 
 def test_discovery_rejects_credential_echo(monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(200, json={
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(200, json={
         "data": [{"id": "fixture-secret-never-persisted"}],
     }))
     with pytest.raises(ProviderCallError) as caught:
@@ -417,7 +417,7 @@ def test_discovery_errors_never_publish_echoed_key(monkeypatch, path):
             return httpx.Response(401, json={"error": {"message": secret}})
         return httpx.Response(200, json={"data": [{"id": "model-" + secret}]})
 
-    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     result = provider_models_result("poolside-ai")
     assert not result["ok"] and result["models"] == []
     assert secret not in json.dumps(result)

@@ -348,7 +348,7 @@ def test_illegal_or_unparseable_action_preserves_attempt(monkeypatch, text):
 
 def test_preflight_cli_and_catalogue_identity(monkeypatch, capsys):
     calls = _respond(monkeypatch, _wire())
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("no documented Models API"))
     assert provider_models_live("ant-group") is None
     assert provider_models_live("bailing") is None

@@ -34,7 +34,7 @@ def test_empty_models_fail_in_constructor_preflight_and_mutated_agent(monkeypatc
         pytest.fail("invalid configuration reached transport")
 
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
     with pytest.raises(ValueError, match="explicit nonblank model"):
         ModelProviderAgent(provider="sarvam", model=model, api_key_env="SARVAM_API_KEY")
     with pytest.raises(ValueError, match="explicit nonblank model"):
@@ -66,7 +66,7 @@ def test_unsupported_controls_fail_preflight_before_discovery_and_inference(
         pytest.fail("unsupported control reached transport")
 
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
     runtime = ProviderRuntimeConfig(**{budget: value})
     report = provider_preflight(prefix, "sarvam-105b", "tic-tac-toe", live=live,
                                 runtime_config=runtime)
@@ -183,7 +183,7 @@ def test_discovery_has_no_network_or_credential_echo_surface(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("V1 adapter has no discovery request")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
     report = provider_models_result("sarvam")
     assert report["ok"] is False
     assert report["error"]["error_class"] == "provider_discovery_unavailable"

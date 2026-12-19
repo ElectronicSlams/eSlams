@@ -126,7 +126,7 @@ def test_configuration_preflight_and_discovery_are_offline(monkeypatch, capsys):
     monkeypatch.delenv("UPSTAGE_API_KEY", raising=False)
     def forbidden(*args, **kwargs):
         pytest.fail("configuration preflight or unsupported discovery used network")
-    monkeypatch.setattr("httpx.get", forbidden)
+    monkeypatch.setattr("eslams.http_io.bounded_get", forbidden)
     monkeypatch.setattr("eslams.agents.bounded_post", forbidden)
     result = provider_preflight("upstage", "solar-pro4", "tic-tac-toe")
     assert result["ok"] and result["checks"]["adapter_available"]

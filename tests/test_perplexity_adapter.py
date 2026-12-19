@@ -271,7 +271,7 @@ def test_cli_preflight_discovery_and_mocked_live_dispatch(monkeypatch, capsys):
         assert url == "https://api.perplexity.ai/v1/models"
         return httpx.Response(200, json={"data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     args = ["providers", "preflight", "--provider", "perplexity", "--model", MODEL,
             "--arena", "tic-tac-toe"]
     assert main(args) == 0

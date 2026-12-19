@@ -337,7 +337,7 @@ def test_discovery_and_live_preflight_alias_are_keyless_fixtures(monkeypatch, wi
         assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET}"
         return httpx.Response(200, json={"object": "list", "data": [{"id": "grok-4.7"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live("X_AI") == ["grok-4.7"]
     assert main(["providers", "models", "--provider", "x-ai", "--live"]) == 0
     discovered = json.loads(capsys.readouterr().out)
@@ -376,7 +376,7 @@ def test_missing_or_invalid_credentials_do_not_submit(monkeypatch):
 ])
 def test_live_discovery_errors_are_sanitized(monkeypatch, wire, status, body, kind):
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(status, json=body),
+        "eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(status, json=body),
     )
     with pytest.raises(ProviderCallError) as failure:
         provider_models_live("x-ai")

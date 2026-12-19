@@ -71,6 +71,30 @@ def bounded_post(
     timeout: Any,
     data: dict[str, str] | None = None,
 ) -> httpx.Response:
+    return _request(url, headers=headers, json=json, timeout=timeout, data=data)
+
+
+def bounded_get(
+    url: str, *, headers: dict[str, str], params: dict[str, str], timeout: float,
+) -> httpx.Response:
+    """Fetch one model catalogue page within the same limits as an agent response."""
+    try:
+        return _request(url, headers=headers, params=params, json=None, timeout=timeout)
+    except ProtocolError as exc:
+        raise httpx.DecodingError("catalogue response exceeded the transport limits") from exc
+    except TimeoutError as exc:
+        raise httpx.ReadTimeout("model discovery deadline expired") from exc
+
+
+def _request(
+    url: str,
+    *,
+    headers: dict[str, str],
+    json: dict[str, Any] | None,
+    timeout: Any,
+    data: dict[str, str] | None = None,
+    params: dict[str, str] | None = None,
+) -> httpx.Response:
     deadline: float | None
     if isinstance(timeout, TotalTimeout):
         deadline = timeout.deadline
@@ -84,8 +108,9 @@ def bounded_post(
         deadline = min(deadline, action) if deadline is not None else action
     remaining_seconds(deadline)
     observed: list[ResponseObservation] = []
-    coroutine = _bounded_post(
-        url, headers=headers, json=json, timeout=timeout, data=data, _observed=observed,
+    coroutine = _read_response(
+        url, headers=headers, json=json, timeout=timeout, data=data, params=params,
+        _observed=observed,
     )
     try:
         future = asyncio.run_coroutine_threadsafe(coroutine, _network_loop())
@@ -112,13 +137,14 @@ def bounded_post(
         raise
 
 
-async def _bounded_post(
+async def _read_response(
     url: str,
     *,
     headers: dict[str, str],
     json: dict[str, Any] | None,
     timeout: Any,
     data: dict[str, str] | None = None,
+    params: dict[str, str] | None = None,
     _observed: list[ResponseObservation] | None = None,
 ) -> httpx.Response:
     global _NETWORK_CAPACITY
@@ -126,9 +152,13 @@ async def _bounded_post(
         _NETWORK_CAPACITY = asyncio.Semaphore(32)
     async with _NETWORK_CAPACITY:
         request_headers = {**headers, "Accept-Encoding": "identity"}
+        method = "GET" if params is not None else "POST"
+        options: dict[str, Any] = {"params": params} if params is not None else {
+            "json": json, "data": data,
+        }
         async with (
             httpx.AsyncClient(timeout=timeout) as client,
-            client.stream("POST", url, headers=request_headers, json=json, data=data) as response,
+            client.stream(method, url, headers=request_headers, **options) as response,
         ):
             if _observed is not None:
                 allowed = (

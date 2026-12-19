@@ -301,7 +301,7 @@ def test_mocked_live_discovery_and_preflight_use_native_endpoint(alias, transpor
         assert url == longcat.MODELS_ENDPOINT and headers["Authorization"] == f"Bearer {KEY}"
         return httpx.Response(200, json={"object": "list", "data": [{"id": "LongCat-2.5"}]})
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", get)
+    monkeypatch.setattr("eslams.http_io.bounded_get", get)
     assert provider_models_live(alias) == ["LongCat-2.5"]
     data = _wire()
     data["choices"][0]["message"]["content"] = '{"action":0}'
@@ -462,7 +462,7 @@ def test_missing_models_are_rejected_at_construction_and_preflight(alias, model,
     def no_network(*args, **kwargs):
         pytest.fail("invalid configuration must not reach discovery or inference")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", no_network)
+    monkeypatch.setattr("eslams.http_io.bounded_get", no_network)
     monkeypatch.setattr("eslams.agents.bounded_post", no_network)
     with pytest.raises(ValueError, match="explicit provider-native model"):
         ModelProviderAgent(alias, model, longcat.API_KEY_ENV)
@@ -489,7 +489,7 @@ def test_preflight_rejects_unsupported_explicit_controls_even_offline(alias, con
     def no_network(*args, **kwargs):
         pytest.fail("unsupported controls must not reach any transport")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", no_network)
+    monkeypatch.setattr("eslams.http_io.bounded_get", no_network)
     monkeypatch.setattr("eslams.agents.bounded_post", no_network)
     runtime = ProviderRuntimeConfig(**controls)
     for live in (False, True):
@@ -640,7 +640,7 @@ def test_credentials_in_action_content_fail_closed(credential, transport, monkey
 def test_discovery_rejects_credential_echoes(credential, monkeypatch, capsys):
     monkeypatch.setenv(longcat.API_KEY_ENV, KEY)
     _custom_credentials(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": f"model-{credential}"}]},
     ))
     assert main(["providers", "models", "--provider", "longcat", "--live"]) == 1

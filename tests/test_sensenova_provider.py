@@ -473,7 +473,7 @@ def test_discovery_has_no_network_or_credential_echo_path(monkeypatch, wire, cap
     def fail(*args, **kwargs):
         pytest.fail("SenseNova discovery must not read credentials or make a network call")
 
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get", fail)
+    monkeypatch.setattr("eslams.http_io.bounded_get", fail)
     monkeypatch.setattr("eslams.provider_preflight.provider_key", fail)
     assert provider_models_live(provider) is None
     result = provider_models_result(provider)

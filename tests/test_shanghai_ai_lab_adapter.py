@@ -138,7 +138,7 @@ def test_explicit_output_limit_and_deadline_are_forwarded(monkeypatch):
 
 
 def test_configuration_and_mocked_live_preflight_cli(monkeypatch, capsys):
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("undocumented Models API"))
     calls = install(monkeypatch, httpx.Response(200, json=wire()))
     assert provider_models_live("shanghai-ai-lab") is None
@@ -443,7 +443,7 @@ def test_normalized_preflight_spelling_cannot_bypass_model_validation(
     monkeypatch, live, provider, model,
 ):
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("network"))
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("discovery"))
     with pytest.raises(ValueError, match="explicit nonblank"):
         provider_preflight(provider, model, "tic-tac-toe", live=live)
@@ -470,7 +470,7 @@ def test_explicit_budgets_fail_in_normalized_preflight_and_at_transport_boundary
 @pytest.mark.parametrize("mode", ["success", "error"])
 def test_secondary_echoes_do_not_enter_live_preflight_or_discovery(monkeypatch, mode):
     monkeypatch.setenv("ATRIA_API_KEY_SECONDARY", SECONDARY)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("undocumented discovery"))
     assert provider_models_live("shanghai-ai-lab") is None
     response = (httpx.Response(200, json=wire(), headers={"x-request-id": SECONDARY})

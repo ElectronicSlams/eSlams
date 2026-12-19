@@ -162,7 +162,7 @@ def test_explicit_budget_rechecked_if_runtime_changes(monkeypatch, budget):
 @pytest.mark.parametrize("alias", ["liquid", "liquid-ai", " LIQUID_AI "])
 def test_discovery_unavailable_without_transport_or_credential_output(monkeypatch, alias):
     custom_agent(monkeypatch)
-    monkeypatch.setattr("eslams.provider_preflight.httpx.get",
+    monkeypatch.setattr("eslams.http_io.bounded_get",
                         lambda *a, **k: pytest.fail("Liquid discovery is not implemented"))
     result = provider_models_result(alias)
     assert result["models"] == [] and result["ok"] is False

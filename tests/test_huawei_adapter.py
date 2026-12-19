@@ -104,7 +104,9 @@ def test_explicit_controls(monkeypatch, mode, thinking):
 @pytest.mark.parametrize("model", [None, "", " ", "\t", " model "])
 def test_missing_model_is_rejected_everywhere(monkeypatch, model):
     monkeypatch.setenv(API_KEY_ENV, SECRET)
-    monkeypatch.setattr("httpx.get", lambda *a, **k: pytest.fail("blank model discovery"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("blank model discovery"),
+    )
     monkeypatch.setattr("eslams.agents.bounded_post",
                         lambda *a, **k: pytest.fail("blank model inference"))
     with pytest.raises(ValueError, match="model ID"):
@@ -356,7 +358,7 @@ def test_preflight_and_cli_are_offline_by_default(monkeypatch, capsys):
     def unexpected(*a, **k):
         pytest.fail("offline preflight performed network I/O")
 
-    monkeypatch.setattr("httpx.get", unexpected)
+    monkeypatch.setattr("eslams.http_io.bounded_get", unexpected)
     monkeypatch.setattr("eslams.agents.bounded_post", unexpected)
     for model in PANGU_MODELS:
         record = load_provider_registry().resolve("huawei", model)
@@ -376,7 +378,7 @@ def test_explicit_live_preflight_dispatch_uses_only_selected_model(monkeypatch):
         assert kwargs["headers"]["Authorization"] == f"Bearer {SECRET}"
         return httpx.Response(200, json={"object": "list", "data": [{"id": MODEL}]})
 
-    monkeypatch.setattr("httpx.get", models)
+    monkeypatch.setattr("eslams.http_io.bounded_get", models)
     result = provider_preflight("huawei", MODEL, "tic-tac-toe", live=True)
     assert result["ok"]
     assert result["checks"]["usage_extraction"]
@@ -386,7 +388,7 @@ def test_explicit_live_preflight_dispatch_uses_only_selected_model(monkeypatch):
 
 def test_discovery_rejects_credential_echo_in_model_id(monkeypatch):
     monkeypatch.setenv(API_KEY_ENV, SECRET)
-    monkeypatch.setattr("httpx.get", lambda *a, **k: httpx.Response(
+    monkeypatch.setattr("eslams.http_io.bounded_get", lambda *a, **k: httpx.Response(
         200, json={"data": [{"id": SECRET}]},
     ))
     with pytest.raises(ProviderCallError) as raised:
@@ -474,7 +476,9 @@ def test_cli_run_dispatch_writes_secret_free_receipt(monkeypatch, tmp_path, caps
                                     ProviderRuntimeConfig(gemini_thinking_budget=0)])
 def test_preflight_budget_rejection_precedes_all_transport(monkeypatch, provider, runtime):
     monkeypatch.setenv(API_KEY_ENV, SECRET)
-    monkeypatch.setattr("httpx.get", lambda *a, **k: pytest.fail("discovery before validation"))
+    monkeypatch.setattr(
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("discovery before validation"),
+    )
     monkeypatch.setattr("eslams.agents.bounded_post",
                         lambda *a, **k: pytest.fail("inference before validation"))
     with pytest.raises(ValueError, match="budgets"):
@@ -550,7 +554,7 @@ def test_all_configured_credentials_are_excluded_from_public_surfaces(
                                       headers={"x-request-id": echo})
             return httpx.Response(200, json={"data": [{"id": echo}]})
 
-        monkeypatch.setattr("httpx.get", discover)
+        monkeypatch.setattr("eslams.http_io.bounded_get", discover)
         with pytest.raises(ProviderCallError) as raised:
             provider_models_live("huawei")
         public = str(raised.value) + "".join(traceback.format_exception(raised.value))

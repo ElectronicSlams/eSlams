@@ -228,7 +228,7 @@ def test_cli_dispatch_and_keyless_preflight(monkeypatch, capsys):
     assert agent.api_key_env == API_KEY_ENV
     monkeypatch.setattr("eslams.agents.bounded_post", lambda *a, **k: pytest.fail("offline"))
     monkeypatch.setattr(
-        "eslams.provider_preflight.httpx.get", lambda *a, **k: pytest.fail("no Models"),
+        "eslams.http_io.bounded_get", lambda *a, **k: pytest.fail("no Models"),
     )
     assert provider_models_live("contextual-ai") is None
     assert main(["providers", "preflight", "--provider", "contextual-ai", "--model", "v2",
