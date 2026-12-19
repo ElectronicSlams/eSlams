@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import itertools
-import random
 from collections import Counter
 from functools import cache
 from typing import Any
 
-from eslams.arena import Arena, validate_seed
+from eslams.arena import Arena, seeded_random, validate_seed
 from eslams.arenas.card_utils import (
     RANKS,
     SUITS,
@@ -29,7 +28,7 @@ HANABI_RANKS = (1, 2, 3)
 
 class GinRummyArena(Arena):
     id = "gin-rummy"
-    version = "1.0.1"
+    version = "1.0.2"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -159,7 +158,7 @@ class GinRummyArena(Arena):
 
 class EuchreArena(Arena):
     id = "euchre"
-    version = "1.0.1"
+    version = "1.0.2"
     players = PLAYERS
     action_schema = {"type": "string", "description": "call:<suit>, pass, or play:<card>."}
     max_turns = 16
@@ -295,7 +294,7 @@ class EuchreArena(Arena):
 
 class CribbageArena(Arena):
     id = "cribbage"
-    version = "1.1.0"
+    version = "1.1.1"
     players = PLAYERS
     action_schema = {"type": "string", "description": "Discard two cards as discard:<card>,<card>."}
     max_turns = 2
@@ -407,7 +406,7 @@ class CribbageArena(Arena):
 
 class HanabiArena(Arena):
     id = "hanabi"
-    version = "1.1.0"
+    version = "1.1.1"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -611,13 +610,13 @@ def _deck(seed: int) -> list[str]:
 
 def _euchre_deck(seed: int) -> list[str]:
     cards = [f"{rank}{suit}" for suit in SUITS for rank in EUCHRE_RANKS]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 
 def _hanabi_deck(seed: int) -> list[str]:
     cards = [f"{color}{rank}" for color in HANABI_COLORS for rank in HANABI_RANKS for _ in range(2)]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 

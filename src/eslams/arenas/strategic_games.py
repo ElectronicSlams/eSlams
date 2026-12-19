@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import random
 from typing import Any
 
-from eslams.arena import Arena, solo_state, validate_seed
+from eslams.arena import Arena, seeded_random, solo_state, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
 
 class BlackjackArena(Arena):
     id = "blackjack"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -245,7 +244,7 @@ class FirstPriceSealedBidAuctionArena(Arena):
 class GoofspielArena(Arena):
     pending_action_key = "pending_bid"
     id = "goofspiel"
-    version = "1.0.0"
+    version = "1.0.1"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "integer",
@@ -258,7 +257,7 @@ class GoofspielArena(Arena):
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
         prizes = [1, 2, 3, 4, 5]
-        random.Random(seed).shuffle(prizes)
+        seeded_random(seed).shuffle(prizes)
         return self._state(
             turn=0,
             active="player_1",
@@ -380,7 +379,7 @@ class GoofspielArena(Arena):
 
 class LiarsDiceArena(Arena):
     id = "liars-dice"
-    version = "1.0.0"
+    version = "1.0.1"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -391,7 +390,7 @@ class LiarsDiceArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         dice = {
             "player_1": [rng.randint(1, 6) for _ in range(5)],
             "player_2": [rng.randint(1, 6) for _ in range(5)],
@@ -711,7 +710,7 @@ class NegotiationArena(BargainingArena):
 
 def _deck(seed: int) -> list[int]:
     ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 11] * 4
-    rng = random.Random(seed)
+    rng = seeded_random(seed)
     rng.shuffle(ranks)
     return ranks
 

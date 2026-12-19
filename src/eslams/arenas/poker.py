@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import random
 from collections import Counter
 from typing import Any, cast
 
-from eslams.arena import Arena, validate_seed
+from eslams.arena import Arena, seeded_random, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
@@ -17,7 +16,7 @@ SUITS = ("C", "D", "H", "S")
 
 class LeducHoldemArena(Arena):
     id = "leduc-holdem"
-    version = "1.0.1"
+    version = "1.0.2"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -62,7 +61,7 @@ class LeducHoldemArena(Arena):
 
 class LimitTexasHoldemArena(Arena):
     id = "limit-texas-holdem"
-    version = "1.0.1"
+    version = "1.0.2"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -399,13 +398,13 @@ def _to_call(committed: dict[str, int], player_id: str, *, folded: list[str]) ->
 
 def _leduc_deck(seed: int) -> list[str]:
     cards = ["JH", "JS", "QH", "QS", "KH", "KS"]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 
 def _standard_deck(seed: int) -> list[str]:
     cards = [f"{rank}{suit}" for rank in RANKS for suit in SUITS]
-    random.Random(seed).shuffle(cards)
+    seeded_random(seed).shuffle(cards)
     return cards
 
 

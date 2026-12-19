@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-import random
 from typing import Any
 
-from eslams.arena import Arena, solo_state, validate_seed
+from eslams.arena import Arena, seeded_random, solo_state, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
@@ -15,7 +14,7 @@ PLAYERS = ("player_1", "player_2")
 
 class CartPoleArena(Arena):
     id = "cartpole"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -26,7 +25,7 @@ class CartPoleArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         return self._state(
             x=rng.uniform(-0.035, 0.035),
             x_dot=rng.uniform(-0.035, 0.035),
@@ -144,7 +143,7 @@ class CartPoleArena(Arena):
 
 class MountainCarArena(Arena):
     id = "mountain-car"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -155,7 +154,7 @@ class MountainCarArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         return self._state(
             position=-0.55 + rng.uniform(-0.04, 0.04),
             velocity=0.0,
@@ -255,7 +254,7 @@ class MountainCarArena(Arena):
 
 class PaddleBallArena(Arena):
     id = "paddle-ball"
-    version = "1.1.0"
+    version = "1.1.1"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -266,7 +265,7 @@ class PaddleBallArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         return self._state(
             paddle_x=0.5,
             ball={"x": 0.5, "y": 0.75, "vx": rng.choice([-0.028, 0.028]), "vy": -0.04},
@@ -375,7 +374,7 @@ class PaddleBallArena(Arena):
 
 class AlienShooterArena(Arena):
     id = "alien-shooter"
-    version = "1.1.0"
+    version = "1.1.1"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -387,7 +386,7 @@ class AlienShooterArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         aliens = [(x, 5) for x in sorted(rng.sample(range(7), 4))]
         aliens.extend((x, 4) for x in sorted(rng.sample(range(7), 3)))
         return self._state(

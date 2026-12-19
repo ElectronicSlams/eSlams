@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from abc import ABC, abstractmethod
 from dataclasses import replace
 from typing import Any, Protocol
@@ -129,3 +130,16 @@ def validate_seed(seed: int) -> None:
     """Seeds are arbitrary signed integers; booleans and numeric coercions are invalid."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer (not a boolean, float or string)")
+
+
+def seeded_random(seed: int) -> random.Random:
+    """Give signed integer seeds distinct nonnegative inputs to Python's gameplay RNG."""
+    validate_seed(seed)
+    # Leave ordinary nonnegative seeds alone, including full 256-bit values.
+    # Interleave larger positive and negative inputs above that interval.
+    boundary = 1 << 256
+    if seed < 0:
+        seed = boundary + 2 * (-seed - 1)
+    elif seed >= boundary:
+        seed = boundary + 2 * (seed - boundary) + 1
+    return random.Random(seed)

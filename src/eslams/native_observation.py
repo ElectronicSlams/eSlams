@@ -12,22 +12,22 @@ from eslams.state import ArenaState
 _SEAT_FIELDS = {
     "rock-paper-scissors": ("1.0.0", "round revealed_actions"),
     "prisoners-dilemma": ("1.0.1", "payoff_matrix revealed_actions"),
-    "blackjack": ("1.0.1", "player_hand dealer_upcard player_total"),
-    "shedding-card-game": ("1.0.1", "hand discard deck_count hand_counts"),
-    "crazy-eights": ("1.0.1", "hand discard deck_count hand_counts"),
-    "gin-rummy": ("1.0.1", "hand phase discard_top deck_count hand_counts own_deadwood"),
-    "hearts": ("1.0.1", "hand hand_counts current_trick trick_history"),
-    "spades": ("1.0.1", "hand hand_counts current_trick trick_history"),
-    "euchre": ("1.0.1", "hand hand_counts phase trump upcard current_trick tricks"),
-    "cribbage": ("1.1.0", "hand starter dealer discard_counts"),
-    "hanabi": ("1.1.0", "own_hand_size own_hints visible_partner_hand partner "
+    "blackjack": ("1.0.2", "player_hand dealer_upcard player_total"),
+    "shedding-card-game": ("1.0.2", "hand discard deck_count hand_counts"),
+    "crazy-eights": ("1.0.2", "hand discard deck_count hand_counts"),
+    "gin-rummy": ("1.0.2", "hand phase discard_top deck_count hand_counts own_deadwood"),
+    "hearts": ("1.0.2", "hand hand_counts current_trick trick_history"),
+    "spades": ("1.0.2", "hand hand_counts current_trick trick_history"),
+    "euchre": ("1.0.2", "hand hand_counts phase trump upcard current_trick tricks"),
+    "cribbage": ("1.1.1", "hand starter dealer discard_counts"),
+    "hanabi": ("1.1.1", "own_hand_size own_hints visible_partner_hand partner "
                "fireworks discard clues lives"),
-    "mahjong": ("1.0.0", "hand wall_count discard_pile hand_counts"),
-    "dou-dizhu": ("1.0.0", "role hand hand_counts last_play passes"),
-    "bridge": ("1.0.0", "partnership hand contract declarer current_trick trick_history "
+    "mahjong": ("1.0.1", "hand wall_count discard_pile hand_counts"),
+    "dou-dizhu": ("1.0.1", "role hand hand_counts last_play passes"),
+    "bridge": ("1.0.1", "partnership hand contract declarer current_trick trick_history "
                "tricks hand_counts"),
-    "goofspiel": ("1.0.0", "current_prize remaining_hand round_history"),
-    "liars-dice": ("1.0.0", "your_dice dice_per_player current_bid bid_history"),
+    "goofspiel": ("1.0.1", "current_prize remaining_hand round_history"),
+    "liars-dice": ("1.0.1", "your_dice dice_per_player current_bid bid_history"),
     "bargaining": ("1.0.1", "private_reserve_share last_offer transcript"),
     "negotiation": ("1.1.0", "private_reserve_share last_offer transcript"),
     "first-price-sealed-bid-auction": ("2.0.0-native", "item private_value"),
@@ -41,7 +41,7 @@ def seat_facts(rules: Arena, state: ArenaState, position: str) -> str:
     if state.terminal or position != state.active_player:
         raise ValueError("only the active seat receives game facts")
     if rules.id in POKER:
-        version, fields = "1.0.1", "street board pot hole"
+        version, fields = "1.0.2", "street board pot hole"
     else:
         version, fields = _SEAT_FIELDS[rules.id]
     if rules.version != version:
