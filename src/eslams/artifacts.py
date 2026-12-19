@@ -15,7 +15,7 @@ import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -24,6 +24,13 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from eslams.artifact_snapshot import (
+    ArtifactSnapshot,
+    ArtifactSource,
+    SnapshotError,
+    copy_archive,
+    copy_expanded,
+)
 from eslams.contracts.artifact import (
     VALIDATION_PROFILES,
     PublicArtifactManifest,
@@ -750,20 +757,35 @@ def expanded_artifact_path(path: Path) -> Path:
     return archive_artifact_path(path).with_suffix(".eslams.d")
 
 
-@contextmanager
-def open_artifact(path: Path) -> Iterator[Path]:
-    """Materialize an artifact archive or directory for read-only inspection."""
-
-    artifact_dir, cleanup = _materialize(path)
+def _remove_snapshot(stage: Path) -> None:
     try:
-        _artifact_file_paths(artifact_dir)
-        yield artifact_dir
+        shutil.rmtree(stage)
+    except OSError as exc:
+        raise OSError(exc.errno, "cannot remove private artifact snapshot", str(stage)) from exc
+
+
+@contextmanager
+def artifact_snapshot(path: ArtifactSource) -> Iterator[ArtifactSnapshot]:
+    """Keep a single captured input for all projections in one operation."""
+    if isinstance(path, ArtifactSnapshot):
+        yield path
+        return
+    snapshot = _materialize(path)
+    try:
+        yield snapshot
     finally:
-        if cleanup:
-            shutil.rmtree(artifact_dir, ignore_errors=True)
+        _remove_snapshot(snapshot.root.parent)
 
 
-def read_member(path: Path, member: str) -> bytes:
+@contextmanager
+def open_artifact(path: ArtifactSource) -> Iterator[Path]:
+    """Yield a private, temporary read-only view of a directory or archive."""
+    with artifact_snapshot(path) as snapshot:
+        _artifact_file_paths(snapshot.root)
+        yield snapshot.root
+
+
+def read_member(path: ArtifactSource, member: str) -> bytes:
     """Read a member from an expanded or archived artifact."""
 
     with open_artifact(path) as root:
@@ -773,11 +795,11 @@ def read_member(path: Path, member: str) -> bytes:
         return target.read_bytes()
 
 
-def extract_validation_summary(path: Path) -> dict[str, Any] | None:
+def extract_validation_summary(path: ArtifactSource) -> dict[str, Any] | None:
     return _extract_json_member(path, "validation/validation_summary.json")
 
 
-def extract_provider_usage(path: Path) -> dict[str, Any]:
+def extract_provider_usage(path: ArtifactSource) -> dict[str, Any]:
     rows = _extract_jsonl_member(path, "receipts/provider_receipts.jsonl")
     totals = {
         "input_tokens": 0,
@@ -805,7 +827,7 @@ def extract_provider_usage(path: Path) -> dict[str, Any]:
     }
 
 
-def extract_public_manifest(path: Path) -> dict[str, Any] | None:
+def extract_public_manifest(path: ArtifactSource) -> dict[str, Any] | None:
     return _extract_json_member(path, "public/public_manifest.json")
 
 
@@ -815,28 +837,29 @@ class ArtifactValidator:
 
     def validate_report(
         self,
-        path: Path,
+        path: ArtifactSource,
         *,
         profile: str = "runner_bundle",
     ) -> ArtifactValidationReport:
-        artifact_dir, cleanup = _materialize(path)
         try:
-            try:
-                _artifact_file_paths(artifact_dir)
-            except ValueError as exc:
-                return ArtifactValidationReport(
-                    errors=[str(exc)], profile=profile, artifact=str(path),
-                    signature=SignatureValidationStatus(status="not_checked"),
-                    deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
-                    scoring_eligible=False, per_case_run_valid=False,
-                    per_case_scoring_eligible=False, proof_row_publication_eligible=False,
-                    aggregate_leaderboard_eligible=False,
-                )
-            normalized_profile = _normalize_validation_profile(profile, artifact_dir)
-            return self._validate_dir(artifact_dir, normalized_profile, path.resolve())
-        finally:
-            if cleanup:
-                shutil.rmtree(artifact_dir, ignore_errors=True)
+            with artifact_snapshot(path) as snapshot:
+                try:
+                    _artifact_file_paths(snapshot.root)
+                except ValueError as exc:
+                    raise SnapshotError(str(exc)) from exc
+                normalized = _normalize_validation_profile(profile, snapshot.root)
+                report = self._validate_dir(snapshot.root, normalized, snapshot.source)
+                return replace(report, artifact=str(snapshot.original))
+        except SnapshotError as exc:
+            original = path.original if isinstance(path, ArtifactSnapshot) else path
+            return ArtifactValidationReport(
+                errors=[str(exc)], profile=profile, artifact=str(original),
+                signature=SignatureValidationStatus(status="not_checked"),
+                deterministic_replay=DeterministicReplayValidationStatus(status="not_checked"),
+                scoring_eligible=False, per_case_run_valid=False,
+                per_case_scoring_eligible=False, proof_row_publication_eligible=False,
+                aggregate_leaderboard_eligible=False,
+            )
 
     def _validate_dir(
         self,
@@ -1371,7 +1394,7 @@ def _read_public_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
+def _extract_json_member(path: ArtifactSource, member: str) -> dict[str, Any] | None:
     try:
         payload = json.loads(read_member(path, member).decode("utf-8"))
     except (OSError, KeyError, json.JSONDecodeError):
@@ -1379,7 +1402,7 @@ def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _extract_jsonl_member(path: Path, member: str) -> list[dict[str, Any]]:
+def _extract_jsonl_member(path: ArtifactSource, member: str) -> list[dict[str, Any]]:
     try:
         lines = read_member(path, member).decode("utf-8").splitlines()
     except (OSError, KeyError):
@@ -2566,18 +2589,28 @@ def _confine_artifact_member(artifact_dir: Path, rel: str) -> tuple[Path | None,
     return current, None
 
 
-def _materialize(path: Path) -> tuple[Path, bool]:
-    path = path.resolve()
-    if path.is_dir():
-        return path, False
-    if not path.is_file():
-        raise FileNotFoundError(path)
-    if zipfile.is_zipfile(path):
-        tmp = Path(tempfile.mkdtemp(prefix=f"{path.stem}.validate."))
-        try:
-            extract_archive(path, tmp)
-        except BaseException:
-            shutil.rmtree(tmp)
-            raise
-        return tmp, True
-    raise ValueError(f"not an artifact directory or ZIP archive: {path}")
+def _materialize(path: Path) -> ArtifactSnapshot:
+    original = path.resolve(strict=True)
+    expanded = original.is_dir()
+    if not expanded and not original.is_file():
+        raise ValueError("artifact input must be a directory or regular file")
+    stage = Path(tempfile.mkdtemp(prefix=".eslams-validate-"))
+    try:
+        root = stage / "content"
+        root.mkdir(mode=0o700)
+        if expanded:
+            if stage.resolve().is_relative_to(original):
+                raise SnapshotError("artifact input must be separate from temporary storage")
+            copy_expanded(original, root)
+            return ArtifactSnapshot(original, root, root)
+        archive = stage / "source.eslams"
+        copy_archive(original, archive)
+        # Opening explicitly preserves resource errors otherwise hidden by is_zipfile.
+        with archive.open("rb") as stream:
+            if not zipfile.is_zipfile(stream):
+                raise ValueError(f"not an artifact directory or ZIP archive: {path}")
+        extract_archive(archive, root)
+        return ArtifactSnapshot(original, root, archive)
+    except BaseException:
+        _remove_snapshot(stage)
+        raise
