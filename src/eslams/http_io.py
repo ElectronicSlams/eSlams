@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -32,6 +33,19 @@ class TotalTimeout(httpx.Timeout):
 _LOOP_LOCK = threading.Lock()
 _NETWORK_LOOP: asyncio.AbstractEventLoop | None = None
 _NETWORK_CAPACITY: asyncio.Semaphore | None = None
+
+
+def _after_fork() -> None:
+    # The parent's background thread no longer exists. Never wait on a
+    # potentially held parent lock or submit work to its event loop.
+    global _LOOP_LOCK, _NETWORK_LOOP, _NETWORK_CAPACITY
+    _LOOP_LOCK = threading.Lock()
+    _NETWORK_LOOP = None
+    _NETWORK_CAPACITY = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
 
 
 @dataclass(frozen=True)

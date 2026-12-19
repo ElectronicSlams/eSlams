@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -23,6 +24,17 @@ _CANCELLATION: ContextVar[threading.Event | None] = ContextVar("eslams_cancellat
 _CALL_LOCK = threading.Lock()
 _CALLS: dict[int, Any] = {}
 _CALL_CAPACITY = threading.BoundedSemaphore(32)
+
+
+def _after_fork() -> None:
+    global _CALL_LOCK, _CALLS, _CALL_CAPACITY
+    _CALL_LOCK = threading.Lock()
+    _CALLS = {}
+    _CALL_CAPACITY = threading.BoundedSemaphore(32)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
 
 
 def current_receipt_invocation() -> object | None:
