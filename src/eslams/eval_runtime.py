@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 from eslams.contracts.versions import (
     EVAL_PROGRESS_SCHEMA_VERSION,
@@ -33,9 +34,9 @@ class ResumeInvariant:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "case_id": self.case_id,
+            "case_id": normalize("NFC", self.case_id),
             "artifact_digest": self.artifact_digest,
-            "model_id": self.model_id,
+            "model_id": normalize("NFC", self.model_id),
             "suite_fingerprint": self.suite_fingerprint,
             "runner_version": self.runner_version,
             "plan_hash": self.plan_hash,
