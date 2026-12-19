@@ -15,7 +15,7 @@ KINGS = {"player_1": "R", "player_2": "B"}
 
 class CheckersArena(Arena):
     id = "checkers"
-    version = "1.0.0"
+    version = "1.1.0"
     players = ("player_1", "player_2")
     action_schema = {
         "type": "string",
@@ -100,12 +100,14 @@ class CheckersArena(Arena):
         outcome: dict[str, Any] | None,
         forced_piece: tuple[int, int] | None,
     ) -> ArenaState:
-        if outcome is None and turn >= self.max_turns:
-            outcome = _material_outcome(board, "max_turns")
         terminal = outcome is not None
         legal = [] if terminal else _legal_moves(board, active, forced_piece)
         if outcome is None and not legal:
             outcome = {"winner": _other(active), "reason": "no_legal_moves"}
+            terminal = True
+            forced_piece = None
+        elif outcome is None and turn >= self.max_turns:
+            outcome = {"winner": None, "reason": "max_turns"}
             terminal = True
             forced_piece = None
         return ArenaState(
@@ -211,32 +213,10 @@ def _terminal_outcome_after_move(
     return None
 
 
-def _material_outcome(board: list[list[str | None]], reason: str) -> dict[str, Any]:
-    material = _material(board)
-    winner = None
-    if material["player_1"] > material["player_2"]:
-        winner = "player_1"
-    elif material["player_2"] > material["player_1"]:
-        winner = "player_2"
-    return {"winner": winner, "reason": reason, "material": material}
-
-
 def _counts(board: list[list[str | None]]) -> dict[str, int]:
     return {
         "player_1": sum(cell in {"r", "R"} for row in board for cell in row),
         "player_2": sum(cell in {"b", "B"} for row in board for cell in row),
-    }
-
-
-def _material(board: list[list[str | None]]) -> dict[str, int]:
-    values = {"r": 1, "R": 2, "b": 1, "B": 2}
-    return {
-        "player_1": sum(
-            values.get(cell or "", 0) for row in board for cell in row if cell in {"r", "R"}
-        ),
-        "player_2": sum(
-            values.get(cell or "", 0) for row in board for cell in row if cell in {"b", "B"}
-        ),
     }
 
 

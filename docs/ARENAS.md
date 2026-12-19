@@ -127,6 +127,15 @@ inside the trusted runner, obtainable from the server-side state. Public views
 omit legal action lists. Pending sealed actions and their explanations remain
 hidden until the arena reveal phase.
 
+## Compact board game limits
+
+Checkers, Shogi and Xiangqi 1.1.0 draw if play remains live after 200,
+320 and 240 actions respectively. A legal win on the last action takes
+precedence. Remaining material does not decide the result. Backgammon
+1.2.0 counts passes toward its 160-action limit and draws if neither side
+has borne off all five checkers. These compact episode draws score 0.5
+for each seat.
+
 ## Compact Hanabi cooperative rules
 
 Hanabi 1.1.0 uses two colors, three ranks and four copies of each card, with two

@@ -6,7 +6,7 @@
     },
     "backgammon": {
       "sha256": "e8197c216163974696525b6b764cca1e61550dffc08eff1dc9e2cd0b191fdc20",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     "bargaining": {
       "sha256": "56eeffc97e1c2c90c5fbb22dabb601884bfac776c30744986e6f970bbe95b6c4",
@@ -42,7 +42,7 @@
     },
     "checkers": {
       "sha256": "ff084672ab128be167b83aad680fd3cb6a280ae42c3bf5f65c6d1473f7c37374",
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     "chess": {
       "sha256": "6e09674a060778693d8749873a65f1574c64ba7ff00ae73184470c2137fb730c",
@@ -177,8 +177,8 @@
       "version": "1.0.1"
     },
     "shogi": {
-      "sha256": "94aaa5b4d4a16420455756c5e8ed127222c744ac07b18d9bba9cdb88453f392c",
-      "version": "1.0.1"
+      "sha256": "d6a3d8e314442ad612eb7f653ac5953ebf6dbb86dae5b5c6a56d24bbb5506e73",
+      "version": "1.1.0"
     },
     "spades": {
       "sha256": "67af7db782271b568b891a14fa91ff0b7cc779791f13c95716314602c5fbbd2d",
@@ -197,8 +197,8 @@
       "version": "1.1.0"
     },
     "xiangqi": {
-      "sha256": "cbb8387242fabd0796f49fad88ad0be781af26ad2b8c6720c9822239f727ac77",
-      "version": "1.0.1"
+      "sha256": "acfb2d44e1307a7ad0a48d2fd57658c1c92b6667d6dffdb8270125468f840fd6",
+      "version": "1.1.0"
     }
   },
   "float_decimal_places": 10,
