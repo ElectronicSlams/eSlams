@@ -741,7 +741,10 @@ def provider_models_live(provider: str) -> list[str] | None:
     cursors: set[str] = set()
     for _ in range(20):
         try:
-            response = httpx.get(endpoint, headers=headers, params=dict(params), timeout=20.0)
+            response = httpx.get(
+                endpoint, headers=headers, params=dict(params), timeout=20.0,
+                trust_env=False, follow_redirects=False,
+            )
         except httpx.TimeoutException:
             raise ProviderCallError(
                 "model discovery timed out", error_kind="provider_timeout", provider=provider,
@@ -755,6 +758,7 @@ def provider_models_live(provider: str) -> list[str] | None:
         if response.is_error:
             code = response.status_code
             kind = (
+                "gateway_auth_failed" if code == 407 else
                 "provider_auth_failed" if code in {401, 403} else
                 "provider_rate_limited" if code == 429 else
                 "provider_unavailable" if code >= 500 else "provider_request_rejected"

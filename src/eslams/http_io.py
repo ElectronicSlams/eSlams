@@ -127,7 +127,9 @@ async def _bounded_post(
     async with _NETWORK_CAPACITY:
         request_headers = {**headers, "Accept-Encoding": "identity"}
         async with (
-            httpx.AsyncClient(timeout=timeout) as client,
+            httpx.AsyncClient(
+                timeout=timeout, trust_env=False, follow_redirects=False,
+            ) as client,
             client.stream("POST", url, headers=request_headers, json=json, data=data) as response,
         ):
             if _observed is not None:

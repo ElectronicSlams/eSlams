@@ -140,6 +140,22 @@ class ProviderCallError(AgentError):
         super().__init__(_redact_sensitive_text(message))
 
 
+def _proxy_failure(
+    provider: str | None, model: str | None, exc: httpx.ProxyError | None = None,
+) -> ProviderCallError:
+    # HTTP CONNECT failures can carry just a status line. Keep the known code,
+    # and never pass transport-supplied text or proxy identity to a caller.
+    if exc is None or re.match(r"407(?:\s|$)", str(exc)):
+        return ProviderCallError(
+            "HTTP proxy authentication required", status_code=407, error_kind="gateway_auth_failed",
+            provider=provider, model=model,
+        )
+    return ProviderCallError(
+        "HTTP proxy transport failed", error_kind="provider_transport_error",
+        provider=provider, model=model,
+    )
+
+
 _PROVIDER_CONTROL_LOCK = threading.Lock()
 _PROVIDER_SEMAPHORES: dict[tuple[str, int], threading.BoundedSemaphore] = {}
 _PROVIDER_RATE_RESERVATIONS: dict[str, float] = {}
@@ -249,7 +265,11 @@ class HttpAgent:
             )
             response.raise_for_status()
             payload = response.json()
+        except httpx.ProxyError as exc:
+            raise _proxy_failure(self.provider, self.model, exc) from None
         except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 407:
+                raise _proxy_failure(self.provider, self.model) from None
             # Body bytes are already bounded by bounded_post. Receipt custody
             # is independent of whether this failed callback returns an action.
             try:
@@ -831,6 +851,8 @@ class ModelProviderAgent:
                             attempt_kind=("action_repair" if parse_attempt else "primary"),
                         )
                     )
+                    if exc.status_code == 407 and exc.error_kind == "gateway_auth_failed":
+                        failure_receipt["usage_unavailable_reason"] = "proxy_auth_failed"
                     self._remember_receipt(
                         _attempt_receipt(
                             failure_receipt,
@@ -1660,6 +1682,8 @@ def _post_json(
                 exc, "provider_timeout", provider, model, runtime_config,
             )
             raise TimeoutError("provider timed out") from exc
+        except httpx.ProxyError as exc:
+            raise _proxy_failure(provider, model, exc) from None
         except httpx.HTTPError as exc:
             _raise_observed_transport_failure(
                 exc, "provider_transport_error", provider, model, runtime_config,
@@ -1670,6 +1694,8 @@ def _post_json(
                 provider=provider,
                 model=model,
             ) from exc
+    if response.status_code == 407:
+        raise _proxy_failure(provider, model)
     if response_handler is not None:
         response_handler(response)
     if response.status_code >= 400 and handle_http_errors:
@@ -1892,6 +1918,8 @@ def _raise_observed_transport_failure(
 
 
 def _provider_error_kind(status_code: int | None) -> str:
+    if status_code == 407:
+        return "gateway_auth_failed"
     if status_code == 401:
         return "provider_auth_failed"
     if status_code == 403:

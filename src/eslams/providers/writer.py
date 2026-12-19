@@ -100,7 +100,8 @@ def models_live() -> list[str]:
     failure_kind = "provider_transport_error"
     try:
         response = httpx.get(MODELS_ENDPOINT, headers={"Accept": "application/json",
-            "Authorization": f"Bearer {key}"}, params={}, timeout=20.0)
+            "Authorization": f"Bearer {key}"}, params={}, timeout=20.0,
+            trust_env=False, follow_redirects=False)
     except httpx.TimeoutException:
         failure_kind = "provider_timeout"
     except httpx.HTTPError:
@@ -110,7 +111,8 @@ def models_live() -> list[str]:
             error_kind=failure_kind, provider=PROVIDER_ID)
     if response.is_error:
         status = response.status_code
-        kind = ("provider_auth_failed" if status in {401, 403} else
+        kind = ("gateway_auth_failed" if status == 407 else
+                "provider_auth_failed" if status in {401, 403} else
                 "provider_rate_limited" if status == 429 else
                 "provider_unavailable" if status >= 500 else "provider_request_rejected")
         raise ProviderCallError(f"Writer model discovery returned HTTP {status}",
