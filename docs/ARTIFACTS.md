@@ -500,4 +500,7 @@ worker callbacks per process. Provider/HTTP adapters cooperate by cancelling
 network requests at the deadline. Run untrusted callbacks requiring hard
 termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
-calls retain signal interruption; the timeout contract also applies without it.
+calls use signal interruption if the real-time interval timer is idle. An active
+host or outer action timer stays installed with its original schedule. In that
+case Core runs the callback under the bounded worker policy and respects the
+earliest enclosing action deadline.

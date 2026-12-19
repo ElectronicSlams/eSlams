@@ -1463,6 +1463,9 @@ def _alarm_supported() -> bool:
         and all(getattr(signal, name, None) is not None for name in (
             "SIGALRM", "ITIMER_REAL", "getitimer", "setitimer",
         ))
+        # Leave an embedding host's timer (or an outer action) running on
+        # its own clock. Existing worker deadlines inherit the earlier limit.
+        and signal.getitimer(signal.ITIMER_REAL)[0] == 0
     )
 
 
@@ -1485,21 +1488,25 @@ def _agent_time_limit(time_budget_ms: int | None) -> Iterator[None]:
         yield
         return
 
+    if get_timer(real_timer)[0] > 0:
+        yield
+        return
     previous_handler = signal.getsignal(alarm_signal)
-    previous_timer = get_timer(real_timer)
 
     def _raise_timeout(_signum: int, _frame: Any) -> None:
         raise TimeoutError(f"agent exceeded time budget of {time_budget_ms}ms")
 
     signal.signal(alarm_signal, _raise_timeout)
-    set_timer(real_timer, max(time_budget_ms / 1000, 0.001))
     try:
+        seconds = remaining_seconds(current_deadline())
+        interval = time_budget_ms / 1000
+        if seconds is not None:
+            interval = min(interval, seconds)
+        set_timer(real_timer, max(interval, 0.000001))
         yield
     finally:
         set_timer(real_timer, 0)
         signal.signal(alarm_signal, previous_handler)
-        if previous_timer[0] > 0:
-            set_timer(real_timer, previous_timer[0], previous_timer[1])
 
 
 def _trace_event(
