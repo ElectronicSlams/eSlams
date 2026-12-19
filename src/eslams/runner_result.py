@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from eslams.artifacts import ArtifactValidator, read_member
+from eslams.artifact_snapshot import ArtifactSource
+from eslams.artifacts import ArtifactValidator, artifact_snapshot, read_member
 from eslams.contracts.runner_job import RunnerJobResult, validate_runner_job_result
 
 
@@ -16,8 +17,9 @@ def runner_job_result_from_artifact(
     artifact_uri: str,
     job_id: str,
 ) -> RunnerJobResult:
-    report = ArtifactValidator().validate_report(artifact_path, profile="auto")
-    manifest = _read_manifest(artifact_path)
+    with artifact_snapshot(artifact_path) as view:
+        report = ArtifactValidator().validate_report(view, profile="auto")
+        manifest = _read_manifest(view)
     scoring_eligible = report.valid and report.per_case_scoring_eligible is True
     failure_category = None
     retry_recommendation = None
@@ -51,7 +53,7 @@ def runner_job_result_from_artifact(
     return result
 
 
-def _read_manifest(artifact_path: Path) -> dict[str, Any]:
+def _read_manifest(artifact_path: ArtifactSource) -> dict[str, Any]:
     try:
         value = json.loads(read_member(artifact_path, "manifest.json").decode("utf-8"))
     except (OSError, KeyError, json.JSONDecodeError):

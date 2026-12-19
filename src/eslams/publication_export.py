@@ -7,9 +7,9 @@ import math
 from pathlib import Path
 from typing import Any
 
-from eslams.artifact_inputs import artifact_inputs
+from eslams.artifact_inputs import select_artifacts
+from eslams.artifact_snapshot import ArtifactSource
 from eslams.artifacts import (
-    ArtifactValidator,
     extract_provider_usage,
     extract_public_manifest,
     read_member,
@@ -69,7 +69,7 @@ def _export_publication_bundle(
         valid = ", ".join(PUBLICATION_KINDS)
         raise ValueError(f"publication kind must be one of: {valid}")
 
-    artifacts = artifact_inputs(directory=artifacts_dir, artifact=artifact)
+    artifacts = select_artifacts(directory=artifacts_dir, artifact=artifact)
     plan_payload = _read_plan(plan_path)
     plan_hash = _plan_hash(plan_payload)
     suite_fingerprint = (
@@ -90,52 +90,52 @@ def _export_publication_bundle(
         "total_tokens": 0,
     }
 
-    for index, artifact_path in enumerate(artifacts):
-        validation = ArtifactValidator().validate_report(artifact_path, profile="auto")
-        identity = str(validation.artifact_id).removeprefix("sha256:")
-        public_dir = output_dir / "public_replays" / f"{index:05d}_{identity}"
-        export_public_replay(artifact_path, public_dir)
-        public_manifest = extract_public_manifest(artifact_path)
-        if public_manifest:
-            public_manifest_rows.append(public_manifest)
-        summary = _read_optional_json(artifact_path, "public/public_result_summary.json")
-        if summary:
-            leaderboard_rows.append(
+    for index, selection in enumerate(artifacts):
+        with selection.open() as (artifact_path, validation):
+            identity = str(validation.artifact_id).removeprefix("sha256:")
+            public_dir = output_dir / "public_replays" / f"{index:05d}_{identity}"
+            export_public_replay(artifact_path, public_dir)
+            public_manifest = extract_public_manifest(artifact_path)
+            if public_manifest:
+                public_manifest_rows.append(public_manifest)
+            summary = _read_optional_json(artifact_path, "public/public_result_summary.json")
+            if summary:
+                leaderboard_rows.append(
+                    {
+                        "run_id": summary.get("run_id"),
+                        "arena_id": summary.get("arena_id"),
+                        "winner": summary.get("winner"),
+                        "valid_for_scoring": summary.get("valid_for_scoring"),
+                        "per_case_run_valid": summary.get("per_case_run_valid"),
+                        "per_case_scoring_eligible": summary.get("per_case_scoring_eligible"),
+                        "aggregate_leaderboard_eligible": False,
+                        "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
+                        "source": "artifact_public_summary",
+                        "proof_row": False,
+                    }
+                )
+            usage = extract_provider_usage(artifact_path)["usage"]
+            all_receipts.extend(_provider_receipts(artifact_path))
+            for key in aggregate_usage:
+                value = usage.get(key)
+                if isinstance(value, int):
+                    aggregate_usage[key] += value
+            proof_rows.append(
                 {
-                    "run_id": summary.get("run_id"),
-                    "arena_id": summary.get("arena_id"),
-                    "winner": summary.get("winner"),
-                    "valid_for_scoring": summary.get("valid_for_scoring"),
-                    "per_case_run_valid": summary.get("per_case_run_valid"),
-                    "per_case_scoring_eligible": summary.get("per_case_scoring_eligible"),
+                    "artifact": validation.artifact_id,
+                    "artifact_id": validation.artifact_id,
+                    "run_id": validation.run_id,
+                    "validation_status": "valid" if validation.valid else "invalid",
+                    "per_case_run_valid": validation.per_case_run_valid,
+                    "per_case_scoring_eligible": validation.per_case_scoring_eligible,
+                    "proof_row_publication_eligible": validation.proof_row_publication_eligible,
                     "aggregate_leaderboard_eligible": False,
                     "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
-                    "source": "artifact_public_summary",
-                    "proof_row": False,
+                    "public_replay_path": public_dir.relative_to(output_dir).as_posix(),
+                    "evidence_row": True,
+                    "leaderboard_predicate": False,
                 }
             )
-        usage = extract_provider_usage(artifact_path)["usage"]
-        all_receipts.extend(_provider_receipts(artifact_path))
-        for key in aggregate_usage:
-            value = usage.get(key)
-            if isinstance(value, int):
-                aggregate_usage[key] += value
-        proof_rows.append(
-            {
-                "artifact": validation.artifact_id,
-                "artifact_id": validation.artifact_id,
-                "run_id": validation.run_id,
-                "validation_status": "valid" if validation.valid else "invalid",
-                "per_case_run_valid": validation.per_case_run_valid,
-                "per_case_scoring_eligible": validation.per_case_scoring_eligible,
-                "proof_row_publication_eligible": validation.proof_row_publication_eligible,
-                "aggregate_leaderboard_eligible": False,
-                "aggregate_ineligibility_reason": "publication_bundle_evidence_only",
-                "public_replay_path": public_dir.relative_to(output_dir).as_posix(),
-                "evidence_row": True,
-                "leaderboard_predicate": False,
-            }
-        )
 
     provider_model_rows = _provider_model_rows(all_receipts)
     _write_jsonl(output_dir / "public_manifest.jsonl", public_manifest_rows)
@@ -342,7 +342,7 @@ def _plan_hash(plan_payload: dict[str, Any] | None) -> str | None:
     return value if isinstance(value, str) else sha256_json(plan_payload)
 
 
-def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | None:
+def _read_optional_json(artifact_path: ArtifactSource, member: str) -> dict[str, Any] | None:
     try:
         value = json.loads(read_member(artifact_path, member).decode("utf-8"))
     except (OSError, KeyError, json.JSONDecodeError):
@@ -486,7 +486,7 @@ def _validate_aggregate_usage(payload: dict[str, Any], errors: list[str]) -> Non
         errors.append("aggregate_usage.json pricing.source is required when pricing is available")
 
 
-def _provider_receipts(artifact: Path) -> list[dict[str, Any]]:
+def _provider_receipts(artifact: ArtifactSource) -> list[dict[str, Any]]:
     try:
         text = read_member(artifact, "receipts/provider_receipts.jsonl").decode("utf-8")
     except (OSError, KeyError):

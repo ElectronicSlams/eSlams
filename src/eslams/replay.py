@@ -16,13 +16,14 @@ def render_replay_html(
     diagnostic: bool = False,
 ) -> Path:
     # Local import avoids the pre-manifest writer's circular dependency.
-    from eslams.artifacts import ArtifactValidator, open_artifact
+    from eslams.artifacts import ArtifactValidator, artifact_snapshot
 
     artifact_path = artifact_path.resolve()
     name = artifact_path.name.removesuffix(".eslams.d").removesuffix(".eslams")
     output = output_path or artifact_path.with_name(f"{name}.replay.html")
-    with open_artifact(artifact_path) as root:
-        report = ArtifactValidator().validate_report(root, profile="auto")
+    with artifact_snapshot(artifact_path) as view:
+        root = view.root
+        report = ArtifactValidator().validate_report(view, profile="auto")
         if not report.valid and not diagnostic:
             raise ValueError("artifact failed validation: " + "; ".join(report.errors))
         if diagnostic:
