@@ -48,7 +48,7 @@ from eslams.policy import policy_key, policy_label
 from eslams.provider_exchanges import MEMBER as PROVIDER_EXCHANGES
 from eslams.replay import _write_artifact_replay
 from eslams.replay_projection import display_frame_rows
-from eslams.zip_extract import extract_archive, portable_member_path
+from eslams.zip_extract import DEFAULT_ARCHIVE_LIMITS, extract_archive, portable_member_path
 
 ARTIFACT_VERSION = "eslams-artifact-v1"
 RUNNER_SIGNATURE_VERSION = "eslams-runner-signature-v2"
@@ -993,21 +993,37 @@ def _normalize_validation_profile(profile: str, artifact_dir: Path) -> str:
     return normalized
 
 
+def _check_file_entry(
+    path: Path, entry: dict[str, Any], errors: list[str], *, unhashed: bool = False
+) -> None:
+    """Both tables describe exact bytes, even for files outside artifact_id."""
+    label = ("unhashed file " if unhashed else "") + entry["path"]
+    byte_count = entry.get("bytes")
+    if type(byte_count) is not int or byte_count < 0 or byte_count != path.stat().st_size:
+        errors.append(f"byte count mismatch for {label}")
+    digest = entry.get("sha256")
+    if not isinstance(digest, str) or digest != sha256_file(path):
+        errors.append(f"hash mismatch for {label}")
+
+
 def _validate_file_table(
     artifact_dir: Path,
     manifest: dict[str, Any],
     file_entries: list[Any],
 ) -> list[str]:
     errors: list[str] = []
+    if len(file_entries) > DEFAULT_ARCHIVE_LIMITS.members:
+        return ["manifest.files exceeds the member-count limit"]
     valid_entries: list[dict[str, Any]] = []
     listed_paths: set[str] = set()
     for entry in file_entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
             errors.append("manifest.files contains invalid entry")
             continue
-        valid_entries.append(entry)
         if entry["path"] in listed_paths:
             errors.append(f"duplicate manifest path: {entry['path']}")
+            continue
+        valid_entries.append(entry)
         listed_paths.add(entry["path"])
         file_path, path_error = _confine_artifact_member(artifact_dir, entry["path"])
         if path_error is not None:
@@ -1016,21 +1032,26 @@ def _validate_file_table(
         if file_path is None or not file_path.is_file():
             errors.append(f"manifest file missing on disk: {entry['path']}")
             continue
-        expected = entry.get("sha256")
-        actual = sha256_file(file_path)
-        if expected != actual:
-            errors.append(f"hash mismatch for {entry['path']}")
+        if entry["path"] in UNHASHED_FILE_PATHS or entry["path"] in {
+            "manifest.json", RUNNER_SIGNATURE_PATH,
+        }:
+            errors.append(f"reserved manifest file entry: {entry['path']}")
+        _check_file_entry(file_path, entry, errors)
     unhashed_paths = _validate_unhashed_file_table(artifact_dir, manifest, errors)
     actual_paths = {
         path.relative_to(artifact_dir).as_posix()
         for path in _artifact_file_paths(artifact_dir)
     }
     actual_payload_paths = {
-        rel for rel in actual_paths if rel != "manifest.json" and not rel.startswith("signatures/")
+        rel for rel in actual_paths if rel not in {"manifest.json", RUNNER_SIGNATURE_PATH}
     }
     for rel in sorted(actual_payload_paths - listed_paths - unhashed_paths):
         errors.append(f"unlisted artifact file: {rel}")
-    expected_artifact_id = sha256_json(sorted(valid_entries, key=lambda item: item["path"]))
+    try:
+        expected_artifact_id = sha256_json(sorted(valid_entries, key=lambda item: item["path"]))
+    except (ValueError, RecursionError):
+        errors.append("manifest.files must contain canonical finite JSON values")
+        return errors
     if manifest.get("artifact_id") != expected_artifact_id:
         errors.append("manifest.artifact_id does not match file table")
     return errors
@@ -1042,10 +1063,11 @@ def _validate_unhashed_file_table(
     errors: list[str],
 ) -> set[str]:
     entries = manifest.get("unhashed_files", [])
-    if entries in (None, []):
-        return set()
     if not isinstance(entries, list):
         errors.append("manifest.unhashed_files must be a list")
+        return set()
+    if len(entries) > DEFAULT_ARCHIVE_LIMITS.members:
+        errors.append("manifest.unhashed_files exceeds the member-count limit")
         return set()
     paths: set[str] = set()
     for entry in entries:
@@ -1053,6 +1075,9 @@ def _validate_unhashed_file_table(
             errors.append("manifest.unhashed_files contains invalid entry")
             continue
         rel = entry["path"]
+        if rel in paths:
+            errors.append(f"duplicate manifest path: {rel}")
+            continue
         paths.add(rel)
         if rel not in UNHASHED_FILE_PATHS:
             errors.append(f"unsupported unhashed artifact file: {rel}")
@@ -1063,12 +1088,7 @@ def _validate_unhashed_file_table(
         if file_path is None or not file_path.is_file():
             errors.append(f"manifest unhashed file missing on disk: {rel}")
             continue
-        expected = entry.get("sha256")
-        if expected is not None and expected != sha256_file(file_path):
-            errors.append(f"hash mismatch for unhashed file {rel}")
-        expected_bytes = entry.get("bytes")
-        if isinstance(expected_bytes, int) and expected_bytes != file_path.stat().st_size:
-            errors.append(f"byte count mismatch for unhashed file {rel}")
+        _check_file_entry(file_path, entry, errors, unhashed=True)
     return paths
 
 
@@ -2131,21 +2151,31 @@ def _artifact_file_paths(artifact_dir: Path) -> list[Path]:
         raise ValueError("artifact root must be a real directory")
     paths: list[Path] = []
 
-    def raise_on_walk_error(error: OSError) -> None:
-        raise error
-
-    for root, directories, filenames in os.walk(
-        artifact_dir, onerror=raise_on_walk_error, followlinks=False
-    ):
-        for name in directories:
-            path = Path(root) / name
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise ValueError(f"artifact directory must not be a symlink: {path}")
-        for name in filenames:
-            path = Path(root) / name
-            if not stat.S_ISREG(path.lstat().st_mode):
-                raise ValueError(f"artifact member must be a regular file: {path}")
-            paths.append(path)
+    limits = DEFAULT_ARCHIVE_LIMITS
+    pending = [artifact_dir]
+    members = total_bytes = 0
+    while pending:
+        # Bound the enumeration itself, even for a single very wide directory.
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                members += 1
+                if members > limits.members:
+                    raise ValueError("artifact directory exceeds the member-count limit")
+                path = Path(entry.path)
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(path)
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError(f"artifact member must be a regular file: {path}")
+                if info.st_size > limits.member_bytes:
+                    raise ValueError(f"artifact member exceeds the byte limit: {path.name}")
+                if path == artifact_dir / "manifest.json" and info.st_size > 8 * 1024 * 1024:
+                    raise ValueError("manifest.json exceeds the 8 MiB metadata limit")
+                total_bytes += info.st_size
+                if total_bytes > limits.total_bytes:
+                    raise ValueError("artifact directory exceeds the total-byte limit")
+                paths.append(path)
     return sorted(paths)
 
 
@@ -2153,7 +2183,7 @@ def _file_entries(artifact_dir: Path) -> list[dict[str, Any]]:
     entries = []
     for path in _artifact_file_paths(artifact_dir):
         rel = path.relative_to(artifact_dir).as_posix()
-        if rel == "manifest.json" or rel.startswith("signatures/") or rel in UNHASHED_FILE_PATHS:
+        if rel in {"manifest.json", RUNNER_SIGNATURE_PATH} or rel in UNHASHED_FILE_PATHS:
             continue
         entries.append({"path": rel, "sha256": sha256_file(path), "bytes": path.stat().st_size})
     return sorted(entries, key=lambda item: item["path"])
