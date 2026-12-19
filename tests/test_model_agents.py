@@ -938,7 +938,7 @@ def test_shared_native_provider_checks_canonical_alias_with_custom_key(monkeypat
     assert canonical not in str(failure.value)
 
 
-def test_shared_native_provider_scrubs_receipt_ids_and_leaves_other_credentials_unread(monkeypatch):
+def test_shared_native_provider_scrubs_receipt_ids_and_secondary_markers(monkeypatch):
     canonical = "opaque/alternate+fixture:key"
     unrelated = "unrelated-openai-fixture-value"
     monkeypatch.setenv("RELACE_API_KEY", canonical)
@@ -961,7 +961,9 @@ def test_shared_native_provider_scrubs_receipt_ids_and_leaves_other_credentials_
     result = ModelProviderAgent("relace", "relace-test", "ESLAMS_FIXTURE_KEY").act(_request())
     published = result.metadata["provider_receipt"]
 
-    assert result.public_explanation == unrelated
+    assert result.action == 1
+    assert result.public_explanation == "[REDACTED]"
+    assert unrelated not in json.dumps(result.to_dict())
     assert published["request_id"] is None
     assert published["gateway_request_id"] is None
     assert published["locked_model_id"] is None

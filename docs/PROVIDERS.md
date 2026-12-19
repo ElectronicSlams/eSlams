@@ -416,10 +416,16 @@ diagnostic label and cannot make cost complete.
 
 ## Secrets and Diagnostics
 
-Artifacts and public events never store credential values, authorization
-headers, prompts, hidden observations, or raw private provider responses.
-Provider error output is bounded and redacted. Full sanitized diagnostics are
-written to the exact artifact path printed by the CLI.
+Core checks replies against configured credential markers before retaining
+explanations, metadata and receipts. The check includes the active credential,
+recognized secondary settings and configured endpoint credentials. These
+additional markers serve only to redact replies. They cannot authenticate a
+request or enable fallback. A protected explanation or diagnostic is masked,
+a protected identifier becomes unavailable and an unsafe action is rejected.
+
+Keep private artifacts and provider diagnostics in trusted storage. Filtering
+recognized values cannot guarantee the absence of arbitrary sensitive text.
+Use the public replay export for the public projection.
 
 After a run:
 

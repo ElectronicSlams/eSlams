@@ -6,7 +6,7 @@ from collections.abc import Collection
 from typing import Any
 from urllib.parse import quote, quote_plus
 
-from eslams.model_actions import extract_json
+from eslams.model_actions import extract_json, normalized_text_matches
 
 
 def credential_encodings(credentials: Collection[str]) -> set[str]:
@@ -22,7 +22,9 @@ def contains_credential(value: Any, credentials: Collection[str]) -> bool:
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            if any(secret in item for secret in credentials):
+            if normalized_text_matches(
+                item, lambda text: any(secret and secret in text for secret in credentials),
+            ):
                 return True
         elif isinstance(item, dict):
             pending.extend(item)
