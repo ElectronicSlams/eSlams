@@ -74,6 +74,21 @@ Run a no-spend provider preflight:
 eslams providers preflight --provider openai --model gpt-5-mini --arena tic-tac-toe
 ```
 
+## HTTP agent admission
+
+Each `AgentServer` worker admits up to 32 concurrent HTTP requests and
+reserves eight times the per-request byte limit across them by default.
+Hosts can set `max_concurrent_requests` and `max_in_flight_bytes` when
+constructing the server. A known length reserves that many bytes. A request
+with no length reserves the per-request maximum. Aggregate saturation returns
+HTTP 503 before reading the body. An oversized single request returns 413.
+
+A finite action budget includes elapsed admission and dispatch time. An
+expired action returns 504. A late synchronous handler may continue to run
+and occupies its reservation until completion. Async handlers receive a
+cancellation request. A v2 null budget leaves the action deadline open.
+Enforce transport read timeouts separately at the host.
+
 ## Response limits and validation
 
 Agent and provider HTTP response bodies must use identity encoding and fit within
