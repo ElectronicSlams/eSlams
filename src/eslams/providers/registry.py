@@ -9,6 +9,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 
+from eslams._paths import capture_paths
 from eslams.hashing import sha256_json
 from eslams.providers.azure import ALIASES
 from eslams.providers.capabilities import ModelCapabilities
@@ -295,10 +296,15 @@ def load_provider_registry_from_paths(
     generated_path: Path,
     overrides_path: Path | None = None,
 ) -> ProviderRegistry:
+    """Resolve both paths at call time, before reading either file."""
+    if overrides_path is None:
+        generated_path, = capture_paths(generated_path)
+    else:
+        generated_path, overrides_path = capture_paths(generated_path, overrides_path)
     generated = json.loads(generated_path.read_text(encoding="utf-8"))
     overrides = (
         json.loads(overrides_path.read_text(encoding="utf-8"))
-        if overrides_path and overrides_path.exists()
+        if overrides_path is not None
         else {}
     )
     return _registry_from_payloads(generated, overrides)

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from eslams._paths import capture_paths
 from eslams.agents import HttpAgent, ProviderCallError, create_builtin_agent
 from eslams.arena import Arena, validate_seed
 from eslams.arenas import registry
@@ -222,6 +223,7 @@ class Runner:
         self.memory_policy = memory_policy
 
     def run(self, config: RunConfig) -> RunResult:
+        output_dir, = capture_paths(config.output_dir)
         validate_artifact_signing_configuration()
         _validate_failure_policy("on_agent_error", config.on_agent_error)
         _validate_failure_policy("on_illegal_action", config.on_illegal_action)
@@ -285,7 +287,7 @@ class Runner:
         match_fingerprint = _match_fingerprint(arena, config, agents, max_turns)
         run_id = config.run_id or _default_run_id(arena)
         artifact_path = _artifact_output_path(
-            output_dir=config.output_dir,
+            output_dir=output_dir,
             run_id=run_id,
             archive=config.archive,
         )
@@ -857,7 +859,7 @@ class Runner:
         expanded = expanded_artifact_path(artifact_path).resolve()
         try:
             _publish_latest_links(
-                output_dir=config.output_dir,
+                output_dir=artifact_path.parent,
                 artifact_path=output,
                 expanded_path=expanded,
                 archive=config.archive,

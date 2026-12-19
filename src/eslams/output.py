@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from eslams._paths import capture_paths, contains_working_directory
 from eslams.output_lock import output_lock
 
 
@@ -19,11 +20,11 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     Core exporters from racing to install the same destination. Cleanup owns
     only the lock and temporary directory created by this invocation.
     """
+    output, *sources = capture_paths(output, *sources)
     if output.is_symlink():
         raise ValueError("output directory must not be a symlink")
     destination = output.resolve()
-    cwd = Path.cwd().resolve()
-    if cwd == destination or cwd.is_relative_to(destination):
+    if contains_working_directory(destination):
         raise ValueError("output directory must not be the working directory or its ancestor")
     if (destination / ".git").exists():
         raise ValueError("output directory must not be a Git checkout")
@@ -58,6 +59,7 @@ def staged_file(
     output: Path, *, overwrite: bool = False, sources: Sequence[Path] = ()
 ) -> Iterator[Path]:
     """Yield an owned temporary file and install it only after successful writing."""
+    output, *sources = capture_paths(output, *sources)
     if output.is_symlink():
         raise ValueError("output file must not be a symlink")
     destination = output.resolve()
