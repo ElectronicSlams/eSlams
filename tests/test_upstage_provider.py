@@ -530,3 +530,12 @@ def test_pending_http_response_cannot_apply_action(monkeypatch, wire):
     assert selected.last_receipt["status_code"] == 202
     assert selected.last_receipt["outcome"] == "provider_response_schema_mismatch"
     assert len(calls) == 1
+
+
+def test_cli_controls_for_named_upstage_seat(wire, tmp_path):
+    _, calls = wire
+    assert main(["run", "--arena", "tic-tac-toe", "--seat-agent", "player_1=upstage:solar-pro4",
+                 "--reasoning", "enabled", "--reasoning-effort", "high", "--max-output-tokens",
+                 "512", "--max-turns", "1", "--output-dir", str(tmp_path)]) == 0
+    assert calls[0][1]["json"]["reasoning_effort"] == "high"
+    assert calls[0][1]["json"]["max_tokens"] == 512

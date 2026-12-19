@@ -556,7 +556,8 @@ def test_cli_run_dispatch_and_public_artifacts_with_mocked_wire(monkeypatch, tmp
     monkeypatch.setattr("eslams.agents.bounded_post", post)
     assert main(["run", "--arena", "tic-tac-toe", "--agent", "stepfun:" + MODEL,
                  "--opponent", "first-legal", "--output-dir", str(tmp_path),
-                 "--run-id", "stepfun-cli"]) == 0
+                 "--reasoning-effort", "high", "--run-id", "stepfun-cli"]) == 0
+    assert all(payload["reasoning_effort"] == "high" for payload in calls)
     output = json.loads(capsys.readouterr().out)
     assert len(calls) > 1
     assert output["summary"]["match_valid_for_scoring"] is True
