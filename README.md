@@ -412,7 +412,10 @@ Test it locally:
 eslams agent test --url http://localhost:8000/act --arena chess
 ```
 
-Print a platform registration payload:
+Print a proposed registration payload with a nonempty display name and an
+absolute HTTP(S) endpoint. Leave out credentials and fragments.
+This command only prints the payload. Its proposed verification label does not
+attest to any test of the endpoint or register the agent.
 
 ```bash
 eslams agent publish \

@@ -23,6 +23,8 @@ def arena_step_benchmark(
     iterations: int = 1000,
     seed: int = 1,
 ) -> list[dict[str, Any]]:
+    if type(iterations) is not int or iterations < 1:
+        raise ValueError("benchmark iterations must be a positive integer")
     selected = registry.list() if games is None or games == ["all"] else games
     rows = []
     for game_id in selected:
@@ -50,12 +52,14 @@ def main(argv: list[str] | None = None) -> int:
         return decision_load(parser, args)
 
     if args.command == "arena-step":
+        if args.iterations < 1:
+            parser.error("--iterations must be a positive integer")
         games = ["all"] if args.games == "all" else [item for item in args.games.split(",") if item]
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+        rows = arena_step_benchmark(games=games, iterations=args.iterations)
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",
             "positions": args.positions,
-            "iterations": max(1, args.iterations),
+            "iterations": args.iterations,
             "results": rows,
         }
         args.json.parent.mkdir(parents=True, exist_ok=True)

@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import eslams.arenas  # noqa: F401
 from eslams.agents import HttpAgent, ModelProviderAgent
@@ -28,7 +29,7 @@ from eslams.catalogue import availability_rows, game_catalogue_rows, model_catal
 from eslams.chess_uci import UciChessAgent
 from eslams.contracts.json_schema import export_schemas
 from eslams.contracts.pricing import PriceCardReference
-from eslams.contracts.provider import ProviderRuntimeConfig
+from eslams.contracts.provider import ProviderRuntimeConfig, _public_secret_errors
 from eslams.contracts.versions import (
     CORE_PACKAGE_VERSION,
     CORE_PROMPT_VERSION,
@@ -1159,10 +1160,10 @@ def _core_command(args: argparse.Namespace) -> int:
 def _bench_command(args: argparse.Namespace) -> int:
     if args.bench_command == "arena-step":
         games = ["all"] if args.games == "all" else _comma_list(args.games)
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+        rows = arena_step_benchmark(games=games, iterations=args.iterations)
         payload = {
             "schemaVersion": "eslams.core.benchmark.v1",
-            "iterations": max(1, args.iterations),
+            "iterations": args.iterations,
             "results": rows,
         }
         if args.json is not None:
@@ -1380,7 +1381,15 @@ def _providers_command(args: argparse.Namespace) -> int:
         if args.live:
             payload = provider_models_result(args.provider)
         else:
-            records = load_provider_registry().list_models(provider=args.provider)
+            registry = load_provider_registry()
+            if not registry.knows_provider(args.provider):
+                print(json.dumps({
+                    "provider": args.provider, "mode": "registry_only", "ok": False,
+                    "models": [], "error": {"error_class": "unknown_provider",
+                                             "message": "unknown provider namespace"},
+                }, indent=2))
+                return 1
+            records = registry.list_models(provider=args.provider)
             payload = {
                 "provider": canonical_provider(args.provider),
                 "mode": "registry_only",
@@ -1435,6 +1444,8 @@ def _agent_arg(
 def _models_command(args: argparse.Namespace) -> int:
     registry = load_provider_registry()
     if args.models_command == "list":
+        if args.provider is not None and not registry.knows_provider(args.provider):
+            raise ValueError("unknown provider namespace for --provider")
         supported_filter = True if args.game_agent_supported else None
         records = registry.list_models(
             provider=args.provider,
@@ -1884,6 +1895,26 @@ def _provider_error_summary(result: Any) -> dict[str, Any] | None:
     return None
 
 
+def _validate_registration(name: str, url: str) -> None:
+    if not name.strip() or not name.isprintable():
+        raise ValueError("--name must be a non-empty printable display name")
+    try:
+        parsed = urlsplit(url)
+        valid = (
+            parsed.scheme in {"http", "https"} and parsed.hostname
+            and parsed.port != 0 and not parsed.netloc.endswith(":")
+            and parsed.username is None and parsed.password is None
+            and not any(char in url for char in "\\#")
+            and not _public_secret_errors(url)
+            and url.isprintable() and not any(char.isspace() for char in url)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("--url must be an absolute HTTP(S) endpoint without credentials, "
+                         "or a fragment")
+
+
 def _agent_command(args: argparse.Namespace) -> int:
     if args.agent_command == "test":
         result = Runner().run(
@@ -1922,6 +1953,7 @@ def _agent_command(args: argparse.Namespace) -> int:
         )
         return 0 if ok else 1
     if args.agent_command == "publish":
+        _validate_registration(args.name, args.url)
         print(
             json.dumps(
                 {
