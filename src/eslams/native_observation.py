@@ -12,7 +12,7 @@ from eslams.state import ArenaState
 _SEAT_FIELDS = {
     "rock-paper-scissors": ("1.0.0", "round revealed_actions"),
     "prisoners-dilemma": ("1.0.1", "payoff_matrix revealed_actions"),
-    "blackjack": ("1.0.1", "player_hand dealer_upcard player_total"),
+    "blackjack": ("1.1.0", "player_hand dealer_upcard player_total"),
     "shedding-card-game": ("1.0.1", "hand discard deck_count hand_counts"),
     "crazy-eights": ("1.0.1", "hand discard deck_count hand_counts"),
     "gin-rummy": ("1.0.1", "hand phase discard_top deck_count hand_counts own_deadwood"),

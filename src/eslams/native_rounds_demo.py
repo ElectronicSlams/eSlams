@@ -241,8 +241,9 @@ class NativeRoundArena:
         event = NativeEvent(0, "round_opened", 1, 0, 0, actor=self._bound_active_seat(unit, seats),
                             game_facts_json=self._facts("round_opened", unit),
                             **self._public_table(unit, seats))
-        return NativeState(unit, 1, 0, seats, (0,) * len(seats), (event,),
-                           tuple(() for _ in seats), _seat_history=tuple(() for _ in seats))
+        state = NativeState(unit, 1, 0, seats, (0,) * len(seats), (event,),
+                            tuple(() for _ in seats), _seat_history=tuple(() for _ in seats))
+        return self._settle_ready(state)
 
     def _facts(self, kind: str, unit: ArenaState, action: object = None) -> str:
         return closed_fact_bytes(shared_facts(self.rules.id, kind, unit, action))
@@ -310,10 +311,22 @@ class NativeRoundArena:
         else:
             ev = NativeEvent(len(state.events), "redacted_unit_action", r, g, nxt.turn, actor=seat,
                              game_facts_json=self._facts("redacted_unit_action", nxt, action))
-        events = state.events + (ev,)
-        if not nxt.terminal:
-            return replace(state, unit=nxt, global_actions=g, events=events, _audit_actions=audit,
-                           _seat_history=seat_history)
+        return self._settle_ready(replace(
+            state, unit=nxt, global_actions=g, events=state.events + (ev,),
+            _audit_actions=audit, _seat_history=seat_history,
+        ))
+
+    def _settle_ready(self, state: NativeState) -> NativeState:
+        # A two-card natural can end the first deal or any later deal. Never
+        # ask a policy for a move or increment the action counter for a deal.
+        while not state.finalized and state.unit.terminal:
+            state = self._settle_round(state)
+        return state
+
+    def _settle_round(self, state: NativeState) -> NativeState:
+        nxt, r, g = state.unit, state.round_index, state.global_actions
+        events, ev = state.events, state.events[-1]
+        audit, seat_history = state._audit_actions, state._seat_history
         if not nxt.outcome:
             raise ValueError("native rules produced no settlement")
         # Rule-specific score is for one hand; final_score is called only for the whole match.
