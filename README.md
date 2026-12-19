@@ -1165,7 +1165,15 @@ git tag -a v0.3.0 -m "eSlams Core v0.3.0"
 git push origin main v0.3.0
 ```
 
-`eslams schemas export --out schemas/` writes individual schema files plus
+Choose a new or empty schema directory distinct from the working directory.
+`eslams schemas export --out schemas/` stages the complete bundle alongside
+the destination, then renames it into place. For a new release choose a fresh
+directory. Exports refuse to modify an existing bundle. The Python API also
+supports an empty current directory with `export_schemas(Path("."))`. That
+compatibility mode installs whole files with the manifest last and cannot
+atomically replace the directory. Set `require_atomic=True` for CLI behavior.
+
+The bundle contains individual schema files plus
 `schema_bundle_manifest.json` with the Core package version, immutable release
 source commit, schema bundle version, schema hashes, and deterministic build id.
 Wheel and source distributions embed the source commit, so export fails closed
