@@ -29,7 +29,7 @@ HANABI_RANKS = (1, 2, 3)
 
 class GinRummyArena(Arena):
     id = "gin-rummy"
-    version = "1.0.1"
+    version = "1.1.0"
     players = PLAYERS
     action_schema = {
         "type": "string",
@@ -62,6 +62,7 @@ class GinRummyArena(Arena):
             "hand": state.private_state_by_player[player_id]["hand"],
             "phase": state.public_state["phase"],
             "discard_top": state.public_state["discard_top"],
+            "taken_discard": state.public_state["taken_discard"],
             "deck_count": state.public_state["deck_count"],
             "hand_counts": state.public_state["hand_counts"],
             "own_deadwood": _deadwood(state.private_state_by_player[player_id]["hand"]),
@@ -78,11 +79,13 @@ class GinRummyArena(Arena):
         phase = str(state.public_state["phase"])
         active = player_id
         outcome = None
+        taken_discard = None
         if phase == "draw":
             if action == "draw:deck":
                 hands[player_id].append(deck.pop(0))
             else:
-                hands[player_id].append(discard.pop())
+                taken_discard = discard.pop()
+                hands[player_id].append(taken_discard)
             hands[player_id].sort(key=_card_sort_key)
             phase = "discard"
         else:
@@ -104,6 +107,7 @@ class GinRummyArena(Arena):
             deck=deck,
             discard=discard,
             phase=phase,
+            taken_discard=taken_discard,
             active=active,
             turn=state.turn + 1,
             seed=int(state.metadata["seed"]),
@@ -126,11 +130,12 @@ class GinRummyArena(Arena):
         seed: int,
         history: list[dict[str, Any]],
         outcome: dict[str, Any] | None,
+        taken_discard: str | None = None,
     ) -> ArenaState:
         terminal = outcome is not None or turn >= self.max_turns
         if outcome is None and terminal:
             outcome = {"winner": None, "reason": "turn_limit"}
-        legal = [] if terminal else _gin_legal(hands[active], deck, discard, phase)
+        legal = [] if terminal else _gin_legal(hands[active], deck, discard, phase, taken_discard)
         return _table_state(
             arena_id=self.id,
             turn=turn,
@@ -140,6 +145,7 @@ class GinRummyArena(Arena):
                 "phase": phase,
                 "discard": discard,
                 "discard_top": discard[-1] if discard else None,
+                "taken_discard": taken_discard,
                 "deck_count": len(deck),
                 "hand_counts": _hand_counts(hands),
                 "history": history,
@@ -633,7 +639,10 @@ def _hand_counts(hands: dict[str, list[str]]) -> dict[str, int]:
     return {player: len(cards) for player, cards in hands.items()}
 
 
-def _gin_legal(hand: list[str], deck: list[str], discard: list[str], phase: str) -> list[str]:
+def _gin_legal(
+    hand: list[str], deck: list[str], discard: list[str], phase: str,
+    taken_discard: str | None = None,
+) -> list[str]:
     if phase == "draw":
         legal = []
         if deck:
@@ -641,8 +650,9 @@ def _gin_legal(hand: list[str], deck: list[str], discard: list[str], phase: str)
         if discard:
             legal.append("draw:discard")
         return legal
-    legal = [f"discard:{card}" for card in hand]
-    legal.extend(f"knock:{card}" for card in hand if _deadwood(_without_card(hand, card)) <= 10)
+    choices = [card for card in hand if card != taken_discard]
+    legal = [f"discard:{card}" for card in choices]
+    legal.extend(f"knock:{card}" for card in choices if _deadwood(_without_card(hand, card)) <= 10)
     return legal
 
 
@@ -652,36 +662,56 @@ def _without_card(hand: list[str], card: str) -> list[str]:
     return cards
 
 
-def _deadwood(hand: list[str]) -> int:
-    # Enumerate every meld, including sub-runs and three-card subsets of quads:
-    # the longest local meld need not belong to the best disjoint partition.
+def _gin_meld(cards: tuple[str, ...]) -> bool:
     ace_low = ("A", *RANKS[:-1])
-    values = [_deadwood_value(card) for card in hand]
-    melds: list[tuple[int, int]] = []
-    for size in range(3, len(hand) + 1):
-        for indices in itertools.combinations(range(len(hand)), size):
-            ranks = sorted(ace_low.index(_rank(hand[index])) for index in indices)
-            is_set = size <= 4 and len(set(ranks)) == 1
-            is_run = len({_suit(hand[index]) for index in indices}) == 1 and ranks == list(
-                range(ranks[0], ranks[0] + size)
-            )
-            if is_set or is_run:
-                melds.append(
-                    (sum(1 << index for index in indices), sum(values[i] for i in indices))
-                )
+    ranks = sorted(ace_low.index(_rank(card)) for card in cards)
+    if len(cards) <= 4 and len(set(ranks)) == 1:
+        return True
+    return len({_suit(card) for card in cards}) == 1 and ranks == list(
+        range(ranks[0], ranks[0] + len(cards))
+    )
+
+
+def _gin_layout(
+    hand: list[str], targets: tuple[tuple[str, ...], ...] = (),
+) -> tuple[int, tuple[tuple[str, ...], ...]]:
+    """Minimize deadwood using disjoint melds and optional defender layoffs."""
+    cards = sorted(hand, key=_card_sort_key)
+    values = [_deadwood_value(card) for card in cards]
+    # A group uses physical card bits. An extension also reserves its target
+    # meld. Try the entire extension at once to allow chained cards either end.
+    groups: list[tuple[int, int]] = []
+    for size in range(1 if targets else 3, len(cards) + 1):
+        for indices in itertools.combinations(range(len(cards)), size):
+            group = tuple(cards[i] for i in indices)
+            mask = sum(1 << i for i in indices)
+            if size >= 3 and _gin_meld(group):
+                groups.append((mask, 0))
+            for index, target in enumerate(targets):
+                if _gin_meld(target + group):
+                    groups.append((mask, 1 << index))
 
     @cache
-    def meld_value(available: int) -> int:
-        return max(
-            (
-                points + meld_value(available ^ mask)
-                for mask, points in melds
-                if available & mask == mask
-            ),
-            default=0,
-        )
+    def solve(available: int, used: int) -> tuple[int, tuple[int, ...]]:
+        points = sum(v for i, v in enumerate(values) if available & (1 << i))
+        best: tuple[int, tuple[int, ...]] = (points, ())
+        for mask, target in groups:
+            if available & mask != mask or used & target:
+                continue
+            rest, layout = solve(available ^ mask, used | target)
+            # Sorting the hand and breaking ties by the card masks fixes the
+            # knocker's arrangement independently of the opponent's hand.
+            best = min(best, (rest, (mask, *layout)))
+        return best
 
-    return sum(values) - meld_value((1 << len(hand)) - 1)
+    score, masks = solve((1 << len(cards)) - 1, 0)
+    return score, tuple(
+        tuple(card for i, card in enumerate(cards) if mask & (1 << i)) for mask in masks
+    )
+
+
+def _deadwood(hand: list[str]) -> int:
+    return _gin_layout(hand)[0]
 
 
 def _gin_outcome(
@@ -690,8 +720,13 @@ def _gin_outcome(
     *,
     reason: str = "knock",
 ) -> dict[str, Any]:
-    deadwood = {player: _deadwood(cards) for player, cards in hands.items()}
     opponent = _other(knocker)
+    knock_points, melds = _gin_layout(hands[knocker])
+    before = _deadwood(hands[opponent])
+    after = before
+    if reason == "knock" and knock_points > 0 and melds:
+        after = _gin_layout(hands[opponent], melds)[0]
+    deadwood = {knocker: knock_points, opponent: after}
     if reason == "knock" and deadwood[knocker] == 0:
         winner = knocker
         reason = "gin"
@@ -702,7 +737,10 @@ def _gin_outcome(
         winner = None
     else:
         winner = "player_1" if deadwood["player_1"] < deadwood["player_2"] else "player_2"
-    return {"winner": winner, "reason": reason, "deadwood": deadwood}
+    return {
+        "winner": winner, "reason": reason,
+        "deadwood": deadwood, "layoff_points": before - after,
+    }
 
 
 def _euchre_legal(
