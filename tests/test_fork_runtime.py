@@ -2,6 +2,7 @@
 
 import multiprocessing
 import sys
+import weakref
 
 import httpx
 import pytest
@@ -29,6 +30,8 @@ def test_first_child_request_uses_fresh_runtime(monkeypatch):
     assert request() == {"action": 1}
     original = http_io._network_loop()
     capacity = http_io._NETWORK_CAPACITY
+    gates = weakref.WeakValueDictionary()
+    monkeypatch.setattr(agents, "_PROVIDER_SEMAPHORES", gates)
     semaphore = agents._provider_semaphore(None, "local-test")
     agent = object()
     monkeypatch.setitem(deadlines._CALLS, id(agent), agent)
@@ -38,6 +41,8 @@ def test_first_child_request_uses_fresh_runtime(monkeypatch):
         assert request() == {"action": 1}
         assert http_io._network_loop() is not original
         assert http_io._NETWORK_CAPACITY is not capacity
+        assert isinstance(agents._PROVIDER_SEMAPHORES, weakref.WeakValueDictionary)
+        assert agents._PROVIDER_SEMAPHORES is not gates
         assert agents._provider_semaphore(None, "local-test") is not semaphore
         deadlines.ensure_agent_available(agent)
         assert deadlines.call_in_thread(agent, lambda: 3, 2) == 3
