@@ -5,6 +5,68 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
 
+async function checkChessControls(page, width) {
+  // Include a long history even if the fixture's first-legal game ends early.
+  await page.evaluate(() => {
+    const sample = events.slice(1);
+    for (let i = 0; events.length < 241; i++) events.push(sample[i % sample.length]);
+    renderPlayerPanels();
+    setSelected(0);
+  });
+  for (const index of [0, 29, 240]) {
+    const layout = await page.evaluate(index => {
+      setSelected(index);
+      const board = document.querySelector('.chessboard').getBoundingClientRect();
+      const active = document.querySelector('button.move[aria-current="true"]');
+      const list = active?.parentElement.getBoundingClientRect();
+      const row = active?.getBoundingClientRect();
+      return {
+        fits: board.top >= 0 && board.bottom <= innerHeight && scrollY === 0,
+        width: document.documentElement.scrollWidth,
+        wrapped: [...document.querySelectorAll('.detail')].every(d => d.scrollWidth <= d.clientWidth),
+        visible: !index || (row && row.top >= list.top - 1 && row.bottom <= list.bottom + 1),
+      };
+    }, index);
+    assert(layout.fits && layout.visible, `chess board or current move out of view at ${index}/${width}`);
+    assert(layout.wrapped && layout.width <= width, `chess details overflow at ${index}/${width}`);
+  }
+  if (width === 1440) {
+    // Just above the stacked layout, the rank labels take up a substantial
+    // part of the frame. The piece size must follow the playing area alone.
+    const previous = page.viewportSize();
+    try {
+      await page.setViewportSize({width: 981, height: 800});
+      const sizes = await page.evaluate(() => {
+        setSelected(0);
+        const board = document.querySelector('.chessboard');
+        const piece = board.querySelector('.piece');
+        return {
+          font: parseFloat(getComputedStyle(piece).fontSize),
+          cell: piece.closest('.square').getBoundingClientRect().width,
+          overflow: board.scrollHeight - board.clientHeight,
+        };
+      });
+      assert(sizes.font <= 0.85 * sizes.cell, 'pieces should leave space within each square');
+      assert(sizes.overflow <= 1, 'the last rank should fit inside the board');
+    } finally {
+      await page.setViewportSize(previous);
+    }
+  }
+  for (const [button, index, key] of [['next', -2, 'Enter'], ['prev', 1, 'ArrowLeft']]) {
+    await page.evaluate(i => setSelected(i < 0 ? events.length + i : i), index);
+    await page.locator(`#${button}`).focus();
+    await page.keyboard.press(key);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'play');
+    assert(await page.locator(`#${button}`).isDisabled());
+  }
+  await page.evaluate(() => {
+    events.splice(1);
+    renderPlayerPanels();
+    setSelected(0);
+  });
+  assert.equal(await page.locator('.controls button:disabled').count(), 3);
+}
+
 (async () => {
   const root = path.resolve(process.argv[2]);
   const files = fs.readdirSync(root).filter(name => name.endsWith('.html')).sort();
@@ -12,13 +74,21 @@ const {chromium} = require('playwright');
   const browser = await chromium.launch({headless: true});
   let checks = 0;
   try {
-    for (const width of [390, 768, 1440]) {
+    const shell = await browser.newPage();
+    const html = fs.readFileSync(path.join(root, 'chess.html'), 'utf8');
+    await shell.setContent(html.split('<script type="application/json" id="events">')[0]);
+    assert.equal(await shell.locator('.controls button:disabled').count(), 3);
+    assert.match(await shell.locator('#turnStatus').innerText(), /Loading replay/);
+    assert.equal(await shell.locator('.stage').getAttribute('aria-busy'), 'true');
+    await shell.close();
+    for (const width of [320, 390, 768, 1440]) {
       const page = await browser.newPage({viewport: {width, height: 900}});
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       for (const name of files) {
         await page.goto(pathToFileURL(path.join(root, name)).href);
         assert.equal(errors.length, 0, `${name} script errors`);
+        assert.equal(await page.locator('.stage').getAttribute('aria-busy'), 'false');
         const inspect = async () => {
           const data = await page.evaluate(() => ({
             width: document.documentElement.scrollWidth,
@@ -56,6 +126,10 @@ const {chromium} = require('playwright');
         await page.keyboard.press('End');
         await inspect();
         assert.equal(await page.locator('#turnStatus').getAttribute('aria-live'), 'polite');
+        if (name === 'chess.html') {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await checkChessControls(page, width);
+        }
         // Check numeric zero at its actual event, rather than a source-string assertion.
         const zero = await page.evaluate(() => events.findIndex(event => event.action === 0));
         if (zero > 0) {
