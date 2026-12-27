@@ -20,6 +20,7 @@ from eslams.eval_runtime import (
     load_resume_checkpoint,
     write_resume_checkpoint,
 )
+from eslams.hashing import sha256_file
 from eslams.official import merge_official_results
 from eslams.output import staged_file, write_text_file
 from eslams.output_lock import output_lock
@@ -139,7 +140,7 @@ def test_interrupted_registry_refresh_is_retryable(tmp_path, monkeypatch):
     updater = _registry_script()
     output = tmp_path / "new.json"
     args = ["--output", str(output), "--skip-public"]
-    monkeypatch.setattr(updater, "_records_from_provider_apis", lambda: [])
+    monkeypatch.setattr("eslams.provider_credentials.provider_key", lambda key: None)
     original = Path.write_text
 
     def cancel(path, *args, **kwargs):
@@ -156,7 +157,7 @@ def test_interrupted_registry_refresh_is_retryable(tmp_path, monkeypatch):
 
 
 def test_progress_repairs_missing_delimiter_and_refuses_damaged_tail(tmp_path):
-    plan = battlefield_plan(pairs=["builtin:first-legal,builtin:first-legal"],
+    plan = battlefield_plan(pairs=["builtin:first-legal"],
                             arenas=["tic-tac-toe"])
     source = tmp_path / "plan.json"
     source.write_text(json.dumps(plan))
@@ -183,13 +184,27 @@ def test_progress_repairs_missing_delimiter_and_refuses_damaged_tail(tmp_path):
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_private_checkpoint_and_typed_readonly_error(tmp_path):
     output = tmp_path / "new" / "deep" / "resume.json"
+    model = "builtin:first-legal"
+    plan = battlefield_plan(pairs=[model], arenas=["tic-tac-toe"])
+    result = Runner().run(RunConfig(
+        arena_id="tic-tac-toe", agent_1="first-legal", agent_2="first-legal",
+        output_dir=tmp_path / "runs", run_id="sample", archive=True,
+    ))
+    invariant = ResumeInvariant(
+        case_id=plan["shards"][0]["case_ids"][0],
+        artifact_digest=sha256_file(result.artifact_path),
+        model_id=model,
+        suite_fingerprint=plan["suite_fingerprint"],
+        runner_version=plan["runner_version"],
+        plan_hash=plan["plan_hash"],
+    )
+    record = ResumeCheckpointRecord(invariant, str(result.artifact_path))
     previous = os.umask(0)
     try:
-        record = ResumeCheckpointRecord(ResumeInvariant("a", "b", "c", "d", "e", "f"), "sample")
         write_resume_checkpoint(output, [record])
     finally:
         os.umask(previous)
-    assert load_resume_checkpoint(output)["records"][0]["artifact_path"] == "sample"
+    assert load_resume_checkpoint(output)["records"] == [record.to_dict()]
     for parent in [output.parent, output.parent.parent]:
         assert stat.S_IMODE(parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(output.stat().st_mode) == 0o600
