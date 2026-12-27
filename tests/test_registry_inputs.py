@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from eslams.providers.capabilities import ModelCapabilities
 from eslams.providers.registry import load_provider_registry_from_paths
 
 
@@ -100,3 +101,58 @@ def test_unicode_model_override_and_provider_casefold_share_one_owner(tmp_path):
     update.write_text(json.dumps({"models": [first, second]}), encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate canonical"):
         load_provider_registry_from_paths(source, update)
+
+
+@pytest.mark.parametrize("invalid", [
+    {"provider": False}, {"model": True}, {"supported_reasoning_modes": [False]},
+    {"reasoning_efforts": ["low", 1]}, {"mode": False}, {"known": "false"},
+    {"supports_reasoning": "no"}, {"supports_temperature": "0"},
+    {"supports_google_thinking_config": "off"}, {"game_agent_supported": "true"},
+    {"capability_flags": {"arena": {"enabled": "false"}}},
+    {"capability_flags": {"battlefield": "true"}},
+])
+def test_capability_types_validated_before_writing_or_loading(updater, tmp_path, invalid):
+    record = {"provider": "fixture", "model": "test-model", **invalid}
+    with pytest.raises(ValueError):
+        ModelCapabilities.from_mapping(record)
+    layer = tmp_path / "overrides.json"
+    layer.write_text(json.dumps({"models": [record]}))
+    with pytest.raises(ValueError):
+        load_provider_registry_from_paths(layer)
+    output = tmp_path / "result.json"
+    with pytest.raises(SystemExit) as caught:
+        updater.main(["--output", str(output), "--overrides", str(layer)])
+    assert caught.value.code == 2 and not output.exists()
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("false", False), ("off", False), (0, False), (1, False), (False, False), (True, True),
+])
+def test_updater_public_controls_only_enable_on_true(updater, value, expected):
+    dev, = updater._records_from_models_dev({
+        "fixture": {"models": {"model": {"reasoning": value, "temperature": value}}}
+    })
+    lite, = updater._records_from_litellm({
+        "model": {"litellm_provider": "fixture", "supports_reasoning": value}
+    })
+    assert dev["supports_temperature"] is expected
+    for record in (dev, lite):
+        assert record["supports_reasoning"] is expected
+        assert ModelCapabilities.from_mapping(record).supports_reasoning is expected
+
+
+def test_public_adapter_rejects_non_string_names_and_modes(updater):
+    with pytest.raises(ValueError):
+        updater._records_from_models_dev({"fixture": {"models": {"model": {"id": True}}}})
+    with pytest.raises(ValueError):
+        updater._records_from_litellm({"model": {"litellm_provider": "fixture", "mode": True}})
+
+
+def test_wrong_public_mode_stops_update_before_output(updater, tmp_path, monkeypatch, capsys):
+    outputs = iter([{}, {"demo": {"litellm_provider": "fixture", "mode": True}}])
+    monkeypatch.setattr(updater, "_fetch_json", lambda *args: next(outputs))
+    path = tmp_path / "snapshot.json"
+    with pytest.raises(SystemExit) as invalid:
+        updater.main(["--output", str(path)])
+    assert invalid.value.code == 2 and not path.exists()
+    assert "invalid public registry input" in capsys.readouterr().err

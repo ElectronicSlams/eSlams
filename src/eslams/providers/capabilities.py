@@ -16,6 +16,37 @@ CapabilityFlagMap = dict[str, dict[str, Any]]
 MODEL_LIFECYCLES = {"active", "deprecated", "retired", "alias", "account-dependent"}
 
 
+def validate_capability_fields(value: dict[str, Any]) -> None:
+    """Require actual JSON scalar types before merging registry layers."""
+    for name in ("provider", "model"):
+        if not isinstance(value.get(name), str) or not value[name].strip():
+            raise ValueError(f"{name} must be a nonempty string")
+    for name in (
+        "known", "supports_reasoning", "supports_temperature", "supports_google_thinking_config",
+        "game_agent_supported",
+    ):
+        if name in value and type(value[name]) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+    for name in ("mode", "default_reasoning_effort", "default_reasoning_track",
+                 "anthropic_thinking_mode", "reasoning_track_kind"):
+        if value.get(name) is not None and not isinstance(value[name], str):
+            raise ValueError(f"{name} must be a string")
+    for name in ("supported_reasoning_modes", "reasoning_efforts", "accepted_control_fields",
+                 "modes", "endpoints"):
+        if name in value and (not isinstance(value[name], list)
+                              or not all(isinstance(item, str) for item in value[name])):
+            raise ValueError(f"{name} must be a list of strings")
+    flags = value.get("capability_flags")
+    if isinstance(flags, dict):
+        for name in ("arena", "battlefield", "official_eval"):
+            if name not in flags:
+                continue
+            flag = flags[name]
+            enabled = flag.get("enabled", False) if isinstance(flag, dict) else flag
+            if type(enabled) is not bool:
+                raise ValueError("capability enabled must be a boolean")
+
+
 @dataclass(frozen=True)
 class ModelCapabilities:
     provider: str
@@ -57,6 +88,7 @@ class ModelCapabilities:
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any]) -> ModelCapabilities:
+        validate_capability_fields(value)
         modalities = value.get("modalities")
         if not isinstance(modalities, dict):
             modalities = {"input": ["text"], "output": ["text"]}
@@ -66,9 +98,9 @@ class ModelCapabilities:
             and "text" in _strings(modalities.get("output"))
             and not is_non_game_model(value)
         )
-        provider = str(value["provider"]).lower()
-        model = str(value["model"])
-        supports_reasoning = bool(value.get("supports_reasoning", False))
+        provider = value["provider"].lower()
+        model = value["model"]
+        supports_reasoning = value.get("supports_reasoning", False) is True
         anthropic_thinking_mode = _anthropic_thinking_mode(
             value.get("anthropic_thinking_mode"),
             provider=provider,
@@ -77,7 +109,7 @@ class ModelCapabilities:
         )
         reasoning_efforts = _strings(value.get("reasoning_efforts"))
         default_reasoning_effort = _optional_str(value.get("default_reasoning_effort"))
-        supports_google_thinking_config = bool(value.get("supports_google_thinking_config", False))
+        supports_google_thinking_config = value.get("supports_google_thinking_config") is True
         accepted_control_fields = _strings(value.get("accepted_control_fields")) or (
             _provider_control_fields(
                 provider,
@@ -111,7 +143,7 @@ class ModelCapabilities:
                 "input": _strings(modalities.get("input")),
                 "output": _strings(modalities.get("output")),
             },
-            supports_temperature=bool(value.get("supports_temperature", False)),
+            supports_temperature=value.get("supports_temperature", False) is True,
             supports_reasoning=supports_reasoning,
             reasoning_efforts=reasoning_efforts,
             default_reasoning_effort=default_reasoning_effort,
@@ -132,7 +164,7 @@ class ModelCapabilities:
             context_window=_optional_int(value.get("context_window")),
             last_verified_at=_optional_str(value.get("last_verified_at")),
             sources=_strings(value.get("sources")),
-            known=bool(value.get("known", True)),
+            known=value.get("known", True) is True,
             capability_flags=_capability_flags(
                 value.get("capability_flags"),
                 game_agent_supported=game_agent_supported,
@@ -141,9 +173,9 @@ class ModelCapabilities:
             unsupported_games=_strings(value.get("unsupported_games")),
             launch_status=_launch_status(value.get("launch_status"), game_agent_supported),
             eligibility_reasons=_strings(value.get("eligibility_reasons")),
-            source_model_id=_optional_str(value.get("source_model_id")) or str(value["model"]),
+            source_model_id=_optional_str(value.get("source_model_id")) or model,
             public_slug=_safe_public_slug(value.get("public_slug"), provider, model),
-            display_name=_optional_str(value.get("display_name")) or str(value["model"]),
+            display_name=_optional_str(value.get("display_name")) or model,
             modality_summary=_optional_str(value.get("modality_summary"))
             or _modality_summary(modalities),
             pricing=_safe_mapping(value.get("pricing")),
@@ -260,7 +292,7 @@ class ModelCapabilities:
 
 def _strings(value: Any) -> list[str]:
     if isinstance(value, list):
-        return [str(item) for item in value if item is not None]
+        return [item for item in value if isinstance(item, str)]
     return []
 
 

@@ -120,12 +120,15 @@ def main(argv: list[str] | None = None) -> int:
                 sources.append(source)
 
     if not args.skip_public:
-        models_dev = _fetch_json(MODELS_DEV_URL)
-        if isinstance(models_dev, dict):
-            include(_records_from_models_dev(models_dev), "models.dev")
-        litellm = _fetch_json(LITELLM_URL)
-        if isinstance(litellm, dict):
-            include(_records_from_litellm(litellm), "litellm")
+        try:
+            models_dev = _fetch_json(MODELS_DEV_URL)
+            if isinstance(models_dev, dict):
+                include(_records_from_models_dev(models_dev), "models.dev")
+            litellm = _fetch_json(LITELLM_URL)
+            if isinstance(litellm, dict):
+                include(_records_from_litellm(litellm), "litellm")
+        except _InvalidSourceName as exc:
+            parser.error(f"invalid public registry input: {exc}")
 
     include(_records_from_provider_apis(), "provider-api")
     include([
@@ -154,12 +157,22 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+class _InvalidSourceName(ValueError):
+    """A provider, model or mode in a public listing has the wrong type."""
+
+
+def _source_name(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _InvalidSourceName("registry source identity and mode fields must be strings")
+    return value
+
+
 def _records_from_models_dev(payload: dict[str, Any]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for provider_id, provider_payload in payload.items():
         if not isinstance(provider_payload, dict):
             continue
-        provider = _normalize_provider(str(provider_payload.get("id") or provider_id))
+        provider = _normalize_provider(_source_name(provider_payload.get("id", provider_id)))
         models = provider_payload.get("models")
         if not isinstance(models, dict):
             continue
@@ -182,13 +195,13 @@ def _records_from_models_dev(payload: dict[str, Any]) -> list[dict[str, Any]]:
             records.append(
                 {
                     "provider": provider,
-                    "model": str(model_payload.get("id") or model_id),
+                    "model": _source_name(model_payload.get("id", model_id)),
                     "available_from_api": None,
                     "game_agent_supported": mode_is_text,
                     "endpoints": ["chat"],
                     "modalities": {"input": input_modalities, "output": output_modalities},
-                    "supports_temperature": bool(model_payload.get("temperature", False)),
-                    "supports_reasoning": bool(model_payload.get("reasoning", False)),
+                    "supports_temperature": model_payload.get("temperature") is True,
+                    "supports_reasoning": model_payload.get("reasoning") is True,
                     "reasoning_efforts": [],
                     "default_reasoning_effort": None,
                     "supports_google_thinking_config": False,
@@ -213,19 +226,19 @@ def _records_from_litellm(payload: dict[str, Any]) -> list[dict[str, Any]]:
         provider_value = model_payload.get("litellm_provider")
         if not provider_value:
             continue
-        provider = _normalize_provider(str(provider_value))
-        mode = str(model_payload.get("mode", "chat"))
+        provider = _normalize_provider(_source_name(provider_value))
+        mode = _source_name(model_payload.get("mode", "chat"))
         text_mode = mode in {"chat", "completion", "responses"}
         records.append(
             {
                 "provider": provider,
-                "model": str(model_id),
+                "model": _source_name(model_id),
                 "available_from_api": None,
                 "game_agent_supported": text_mode,
                 "endpoints": [mode],
                 "modalities": {"input": ["text"], "output": ["text"] if text_mode else []},
                 "supports_temperature": True,
-                "supports_reasoning": bool(model_payload.get("supports_reasoning", False)),
+                "supports_reasoning": model_payload.get("supports_reasoning") is True,
                 "reasoning_efforts": [],
                 "default_reasoning_effort": None,
                 "supports_google_thinking_config": False,
@@ -273,10 +286,10 @@ def _merge_record(
     record: dict[str, Any],
     provider_filter: set[str],
 ) -> bool:
-    provider = _normalize_provider(str(record["provider"]))
+    provider = _normalize_provider(_source_name(record["provider"]))
     if provider_filter and provider not in provider_filter:
         return False
-    model = normalize("NFC", str(record["model"]))
+    model = normalize("NFC", _source_name(record["model"]))
     key = (provider, model)
     existing = records.get(key, {})
     merged = {**existing, **record, "provider": provider, "model": model}
@@ -326,7 +339,7 @@ def _sources(record: dict[str, Any], extra: str | None = None) -> list[str]:
 
 def _strings(value: Any) -> list[str]:
     if isinstance(value, list):
-        return [str(item) for item in value if item]
+        return [_source_name(item) for item in value]
     return []
 
 

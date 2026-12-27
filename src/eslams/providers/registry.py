@@ -13,7 +13,7 @@ from unicodedata import normalize as unicode_normalize
 
 from eslams.hashing import sha256_json
 from eslams.providers.azure import ALIASES
-from eslams.providers.capabilities import ModelCapabilities
+from eslams.providers.capabilities import ModelCapabilities, validate_capability_fields
 from eslams.providers.huawei import model_records as huawei_model_records
 from eslams.providers.inception import PROVIDER_ALIASES as INCEPTION_ALIASES
 from eslams.providers.morph import capability_records as morph_capability_records
@@ -335,6 +335,7 @@ def validate_registry_rows(
                 continue
             if not isinstance(row.get("sources", []), list):
                 raise ValueError(f"invalid sources in models row {number}")
+            validate_capability_fields(row)
             key = (normalize(row["provider"]), unicode_normalize("NFC", row["model"]))
             if key in seen:
                 raise ValueError(f"duplicate canonical identity in rows {seen[key]}, {number}")
