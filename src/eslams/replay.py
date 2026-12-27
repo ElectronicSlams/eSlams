@@ -318,7 +318,6 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       grid-template-rows: minmax(0, 1fr) 24px;
       width: min(100%, 620px);
       max-width: min(100%, max(330px, calc(100vh - 264px)));
-      container-type: inline-size;
     }
     .rank-labels {
       display: grid;
@@ -341,6 +340,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     }
     .chessboard {
       display: grid;
+      container-type: inline-size;
       grid-template-columns: repeat(8, minmax(0, 1fr));
       grid-template-rows: repeat(8, minmax(0, 1fr));
       width: 100%;

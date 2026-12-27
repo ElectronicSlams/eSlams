@@ -30,6 +30,28 @@ async function checkChessControls(page, width) {
     assert(layout.fits && layout.visible, `chess board or current move out of view at ${index}/${width}`);
     assert(layout.wrapped && layout.width <= width, `chess details overflow at ${index}/${width}`);
   }
+  if (width === 1440) {
+    // Just above the stacked layout, the rank labels take up a substantial
+    // part of the frame. The piece size must follow the playing area alone.
+    const previous = page.viewportSize();
+    try {
+      await page.setViewportSize({width: 981, height: 800});
+      const sizes = await page.evaluate(() => {
+        setSelected(0);
+        const board = document.querySelector('.chessboard');
+        const piece = board.querySelector('.piece');
+        return {
+          font: parseFloat(getComputedStyle(piece).fontSize),
+          cell: piece.closest('.square').getBoundingClientRect().width,
+          overflow: board.scrollHeight - board.clientHeight,
+        };
+      });
+      assert(sizes.font <= 0.85 * sizes.cell, 'pieces should leave space within each square');
+      assert(sizes.overflow <= 1, 'the last rank should fit inside the board');
+    } finally {
+      await page.setViewportSize(previous);
+    }
+  }
   for (const [button, index, key] of [['next', -2, 'Enter'], ['prev', 1, 'ArrowLeft']]) {
     await page.evaluate(i => setSelected(i < 0 ? events.length + i : i), index);
     await page.locator(`#${button}`).focus();
