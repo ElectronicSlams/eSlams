@@ -12,7 +12,14 @@ from eslams.agents import ModelProviderAgent, ProviderCallError
 from eslams.arena import ArenaRegistry
 from eslams.arenas.connect_four import ConnectFourArena
 from eslams.contracts.provider import ProviderRuntimeConfig
-from eslams.providers import load_provider_registry, reload_provider_registry
+from eslams.hashing import sha256_json
+from eslams.planning import battlefield_plan, official_plan
+from eslams.providers import (
+    ModelCapabilities,
+    ProviderRegistry,
+    load_provider_registry,
+    reload_provider_registry,
+)
 
 
 @pytest.fixture
@@ -108,6 +115,54 @@ def test_catalogue_reads_cannot_change_another_agents_cost(two_accounts, monkeyp
     refreshed = reload_provider_registry()
     assert refreshed is load_provider_registry() and refreshed is not registry
     assert refreshed.resolve(*key).pricing == other.capabilities.pricing
+
+
+def test_planning_uses_one_immutable_catalogue_per_snapshot(monkeypatch):
+    def catalogue(name):
+        models = {}
+        for label, enabled in [(name, True), ("disabled", False), ("another", True)]:
+            row = ModelCapabilities(
+                provider="openai", model=label,
+                capability_flags={"official_eval": {"enabled": enabled}},
+            )
+            models[(row.provider, row.model)] = row
+        return ProviderRegistry(models, {})
+
+    original = catalogue("first")
+    current = original
+    loads = []
+
+    def load():
+        loads.append(current)
+        return current
+
+    def plan():
+        return official_plan(
+            suite="public-smoke", providers=["openai"], arenas=["tic-tac-toe"],
+        )
+
+    monkeypatch.setattr("eslams.planning.load_provider_registry", load)
+    rows = original.list_models()
+    expected = sha256_json([row.to_dict() for row in rows])
+    rows[0].capability_flags.clear()
+    first = plan()
+    assert len(loads) == 1
+    assert first["selected_models"] == ["openai:another", "openai:first"]
+    assert first["registry_hash"] == expected
+    snapshot = original.plan_inputs
+    with pytest.raises(AttributeError):
+        original.plan_inputs = None
+    assert original.plan_inputs is snapshot
+    assert battlefield_plan(
+        pairs=["mock:local"], arenas=["tic-tac-toe"],
+    )["registry_hash"] == expected
+
+    current = catalogue("second")
+    second = plan()
+    assert second["selected_models"] == ["openai:another", "openai:second"]
+    assert second["registry_hash"] == sha256_json([row.to_dict() for row in current.list_models()])
+    assert second["registry_hash"] != expected
+    assert original.plan_inputs.registry_hash == expected
 
 
 def test_duplicate_registration_preserves_original_arena():

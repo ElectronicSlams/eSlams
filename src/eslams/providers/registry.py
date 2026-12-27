@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
@@ -220,11 +220,30 @@ PROVIDER_ALIASES = {
 }
 
 
+@dataclass(frozen=True)
+class _PlanInputs:
+    registry_hash: str
+    providers: frozenset[str]
+    official_models: tuple[tuple[str, str], ...]
+
+
 class _ModelRecords(Mapping[tuple[str, str], ModelCapabilities]):
     """Return independent nested fields without copying the catalogue for one lookup."""
 
     def __init__(self, models: Mapping[tuple[str, str], ModelCapabilities]) -> None:
         self._records = MappingProxyType(dict(models))
+
+    def planning_snapshot(self) -> _PlanInputs:
+        # The snapshot owns these records. Only immutable fields leave it.
+        ordered = sorted(self._records.values(), key=lambda row: (row.provider, row.model))
+        return _PlanInputs(
+            registry_hash=sha256_json([row.to_dict() for row in ordered]),
+            providers=frozenset(row.provider for row in ordered),
+            official_models=tuple(
+                (row.provider, row.model) for row in ordered
+                if row.capability_enabled("official_eval")
+            ),
+        )
 
     def __getitem__(self, key: tuple[str, str]) -> ModelCapabilities:
         return deepcopy(self._records[key])
@@ -247,6 +266,11 @@ class ProviderRegistry:
         if not isinstance(self.models, _ModelRecords):
             object.__setattr__(self, "models", _ModelRecords(deepcopy(dict(self.models))))
         object.__setattr__(self, "organizations", MappingProxyType(dict(self.organizations)))
+
+    @cached_property
+    def plan_inputs(self) -> _PlanInputs:
+        """Keep selection and plan identity on the same registry across reloads."""
+        return cast(_ModelRecords, self.models).planning_snapshot()
 
     def get(self, provider: str, model: str) -> ModelCapabilities | None:
         return self.models.get((_normalize(provider), model))
