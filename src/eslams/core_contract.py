@@ -12,7 +12,7 @@ from typing import Any, Literal
 import eslams.arenas  # noqa: F401
 from eslams.action_descriptors import action_descriptors, action_token
 from eslams.arena import Arena, registry
-from eslams.arena_transport import deserialize_state, serialize_state
+from eslams.arena_transport import StatePayloadError, deserialize_state, serialize_state
 from eslams.contracts.versions import (
     CORE_ACTION_SCHEMA_VERSION,
     CORE_CONTRACT_VERSION,
@@ -123,7 +123,12 @@ def core_step(request: dict[str, Any]) -> dict[str, Any]:
 
         deserialize_start = perf_counter_ns()
         state_payload = _required_dict(request, "state")
-        state = deserialize_state(state_payload, strict_hash=True)
+        try:
+            state = deserialize_state(state_payload, strict_hash=True, arena=arena)
+        except StatePayloadError as exc:
+            raise CoreStepError(
+                "schema_mismatch", str(exc), stage="deserialize", recoverable=False,
+            ) from exc
         previous_state_hash = str(state.state_hash)
         timer.mark("deserializeMs", deserialize_start)
         timer.check_deadline(deadline_ms, "deserialize")

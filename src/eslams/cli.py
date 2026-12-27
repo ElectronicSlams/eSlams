@@ -1103,7 +1103,7 @@ def _core_command(args: argparse.Namespace) -> int:
         return 0 if step_payload.get("ok") is True else 1
     if args.core_command == "prompt":
         arena = registry.create(args.game)
-        state = deserialize_state(_read_json_file(args.state))
+        state = deserialize_state(_read_json_file(args.state), arena=arena)
         history = None
         if args.history is not None:
             envelope = _read_json_file(args.history)

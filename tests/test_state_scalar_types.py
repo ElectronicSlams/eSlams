@@ -69,7 +69,7 @@ def test_registered_state_round_trip_including_first_step(game):
     arena = registry.create(game)
     original = arena.initial_state(-19)
     for _ in range(2):
-        state = deserialize_state(json.loads(json.dumps(original.to_dict())))
+        state = deserialize_state(json.loads(json.dumps(original.to_dict())), arena=arena)
         assert state.state_hash == original.state_hash
         if state.terminal:
             break

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from typing import Any, Optional
 
 from eslams.arena import Arena, validate_seed
@@ -25,6 +26,14 @@ class BackgammonArena(Arena):
         "description": "Move as move:<source>-<target>, or pass only when all dice are blocked.",
     }
     max_turns = 160
+
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        point = r"(?:[0-9]|1[0-9]|2[0-3])"
+        return action == "pass" or re.fullmatch(
+            rf"move:(?:bar|{point})-(?:off|{point})", action,
+        ) is not None
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)

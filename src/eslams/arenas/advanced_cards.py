@@ -415,6 +415,21 @@ class HanabiArena(Arena):
     }
     max_turns = 60
 
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        if action.startswith(("play:", "discard:")):
+            hand = state.private_state_by_player.get(player_id, {}).get("hand")
+            index = action.split(":", 1)[1]
+            return (
+                isinstance(hand, list) and len(index) == 1 and index in "0123"
+                and int(index) < len(hand)
+            )
+        prefix = f"hint:{_other(player_id)}:"
+        return action.startswith(prefix) and action[len(prefix):] in (
+            *HANABI_COLORS, *(str(rank) for rank in HANABI_RANKS),
+        )
+
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
         deck = _hanabi_deck(seed)

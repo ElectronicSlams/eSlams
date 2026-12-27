@@ -155,6 +155,18 @@ class ShogiArena(Arena):
     }
     max_turns = 320
 
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        try:
+            if "*" in action:
+                _parse_shogi_drop(action)
+            else:
+                _parse_shogi_move(action)
+        except ValueError:
+            return False
+        return True
+
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
         board = _shogi_initial_board()
