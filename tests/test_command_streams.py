@@ -148,3 +148,24 @@ for i in range(4):
         "anne": 4, "ben": 4, "chao": 4,
     }
     assert all(record[2] == "x" * 180000 for record in records)
+
+
+def test_step_log_uses_single_line_request_ids(caplog):
+    from eslams.core_contract import CORE_CONTRACT_VERSION, core_step
+
+    request = {
+        "coreContractVersion": CORE_CONTRACT_VERSION,
+        "gameId": "missing\u2028game",
+        "requestId": "fixture\trequest",
+        "action": 1,
+    }
+    with caplog.at_level("INFO", logger="eslams.core_contract"):
+        result = core_step(request)
+    assert not result["ok"]
+    messages = [r.getMessage() for r in caplog.records if r.name == "eslams.core_contract"]
+    assert len(messages) == 2
+    assert all(len(m.splitlines()) == 1 and "\t" not in m for m in messages)
+    assert all(r"\u2028" in m for m in messages)
+    event = json.loads(messages[1].removeprefix("core telemetry "))
+    assert event["requestId"] == request["requestId"]
+    assert event["gameId"] == request["gameId"]
