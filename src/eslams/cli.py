@@ -973,7 +973,10 @@ def _main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         provider_runtime = ProviderRuntimeConfig(
             reasoning=args.reasoning,
-            openrouter_provider_order=tuple(_comma_list(args.openrouter_provider_order)),
+            openrouter_provider_order=(
+                tuple(args.openrouter_provider_order.split(","))
+                if args.openrouter_provider_order else ()
+            ),
             openrouter_allow_fallbacks=False,
             bedrock_region=args.bedrock_region,
             rate_card_id=args.rate_card_id,
@@ -1279,7 +1282,7 @@ def _plan_command(args: argparse.Namespace) -> int:
     if args.plan_command == "official":
         payload = official_plan(
             suite=args.suite,
-            providers=_comma_list(args.providers),
+            providers=args.providers.split(","),
             arenas=_comma_list(args.arenas),
             shard_count=args.shard_count,
         )
@@ -1290,7 +1293,7 @@ def _plan_command(args: argparse.Namespace) -> int:
             )
     elif args.plan_command == "battlefield":
         payload = battlefield_plan(
-            pairs=_comma_list(args.pairs),
+            pairs=args.pairs.split(","),
             arenas=_comma_list(args.arenas),
             shard_count=args.shard_count,
         )

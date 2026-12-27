@@ -172,8 +172,12 @@ class ProviderRuntimeConfig:
             or not isinstance(self.gemini_thinking_budget, int) or self.gemini_thinking_budget < -1
         ):
             raise ValueError("gemini_thinking_budget must be -1 or a non-negative integer")
-        if any(not item.strip() for item in self.openrouter_provider_order):
-            raise ValueError("openrouter_provider_order entries must be non-empty")
+        if not isinstance(self.openrouter_provider_order, (tuple, list)) or any(
+            not isinstance(item, str) or not item.strip() or item != item.strip()
+            or not item.isprintable() or any(ch in item for ch in ",;|\"'")
+            for item in self.openrouter_provider_order
+        ):
+            raise ValueError("openrouter_provider_order entries must be non-empty route names")
         if len(set(self.openrouter_provider_order)) != len(self.openrouter_provider_order):
             raise ValueError("openrouter_provider_order entries must be unique")
         if not isinstance(self.openrouter_allow_fallbacks, bool):

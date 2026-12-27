@@ -16,7 +16,7 @@ def test_publication_bundle_export_is_deterministic_and_storage_free(tmp_path: P
         RunConfig(arena_id="tic-tac-toe", seed=3, output_dir=tmp_path, archive=True)
     )
     plan = battlefield_plan(
-        pairs=["builtin:first-legal,builtin:first-legal"],
+        pairs=["builtin:first-legal", "builtin:first-legal"],
         arenas=["tic-tac-toe"],
     )
     plan_path = tmp_path / "plan.json"

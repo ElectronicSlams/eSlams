@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 from eslams.contracts.versions import (
     EVAL_PROGRESS_SCHEMA_VERSION,
@@ -33,9 +35,9 @@ class ResumeInvariant:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "case_id": self.case_id,
+            "case_id": normalize("NFC", self.case_id),
             "artifact_digest": self.artifact_digest,
-            "model_id": self.model_id,
+            "model_id": normalize("NFC", self.model_id),
             "suite_fingerprint": self.suite_fingerprint,
             "runner_version": self.runner_version,
             "plan_hash": self.plan_hash,
@@ -102,7 +104,8 @@ def checkpoint_records(checkpoint: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def plan_case_ids(plan: dict[str, Any]) -> list[str]:
-    case_ids: list[str] = []
+    """Interleave round-robin shards without parsing punctuation in case IDs."""
+    partitions: list[list[str]] = []
     shards = plan.get("shards")
     if not isinstance(shards, list):
         return []
@@ -111,8 +114,8 @@ def plan_case_ids(plan: dict[str, Any]) -> list[str]:
             continue
         values = shard.get("case_ids")
         if isinstance(values, list):
-            case_ids.extend(str(value) for value in values)
-    return sorted(case_ids)
+            partitions.append([str(value) for value in values])
+    return [item for row in zip_longest(*partitions) for item in row if item is not None]
 
 
 def progress_event(
