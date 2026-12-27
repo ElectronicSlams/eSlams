@@ -15,7 +15,7 @@ def updater(monkeypatch):
     spec = importlib.util.spec_from_file_location("fixture_update", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "_records_from_provider_apis", lambda: [])
+    monkeypatch.setattr("eslams.provider_credentials.provider_key", lambda name: None)
     return module
 
 
@@ -42,10 +42,21 @@ def transport(monkeypatch, replies):
 
 def test_refresh_accepts_two_direct_json_responses(updater, monkeypatch, tmp_path):
     output = tmp_path / "new.json"
-    seen = transport(monkeypatch, [httpx.Response(200, json={}), httpx.Response(200, json={})])
-    assert updater.main(["--output", str(output)]) == 0
+    overrides = tmp_path / "overrides.json"
+    overrides.write_text('{"models": []}', encoding="utf-8")
+    seen = transport(monkeypatch, [
+        httpx.Response(200, json={"openai": {"models": {"first": {"reasoning": True}}}}),
+        httpx.Response(200, json={"second": {"litellm_provider": "openai", "mode": "chat"}}),
+    ])
+    assert updater.main(["--output", str(output), "--overrides", str(overrides)]) == 0
     assert seen == [updater.MODELS_DEV_URL, updater.LITELLM_URL]
-    assert json.loads(output.read_text())["sources"] == ["models.dev", "litellm"]
+    snapshot = json.loads(output.read_text())
+    assert snapshot["sources"] == ["models.dev", "litellm"]
+    first, second = snapshot["models"]
+    assert first["model"] == "first" and first["sources"] == ["models.dev"]
+    assert first["supports_reasoning"] is True
+    assert second["model"] == "second" and second["sources"] == ["litellm"]
+    assert second["endpoints"] == ["chat"]
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
