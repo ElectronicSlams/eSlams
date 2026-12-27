@@ -1858,5 +1858,4 @@ def _unique_high_score_winner(scores: dict[str, float], players: list[str]) -> s
 
 
 def _safe_error_text(exc: Exception) -> str:
-    safe = _redact_sensitive_text(str(exc))
-    return safe.encode("utf-8", errors="backslashreplace").decode("utf-8")
+    return _redact_sensitive_text(str(exc))

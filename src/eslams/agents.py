@@ -32,7 +32,7 @@ from eslams.deadlines import (
     remaining_seconds,
     sleep_with_cancellation,
 )
-from eslams.diagnostics import inspect_urls
+from eslams.diagnostics import diagnostic_excerpt, inspect_urls
 from eslams.hashing import sha256_json
 from eslams.http_io import TotalTimeout, bounded_post, response_observation
 from eslams.model_actions import (
@@ -889,7 +889,7 @@ class ModelProviderAgent:
                     "provider": self.provider,
                     "model": self.model,
                     **(
-                        {"raw_action_text": text[:500]}
+                        {"raw_action_text": _action_excerpt(text, matches_credential)}
                         if self.provider in _PROVIDERS_WITH_RAW_ACTION_DIAGNOSTICS else {}
                     ),
                     "provider_receipt": self.last_receipt,
@@ -3555,6 +3555,15 @@ _SECRET_TEXT = re.compile(r"(?i)\b(?:sk|key|token)-[a-z0-9_-]{8,}\b|\b(?:basic|b
 _SECRET_TEXT_PATTERNS = (_SECRET_ASSIGNMENT, _SECRET_TEXT)
 
 
+def _action_excerpt(text: str, matches_credential: Callable[[str], bool]) -> str:
+    if len(text) <= 500:
+        return text
+    # Inspect the whole response before selecting either end or computing a label.
+    if action_text_matches(text, matches_credential):
+        return "[REDACTED]"
+    return _redact_sensitive_text(text)
+
+
 def _redact_sensitive_text(value: str) -> str:
     value = _sanitize_url_secrets(value)
     value = xai.scrub_text(value)
@@ -3564,7 +3573,7 @@ def _redact_sensitive_text(value: str) -> str:
     match = _SECRET_ASSIGNMENT.search(redacted)
     if match:
         redacted = redacted[:match.end()] + "[REDACTED]"
-    return _SECRET_TEXT.sub("[REDACTED]", redacted)[:500]
+    return diagnostic_excerpt(_SECRET_TEXT.sub("[REDACTED]", redacted))
 
 
 def _parse_model_action(
