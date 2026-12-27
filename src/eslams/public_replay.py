@@ -7,10 +7,11 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from eslams.artifact_snapshot import ArtifactSnapshot, ArtifactSource
 from eslams.artifacts import (
     ARTIFACT_VERSION,
     ArtifactValidator,
-    open_artifact,
+    artifact_snapshot,
 )
 from eslams.contracts.versions import ARTIFACT_MANIFEST_SCHEMA_VERSION
 from eslams.hashing import canonical_json, sha256_file, sha256_json
@@ -27,16 +28,23 @@ PUBLIC_EXPORT_MEMBERS: tuple[str, ...] = (
 )
 
 
-def export_public_replay(artifact_path: Path, output_dir: Path) -> Path:
+def export_public_replay(artifact_path: ArtifactSource, output_dir: Path) -> Path:
     """Export a no-secret public replay package directory."""
 
-    with staged_directory(output_dir, sources=[artifact_path]) as staged:
+    source = (
+        artifact_path.original if isinstance(artifact_path, ArtifactSnapshot) else artifact_path
+    )
+    with staged_directory(output_dir, sources=[source]) as staged:
         _export_public_replay(artifact_path, staged)
     return output_dir.resolve()
 
 
-def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
-    with open_artifact(artifact_path) as artifact_dir:
+def _export_public_replay(artifact_path: ArtifactSource, output_dir: Path) -> None:
+    with artifact_snapshot(artifact_path) as snapshot:
+        artifact_dir = snapshot.root
+        validation = ArtifactValidator().validate_report(snapshot, profile="auto")
+        if not validation.valid:
+            raise ValueError("artifact failed validation: " + "; ".join(validation.errors))
         manifest = _read_json(artifact_dir / "manifest.json")
         if (manifest.get("artifact_kind") == "recovered_position"
                 or manifest.get("run_metadata", {}).get("execution_mode")

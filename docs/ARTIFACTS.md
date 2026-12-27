@@ -21,6 +21,22 @@ materialization is cleaned on corrupt data, I/O failure or interruption. Trusted
 API integrations needing a different bound can explicitly supply `ArchiveLimits`
 to `eslams.zip_extract.extract_archive`; ordinary CLI reads use the safe defaults.
 
+Artifact readers capture a private temporary copy of both ZIP and expanded
+inputs. The expanded copy uses the same member count, per-file and total byte
+limits as ZIP extraction. Allow local temporary storage for one copy plus the
+compressed archive when applicable. `open_artifact` yields a temporary path
+valid only inside its context. Validation reports retain the original path.
+The source size and hash describe the captured bytes. Aggregate export checks
+the selected identity again and uses one snapshot per projection. Cleanup
+failures surface as errors with the directory to inspect.
+
+When a writer replaces an expanded artifact during capture, readers discard
+the partial copy and try again with a fresh private directory. This also
+covers a briefly missing `.eslams.d` name during installation. A read makes
+at most three attempts, waiting 2 ms then 20 ms between them. Repeated
+replacement can still prevent a read. Changes inside the same directory,
+validation errors and cleanup failures are reported immediately.
+
 Artifact writing stages the directory and ZIP before installing either. On a
 write or installation error, the writer removes its temporary outputs and
 restores replaced artifacts. Directory and ZIP installation are separate

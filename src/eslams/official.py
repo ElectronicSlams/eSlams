@@ -6,15 +6,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from eslams.artifact_inputs import artifact_inputs
-from eslams.artifacts import ArtifactValidator, extract_provider_usage, read_member
+from eslams.artifact_inputs import select_artifacts
+from eslams.artifact_snapshot import ArtifactSource
+from eslams.artifacts import extract_provider_usage, read_member
 from eslams.contracts.versions import OFFICIAL_RESULT_SCHEMA_VERSION
 from eslams.hashing import canonical_json
 from eslams.policy import policy_key, policy_label
 
 
 def merge_official_results(run_dir: Path, output_path: Path) -> Path:
-    artifacts = artifact_inputs(directory=run_dir)
+    artifacts = select_artifacts(directory=run_dir)
     rows: list[dict[str, Any]] = []
     aggregate_usage = {
         "input_tokens": 0,
@@ -25,34 +26,34 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
     }
     valid_count = 0
     signature_status_counts: dict[str, int] = {}
-    for artifact in artifacts:
-        validation = ArtifactValidator().validate_report(artifact, profile="auto")
-        summary = _read_optional_json(artifact, "public/public_result_summary.json")
-        if validation.valid:
-            valid_count += 1
-        signature_status_counts[validation.signature.status] = (
-            signature_status_counts.get(validation.signature.status, 0) + 1
-        )
-        usage = extract_provider_usage(artifact)["usage"]
-        for key in aggregate_usage:
-            value = usage.get(key)
-            if isinstance(value, int):
-                aggregate_usage[key] += value
-        rows.append(
-            {
-                "artifact": str(artifact),
-                "artifact_id": validation.artifact_id,
-                "run_id": validation.run_id,
-                "arena_id": summary.get("arena_id") if summary else None,
-                "winner": summary.get("winner") if summary else None,
-                "valid_for_scoring": summary.get("valid_for_scoring") if summary else None,
-                "per_case_run_valid": validation.per_case_run_valid,
-                "per_case_scoring_eligible": validation.per_case_scoring_eligible,
-                "proof_row_publication_eligible": validation.proof_row_publication_eligible,
-                "validation_status": "valid" if validation.valid else "invalid",
-                "runner_signature_status": validation.signature.status,
-            }
-        )
+    for selection in artifacts:
+        with selection.open() as (artifact, validation):
+            summary = _read_optional_json(artifact, "public/public_result_summary.json")
+            if validation.valid:
+                valid_count += 1
+            signature_status_counts[validation.signature.status] = (
+                signature_status_counts.get(validation.signature.status, 0) + 1
+            )
+            usage = extract_provider_usage(artifact)["usage"]
+            for key in aggregate_usage:
+                value = usage.get(key)
+                if isinstance(value, int):
+                    aggregate_usage[key] += value
+            rows.append(
+                {
+                    "artifact": str(selection.path),
+                    "artifact_id": validation.artifact_id,
+                    "run_id": validation.run_id,
+                    "arena_id": summary.get("arena_id") if summary else None,
+                    "winner": summary.get("winner") if summary else None,
+                    "valid_for_scoring": summary.get("valid_for_scoring") if summary else None,
+                    "per_case_run_valid": validation.per_case_run_valid,
+                    "per_case_scoring_eligible": validation.per_case_scoring_eligible,
+                    "proof_row_publication_eligible": validation.proof_row_publication_eligible,
+                    "validation_status": "valid" if validation.valid else "invalid",
+                    "runner_signature_status": validation.signature.status,
+                }
+            )
     payload = {
         "schema_version": OFFICIAL_RESULT_SCHEMA_VERSION,
         "case_counts": {
@@ -89,7 +90,7 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
     return output_path
 
 
-def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | None:
+def _read_optional_json(artifact_path: ArtifactSource, member: str) -> dict[str, Any] | None:
     try:
         value = json.loads(read_member(artifact_path, member).decode("utf-8"))
     except (OSError, KeyError, json.JSONDecodeError):
