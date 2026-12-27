@@ -15,7 +15,7 @@ from eslams.contracts.versions import (
     PROVIDER_RECEIPT_SCHEMA_VERSION,
 )
 from eslams.hashing import sha256_json
-from eslams.identity_fields import invalid_model_field, require_identity
+from eslams.identity_fields import invalid_model_field, invalid_run_field, require_identity
 
 PROVIDER_OUTCOMES: tuple[str, ...] = (
     "ok",
@@ -397,6 +397,9 @@ class ProviderAttemptEvent:
         missing = [name for name, value in required_strings.items() if not value]
         if missing:
             raise ValueError(f"required provider-attempt fields are empty: {', '.join(missing)}")
+        invalid = invalid_run_field({**required_strings, "case_id": self.case_id})
+        if invalid:
+            raise ValueError(f"invalid provider-attempt identity in {invalid}")
         require_identity(self.provider, "provider")
         require_identity(self.requested_model, "requested model")
         if self.resolved_model is not None:
@@ -635,7 +638,7 @@ def provider_receipt_validation_errors(payload: dict[str, Any]) -> list[str]:
 
     errors: list[str] = []
     errors.extend(f"provider receipt {error}" for error in _public_secret_errors(payload))
-    invalid_field = invalid_model_field(payload)
+    invalid_field = invalid_model_field(payload) or invalid_run_field(payload)
     if invalid_field:
         errors.append(f"provider receipt invalid identity in {invalid_field}")
     provider = payload.get("provider")

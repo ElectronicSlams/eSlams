@@ -1,10 +1,12 @@
 """Offline contract checks for readable identities in plans and public evidence."""
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
 from test_model_agents import _request
+from test_provider_attempt_contract_v06 import _event
 
 from eslams.agents import FirstLegalAgent, HttpAgent, ModelProviderAgent
 from eslams.artifacts import ArtifactValidator
@@ -12,7 +14,7 @@ from eslams.cli import main
 from eslams.contracts.provider import no_secret_examples, provider_receipt_validation_errors
 from eslams.identity_fields import valid_identity
 from eslams.planning import battlefield_plan
-from eslams.protocol import ProtocolError
+from eslams.protocol import ActResponse, AgentIdentity, ProtocolError
 from eslams.publication_export import _provider_model_rows
 from eslams.runner import RunConfig, Runner
 
@@ -110,3 +112,56 @@ def test_public_rows_and_default_agent_ids_share_one_canonical_model():
     assert len(_provider_model_rows([
         {"provider": "mock", "model": "Title"}, {"provider": "mock", "model": "title"},
     ])) == 2
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "suite_id", "case_id", "run_job_id", "official_run_id", "model_lane_id", "environment",
+        "verification_level", "eval_suite_version", "wrapper_version", "runner_version",
+        "suite_fingerprint", "plan_hash", "scoring_policy_version",
+    ],
+)
+def test_config_identities_are_checked_before_run(field):
+    for sep in ("\x00", "\t"):
+        with pytest.raises(ValueError, match="identity"):
+            RunConfig("tic-tac-toe", **{field: f"part{sep}two"})
+
+
+@pytest.mark.parametrize(
+    "field", ["run_job_id", "official_run_id", "model_lane_id", "environment", "case_id"],
+)
+def test_attempt_receipt_and_publication_share_run_identity_rules(field):
+    example = dict(no_secret_examples()["eslams.provider.receipt.v2"])
+    example[field] = "part\x00two"
+    assert any(field in error for error in provider_receipt_validation_errors(example))
+    with pytest.raises(ValueError, match="identity"):
+        replace(_event(), **{field: example[field]})
+    with pytest.raises(ValueError, match="identity"):
+        _provider_model_rows([example])
+
+
+def test_agent_identity_and_pins_are_single_printable_fields():
+    with pytest.raises(ProtocolError, match="identity"):
+        AgentIdentity.from_mapping({"id": "fixture", "version": "v1\x00local"})
+    with pytest.raises(ValueError, match="identity"):
+        RunConfig("tic-tac-toe", model_id_by_player={"player_1": "sample\x00text"})
+
+
+def test_prose_allows_new_lines_but_disallows_non_text_controls():
+    example = {"action": 0, "public_explanation": "first\nsecond", "metadata": {"a": ["b\tc"]}}
+    assert ActResponse.from_mapping(example).to_dict() == example
+    for extra in (
+        {"public_explanation": "one\x00two"},
+        {"metadata": {"text": [{"title": "one\x00two"}]}},
+        {"metadata": {"one\x00two": 3}},
+    ):
+        with pytest.raises(ProtocolError, match="control"):
+            ActResponse.from_mapping({**example, **extra})
+
+
+@pytest.mark.parametrize("flag", ["--case-id", "--suite-id"])
+def test_cli_rejects_unreadable_config_before_writing(flag, tmp_path, capsys):
+    assert main(["run", "--output-dir", str(tmp_path), flag, "one\ttwo"]) == 1
+    assert not list(tmp_path.iterdir())
+    assert "identity" in capsys.readouterr().err

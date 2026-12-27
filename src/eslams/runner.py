@@ -159,6 +159,9 @@ class RunConfig:
             raise ValueError("shard_index must be a nonnegative integer less than shard_count")
         if self.run_id is not None:
             _validate_run_id(self.run_id)
+        require_identity(self.arena_id, "arena ID", limit=4096)
+        require_identity(self.wrapper_version, "wrapper version", limit=4096)
+        require_identity(self.runner_version, "runner version", limit=4096)
         require_identity(self.verification_level, "verification level")
         require_identity(self.eval_suite_version, "evaluation suite version")
         if self.suite_id is not None:
@@ -176,11 +179,17 @@ class RunConfig:
             ("official_run_id", self.official_run_id),
             ("model_lane_id", self.model_lane_id),
             ("run_job_id", self.run_job_id),
+            ("suite_fingerprint", self.suite_fingerprint),
+            ("plan_hash", self.plan_hash),
+            ("scoring_policy_version", self.scoring_policy_version),
         ):
             if value is not None and not value:
                 raise ValueError(f"{name} cannot be empty")
+            if value is not None:
+                require_identity(value, name, limit=4096)
         if not self.environment:
             raise ValueError("environment cannot be empty")
+        require_identity(self.environment, "environment", limit=4096)
         _validate_failure_policy("on_agent_error", self.on_agent_error)
         _validate_failure_policy("on_illegal_action", self.on_illegal_action)
         if self.execution_profile not in EXECUTION_PROFILES:

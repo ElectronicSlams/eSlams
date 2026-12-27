@@ -9,6 +9,12 @@ MODEL_FIELDS = (
     "provider", "model", "requested_model", "locked_model_id", "resolved_model",
     "model_version_id", "served_model_name", "agent_id", "agent_version",
 )
+RUN_FIELDS = (
+    "case_id", "suite_id", "official_run_id", "model_lane_id", "run_job_id",
+    "environment", "physical_run_id", "run_id", "event_id", "logical_action_id",
+    "seat_id", "episode_id", "suite_fingerprint", "plan_hash",
+    "wrapper_version", "runner_version", "scoring_policy_version", "arena_version",
+)
 _SCRIPTS = {"LATIN", "CYRILLIC", "GREEK"}
 
 
@@ -58,10 +64,21 @@ def invalid_model_field(row: Mapping[str, object]) -> str | None:
     return None
 
 
+def invalid_run_field(row: Mapping[str, object]) -> str | None:
+    for key in RUN_FIELDS:
+        value = row.get(key)
+        if value is not None and not valid_identity(value, limit=4096):
+            return key
+    return None
+
+
 def manifest_identity_errors(manifest: Mapping[str, object]) -> list[str]:
     errors = []
+    invalid = invalid_run_field(manifest)
+    if invalid:
+        errors.append(f"invalid manifest identity in {invalid}")
     for name in ("agent_version", "verification_level", "verification_level_label",
-                 "verification_level_key", "eval_suite_version", "suite_id", "case_id"):
+                 "verification_level_key", "eval_suite_version"):
         value = manifest.get(name)
         if value is not None and not valid_identity(
             value, limit=65536 if name == "agent_version" else 1024,
@@ -75,10 +92,9 @@ def manifest_identity_errors(manifest: Mapping[str, object]) -> list[str]:
                 break
     metadata = manifest.get("run_metadata")
     if isinstance(metadata, dict):
-        for name in ("suite_id", "case_id"):
-            value = metadata.get(name)
-            if value is not None and not valid_identity(value, limit=4096):
-                errors.append(f"invalid manifest identity in {name}")
+        invalid = invalid_run_field(metadata)
+        if invalid:
+            errors.append(f"invalid manifest identity in {invalid}")
         pins = metadata.get("model_id_by_player")
         if isinstance(pins, dict) and any(
             not valid_identity(key) or not valid_identity(value) for key, value in pins.items()

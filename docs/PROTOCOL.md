@@ -111,3 +111,9 @@ failure policy and produce a diagnostic artifact with scoring disabled.
 Model-provider transport retries and action-repair attempts are separately
 configured in `ProviderRuntimeConfig` and recorded in the attempt ledger. That
 provider behavior does not promise a retry for arbitrary HTTP `/act` agents.
+
+Run, job, model lane, environment, suite and case identifiers must be printable
+single fields. The same rule applies to version labels and agent identities.
+Receipts, attempts and published model rows apply the same checks. Public
+explanations and metadata can contain ordinary tabs and line breaks. Other
+control characters, including NUL, are rejected even in nested metadata.

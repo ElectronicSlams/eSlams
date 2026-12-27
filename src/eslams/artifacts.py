@@ -628,6 +628,9 @@ def _write_artifact_directory(build: ArtifactBuildInput, artifact_dir: Path) -> 
         signature=_manifest_signature_metadata(signed=signing_key is not None),
     )
     manifest_dict = manifest.to_dict()
+    identity_errors = manifest_identity_errors(manifest_dict)
+    if identity_errors:
+        raise ValueError(identity_errors[0])
     manifest_path = artifact_dir / "manifest.json"
     _write_json(manifest_path, manifest_dict)
     if signing_key is not None:
