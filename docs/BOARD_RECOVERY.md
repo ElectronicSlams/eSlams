@@ -6,6 +6,11 @@ continuation. Supported historical arenas are tic-tac-toe 1.0.0, connect-four
 1.0.0 and othello 1.0.1. It does not support hidden-information games, a supplied
 board position, partial archive fragments or an unchecked ruleset migration.
 
+The history seed must be an integer in the JavaScript safe range
+(-9007199254740991 through 9007199254740991). Archives outside this range
+cannot be represented losslessly by this numeric contract. Do not round a
+source seed to make a descriptor pass.
+
 The permanent execution label is:
 
 > Recovered position; historical model routing unverified

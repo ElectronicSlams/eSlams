@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from eslams.contracts.limits import MAX_SEATS, bounded_integer
 from eslams.contracts.versions import (
     COOPERATIVE_TOPOLOGY_SCHEMA_VERSION,
     GAME_TOPOLOGY_SCHEMA_VERSION,
@@ -27,6 +28,17 @@ class GameTopology:
     score_type: str
     evaluated_player: str | None = None
     schema_version: str = GAME_TOPOLOGY_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        for count in (self.min_players, self.max_players, self.default_players):
+            if not bounded_integer(count, 1, MAX_SEATS):
+                raise ValueError(f"player counts must be integers from 1 to {MAX_SEATS}")
+        if not self.min_players <= self.default_players <= self.max_players:
+            raise ValueError("player counts must satisfy min <= default <= max")
+        if any(type(flag) is not bool for flag in (
+            self.winner_required, self.draw_allowed, self.placements_allowed,
+        )):
+            raise ValueError("topology flags must be boolean")
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -103,6 +115,8 @@ def multi_seat_topology(
     draw_allowed: bool = False,
     placements_allowed: bool = True,
 ) -> GameTopology:
+    if not bounded_integer(default_players, 3, MAX_SEATS):
+        raise ValueError(f"multi_seat requires an integer player count from 3 to {MAX_SEATS}")
     players = tuple(f"player_{index}" for index in range(1, default_players + 1))
     return GameTopology(
         mode="multi_seat",
@@ -127,14 +141,17 @@ def validate_topology(payload: dict[str, Any]) -> list[str]:
     max_players = payload.get("maxPlayers")
     default_players = payload.get("defaultPlayers")
 
-    if mode not in TOPOLOGY_MODES:
+    if not isinstance(mode, str) or mode not in TOPOLOGY_MODES:
         errors.append("topology.mode is unsupported")
     if not isinstance(controlled, list) or not all(isinstance(item, str) for item in controlled):
         errors.append("topology.controlledPlayers must be a string array")
     if not isinstance(environment, list) or not all(isinstance(item, str) for item in environment):
         errors.append("topology.environmentPlayers must be a string array")
+    for key in ("winnerRequired", "drawAllowed", "placementsAllowed"):
+        if type(payload.get(key)) is not bool:
+            errors.append(f"topology.{key} must be boolean")
     if not all(
-        isinstance(value, int) and value >= 1
+        bounded_integer(value, 1, MAX_SEATS)
         for value in (min_players, max_players, default_players)
     ):
         errors.append("topology player counts must be positive integers")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -67,6 +68,10 @@ class ActRequest:
     time_budget_ms: int | None
     memory_policy: str
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name in ("observation", "legal_actions", "action_schema", "history", "metadata"):
+            object.__setattr__(self, name, deepcopy(getattr(self, name)))
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> ActRequest:
@@ -129,13 +134,13 @@ class ActRequest:
             "arena": self.arena.to_dict(),
             "agent": self.agent.to_dict(),
             "active_player": self.active_player,
-            "observation": self.observation,
-            "legal_actions": self.legal_actions,
-            "action_schema": self.action_schema,
-            "history": self.history,
+            "observation": deepcopy(self.observation),
+            "legal_actions": deepcopy(self.legal_actions),
+            "action_schema": deepcopy(self.action_schema),
+            "history": deepcopy(self.history),
             "time_budget_ms": self.time_budget_ms,
             "memory_policy": self.memory_policy,
-            "metadata": self.metadata,
+            "metadata": deepcopy(self.metadata),
         }
 
 
