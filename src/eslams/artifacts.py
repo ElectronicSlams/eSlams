@@ -13,8 +13,8 @@ import stat
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Generator, Iterable, Iterator
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +32,7 @@ from eslams.contracts.artifact import (
 from eslams.contracts.provider import provider_receipt_validation_errors
 from eslams.contracts.replay import PublicReasoningRow, PublicReplayManifest, ReplayParticipant
 from eslams.contracts.safety import scan_public_payload
+from eslams.contracts.usage import project_receipt_usage
 from eslams.contracts.versions import (
     ARTIFACT_MANIFEST_SCHEMA_VERSION,
     ARTIFACT_VALIDATION_SCHEMA_VERSION,
@@ -42,6 +43,7 @@ from eslams.contracts.versions import (
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
@@ -777,32 +779,34 @@ def extract_validation_summary(path: Path) -> dict[str, Any] | None:
     return _extract_json_member(path, "validation/validation_summary.json")
 
 
+def _provider_receipts(path: Path) -> Generator[dict[str, Any], None, None]:
+    with open_artifact(path) as root:
+        member, error = _confine_artifact_member(root, "receipts/provider_receipts.jsonl")
+        if member is None:
+            raise ValueError(error)
+        try:
+            member.stat()
+        except FileNotFoundError:
+            return  # Artifacts without optional receipts contain no calls.
+        yield from iter_jsonl(member)
+
+
+@contextmanager
+def open_provider_receipts(path: Path) -> Iterator[Iterator[dict[str, Any]]]:
+    """Keep the artifact open only while consuming bounded, physical receipt rows."""
+    with closing(_provider_receipts(path)) as rows:
+        yield rows
+
+
+def extract_provider_receipts(path: Path) -> list[dict[str, Any]]:
+    """Materialize rows only when the caller explicitly requests the full list."""
+    with open_provider_receipts(path) as rows:
+        return list(rows)
+
+
 def extract_provider_usage(path: Path) -> dict[str, Any]:
-    rows = _extract_jsonl_member(path, "receipts/provider_receipts.jsonl")
-    totals = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "cached_input_tokens": 0,
-        "reasoning_tokens": 0,
-        "total_tokens": 0,
-    }
-    unavailable_reasons: list[str] = []
-    for row in rows:
-        usage = row.get("usage")
-        if not isinstance(usage, dict):
-            reason = row.get("usage_unavailable_reason")
-            if isinstance(reason, str):
-                unavailable_reasons.append(reason)
-            continue
-        for key in totals:
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                totals[key] += value
-    return {
-        "usage": totals,
-        "usage_unavailable_reasons": sorted(set(unavailable_reasons)),
-        "receipt_count": len(rows),
-    }
+    with open_provider_receipts(path) as rows:
+        return project_receipt_usage(rows)
 
 
 def extract_public_manifest(path: Path) -> dict[str, Any] | None:
@@ -1377,24 +1381,6 @@ def _extract_json_member(path: Path, member: str) -> dict[str, Any] | None:
     except (OSError, KeyError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
-
-
-def _extract_jsonl_member(path: Path, member: str) -> list[dict[str, Any]]:
-    try:
-        lines = read_member(path, member).decode("utf-8").splitlines()
-    except (OSError, KeyError):
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict):
-            rows.append(value)
-    return rows
 
 
 def _validation_report(

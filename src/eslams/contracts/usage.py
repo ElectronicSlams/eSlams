@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -373,3 +374,59 @@ def no_secret_example() -> dict[str, Any]:
         cost_complete=False,
         by_seat={"player_1": {"totalTokens": 15, "costUsd": None}},
     ).to_dict()
+
+
+PROJECTION_COUNTERS = (
+    "input_tokens",
+    "output_tokens",
+    "cached_input_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+)
+
+
+class ReceiptUsage:
+    """Fold one receipt at a time without retaining the underlying request data."""
+
+    def __init__(self) -> None:
+        self.totals = dict.fromkeys(PROJECTION_COUNTERS, 0)
+        self.separate = 0
+        self.reasons: set[str] = set()
+        self.count = 0
+
+    def add(self, receipt: dict[str, Any]) -> None:
+        self.count += 1
+        usage = receipt.get("usage")
+        if not isinstance(usage, dict) or not usage:
+            self.reasons.add("provider_usage_missing")
+            return
+        if not _usage_is_complete(usage) or receipt.get("usage_complete") is False:
+            self.reasons.add("provider_usage_incomplete")
+            return
+        if (usage.get("cached_input_tokens") or 0) > usage["input_tokens"]:
+            self.reasons.add("provider_usage_malformed")
+            return
+        for key in self.totals:
+            self.totals[key] += usage.get(key) or 0
+            if self.totals[key] > 2**64 - 1:
+                self.reasons.add("token_count_out_of_range")
+        if usage["reasoning_included_in_output"] is False:
+            self.separate += usage.get("reasoning_tokens") or 0
+
+    def to_dict(self) -> dict[str, Any]:
+        reasons = self.reasons if self.count else {"no_provider_calls"}
+        return {
+            "usage": dict.fromkeys(PROJECTION_COUNTERS) if reasons else dict(self.totals),
+            "usage_complete": not reasons,
+            "usage_unavailable_reasons": sorted(reasons),
+            "receipt_count": self.count,
+            "separate_reasoning_tokens": None if reasons else self.separate,
+        }
+
+
+def project_receipt_usage(receipts: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Preserve missing and mixed-reasoning usage in aggregate and group rows."""
+    projection = ReceiptUsage()
+    for receipt in receipts:
+        projection.add(receipt)
+    return projection.to_dict()
