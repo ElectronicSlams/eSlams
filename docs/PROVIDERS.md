@@ -263,6 +263,16 @@ checks passed. This mode can run without credentials. A missing credential
 sets `checks.api_key_configured` and `readiness.configuration_ready` to false
 and produces a warning. Account visibility and inference remain unverified.
 
+To check credentials without making a provider request, add
+`--require-credentials` or pass `require_credentials=True` to
+`provider_preflight`. A missing or blank credential then gives `ok=false`,
+`provider_auth_failed` and CLI exit status 1. This checks local presence and
+format only. It cannot establish account access. Only `--live` enables a call.
+
+```bash
+eslams providers preflight --provider openai --model gpt-5-mini --require-credentials
+```
+
 Live preflight adds account model discovery where the provider exposes a Models
 API, one bounded inference, legal-action parsing, and normalized usage
 extraction:

@@ -583,6 +583,10 @@ def _main(argv: list[str] | None = None) -> int:
         help="Optional explicit preflight output maximum; provider defaults otherwise apply.",
     )
     providers_preflight.add_argument(
+        "--require-credentials", action="store_true",
+        help="Fail if provider credentials are missing. This option alone stays offline.",
+    )
+    providers_preflight.add_argument(
         "--strict-catalogue", action="store_true",
         help="Require catalogue eligibility and Models-list visibility; default is advisory.",
     )
@@ -1372,7 +1376,7 @@ def _providers_command(args: argparse.Namespace) -> int:
         payload = provider_preflight(
             args.provider, args.model, args.arena, live=args.live,
             time_budget_ms=args.time_budget_ms, max_output_tokens=args.max_output_tokens,
-            strict_catalogue=args.strict_catalogue,
+            strict_catalogue=args.strict_catalogue, require_credentials=args.require_credentials,
         )
         print(json.dumps(payload, indent=2))
         return 0 if payload["ok"] is True else 1

@@ -282,7 +282,9 @@ Official execution still disallows adapter retries.
 `preflight_mode` is `configuration_only` or `live`. Default catalogue and Models-list
 checks are advisory; use `--strict-catalogue` for conservative catalogue/list
 eligibility. An unknown/unlisted model can be tried with its exact requested ID.
-Offline `ok` means locally configured, with availability explicitly `unverified`.
+Offline `ok` means local checks passed, with availability still `unverified`.
+By default missing credentials produce a warning and `configuration_ready=false`.
+Use `--require-credentials` to fail the offline check when credentials are missing.
 Live `ok` additionally requires a legal action; it does not require optional usage
 counters or establish build identity, cost completeness or official eligibility.
 `readiness`, individual `checks`, `warnings`, inference `error` and separate
