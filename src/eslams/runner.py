@@ -8,7 +8,6 @@ import os
 import re
 import signal
 import stat
-import sys
 import threading
 import time
 import uuid
@@ -46,6 +45,7 @@ from eslams.board_recovery import (
     verify_recovered_position,
 )
 from eslams.chess_uci import UciChessAgent
+from eslams.console import emit
 from eslams.continuation import (
     ChessContinuation,
     new_call_matches_pin,
@@ -868,9 +868,9 @@ class Runner:
                 and getattr(exc, "winerror", None) != 1314
             ):
                 raise
-            print(
+            emit(
                 f"Warning: latest links were not updated; use artifact path {output}",
-                file=sys.stderr,
+                diagnostic=True,
             )
         return RunResult(
             run_id=run_id,

@@ -420,6 +420,23 @@ eslams agent publish \
   --url https://example.com/act
 ```
 
+## Redirecting command output
+
+A closed reader on a read-only listing leaves the command's own status
+intact. Validation still returns failure for invalid evidence. A full output
+device returns a write error. Missing or broken stderr never carries
+diagnostics into stdout.
+
+File-writing commands check for a closed stdout reader before dispatch on
+platforms with pipe polling. If confirmation is lost after a write, check
+the destination reported on stderr before retrying. Use an explicit
+`--run-id` to identify an attempted run.
+
+Each text row includes its newline in one write. On Linux, cooperating CLI
+processes sharing a FIFO also use advisory record locks for larger JSON
+documents. For other writers or platforms, give each command a separate
+output stream when a document may exceed the pipe's atomic write size.
+
 ## What a Run Produces
 
 Every Core run can produce:

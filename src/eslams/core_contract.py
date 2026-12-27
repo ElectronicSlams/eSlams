@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import dataclass, field
@@ -268,7 +269,10 @@ def core_step(request: dict[str, Any]) -> dict[str, Any]:
             error=exc.to_dict(),
         )
     except Exception as exc:
-        log.warning("core_step failed for %s: %s", game_id, exc, exc_info=True)
+        log.warning(
+            "core_step failed for %s requestId=%s error=%s",
+            ascii(game_id), ascii(request_id), type(exc).__name__,
+        )
         return _error_response(
             timer=timer,
             game_id=game_id,
@@ -622,7 +626,8 @@ def _emit_step_telemetry(response: dict[str, Any]) -> None:
         "legalActionCount": legal_actions.get("count") if isinstance(legal_actions, dict) else None,
         "timingsMs": response.get("timingsMs"),
     }
-    log.info("core telemetry %s", canonical_json(event))
+    # Keep the record on one physical line even for Unicode line separators.
+    log.info("core telemetry %s", json.dumps(event, sort_keys=True, separators=(",", ":")))
 
 
 def _compact_public_state(public_state: dict[str, Any]) -> dict[str, Any]:

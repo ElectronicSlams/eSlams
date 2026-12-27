@@ -9,6 +9,7 @@ import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from eslams.console import emit
 from eslams.hashing import sha256_json
 from eslams.native_artifact import (
     read_native_replay,
@@ -136,10 +137,10 @@ def add_native_cli(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def native_cli(args: argparse.Namespace) -> int:
     if args.native_command == "verify":
-        print(json.dumps(read_native_replay(args.artifact).summary(), sort_keys=True))
+        emit(json.dumps(read_native_replay(args.artifact).summary(), sort_keys=True))
         return 0
     if args.native_command == "replay":
-        print(json.dumps({"replay": str(render_native_replay(args.artifact, args.out))}))
+        emit(json.dumps({"replay": str(render_native_replay(args.artifact, args.out))}))
         return 0
     if args.native_command != "run":
         raise ValueError("unrecognized native command")
@@ -152,5 +153,5 @@ def native_cli(args: argparse.Namespace) -> int:
     )
     output = write_native_replay(args.out, artifact.contents)
     summary = read_native_replay(output).summary()
-    print(json.dumps({"artifact": str(output), **summary}, sort_keys=True))
+    emit(json.dumps({"artifact": str(output), **summary}, sort_keys=True))
     return 0 if summary["status"] == "complete" else 1
