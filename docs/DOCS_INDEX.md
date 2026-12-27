@@ -46,7 +46,7 @@
 | Registry snapshot and capability caveats | [REGISTRY_AVAILABLE_MODELS.md](REGISTRY_AVAILABLE_MODELS.md) |
 | Backlog dispositions and verification evidence | [BACKLOG_RESOLUTION.md](BACKLOG_RESOLUTION.md), [resolution ledger](backlog-resolution.json) |
 
-The lab guide pins Core 0.6.2 and requires Python 3.10+. Release changes and
+The lab guide pins Core 1.0.1 and requires Python 3.10+. Release changes and
 migration boundaries are recorded in [CHANGELOG.md](../CHANGELOG.md). Local validation and green tests do not confer Official trust.
 
 - [Native DeepSeek adapter](providers/DEEPSEEK.md): API evidence, configuration, limits and offline fixtures.

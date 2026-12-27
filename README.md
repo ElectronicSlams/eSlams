@@ -104,8 +104,11 @@ human, validated by a machine, and uploaded as a portable proof package.
 
 ## Install
 
-For Core 1.0.1 use the [GitHub release wheel](https://github.com/ElectronicSlams/eSlams/releases/tag/v1.0.1).
-The PyPI package may contain an earlier version.
+Install [Core 1.0.1 from PyPI](https://pypi.org/project/eslams-core/1.0.1/)
+with `python -m pip install eslams-core==1.0.1` on Python 3.10 or newer.
+The examples below install the same [GitHub release wheel](https://github.com/ElectronicSlams/eSlams/releases/tag/v1.0.1).
+Check its SHA-256 against the release's `SHA256SUMS`. Older interpreters
+may resolve an older Core when the version is omitted.
 
 On Linux/macOS (including systems with an externally managed Python):
 
@@ -483,6 +486,11 @@ winner, terminal reason, legal count, check/checkmate status, and score.
 
 ## Platform Contracts
 
+The Runner keeps HTTP nonces in process memory by default. Set
+`ESLAMS_RUNNER_NONCE_DB` to a local SQLite file to share the cache across
+workers on one host and persist it across restarts. See
+[Runner nonce storage](https://github.com/ElectronicSlams/eSlams/blob/main/docs/PLATFORM_CONTRACTS.md#runner-nonce-storage).
+
 Core exposes stable, no-secret contracts for Platform and runner/container
 integrations. See [docs/PLATFORM_CONTRACTS.md](https://github.com/ElectronicSlams/eSlams/blob/main/docs/PLATFORM_CONTRACTS.md) for
 schema export, validation profiles, public replay packages, provider receipts,
@@ -815,7 +823,7 @@ Volcengine Ark and Coding Plan use different services.
 
 The [Shanghai AI Lab adapter](https://github.com/ElectronicSlams/eSlams/blob/main/docs/SHANGHAI_AI_LAB.md) calls the
 Atria service with an explicit model ID. Reasoning controls are unverified and
-rejected; missing identity and accounting stay unknown. The package remains 0.7.0.
+rejected; missing identity and accounting stay unknown.
 
 MiniMax calls its [direct Chat Completions API](https://github.com/ElectronicSlams/eSlams/blob/main/docs/providers/MINIMAX.md) with
 separated reasoning and no model or provider fallback. Select an explicit model such as
@@ -1046,11 +1054,7 @@ portable distributions and accessible replay controls. It emits
 `eslams-runner:0.6.2` and `eslams-schema-bundle-v5`; the new cooperative v2
 contracts represent Hanabi team scores without an individual winner.
 
-Upgrade in Python **3.10 or newer**:
-
-```bash
-python -m pip install --upgrade eslams-core==0.6.2
-```
+This is a historical snapshot. For the current release see [Install](#install).
 
 Agent servers now bind to `127.0.0.1`; remote/container access needs an explicit
 `--host 0.0.0.0`. Arena sessions require a configured secret, and Runner HTTP

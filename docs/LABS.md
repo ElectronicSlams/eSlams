@@ -1,13 +1,13 @@
 # Local lab quickstart
 
 Install the published engine in a fresh Python virtual environment. The package
-pin below is **0.6.2**, which requires Python 3.10 or newer.
+pin below is **1.0.1**, which requires Python 3.10 or newer.
 Use Python 3.12 for this walkthrough.
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install eslams-core==0.6.2
+python -m pip install eslams-core==1.0.1
 eslams init
 eslams run --arena connect-four --agent random --opponent first-legal
 eslams validate runs/latest.eslams --profile runner-bundle
@@ -23,7 +23,7 @@ independent trust in a local keyholder or produce a public rank.
 
 For source development, clone the repository, use a separate virtual
 environment and run `python -m pip install -e ".[dev]"` instead of the PyPI
-installation. Check out `v0.6.2` to work with the release source; follow
+installation. Check out `v1.0.1` to work with the release source; follow
 [CONTRIBUTING.md](../CONTRIBUTING.md) for development checks.
 
 ## Bring your own provider key

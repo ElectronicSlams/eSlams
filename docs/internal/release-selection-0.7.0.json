@@ -1,6 +1,7 @@
 {
   "schema_version": "eslams.release-selection.v1",
-  "version": "0.7.0rc1",
+  "version": "0.7.0",
+  "selection_version": "0.7.0rc1",
   "baseline": "a935245c96555c5c50a5fd8d48b778a50ad8290e",
   "base": "ea786e392dfa13f143e9f8d4f2907183f22c0f53",
   "pr226_head_included": "6df70125b2ef9406c0ad609b16d5ef7182c23fa1",
@@ -28,7 +29,8 @@
     "strict endpoint pinning/attestation for hosted official consumers"
   ],
   "publication_authorized_conditionally": true,
-  "publication_performed": false,
+  "publication_performed": true,
+  "published_release": "https://pypi.org/project/eslams-core/0.7.0/",
   "accepted_product_decision": {
     "PR226": "retain raw diagnostic top-level score fields; invalid public/official scored fields remain null; schema unchanged",
     "error_forfeit_and_fallback_exit": "preserve existing behaviour; documentation distinguishes diagnostic board outcome from competitive result"

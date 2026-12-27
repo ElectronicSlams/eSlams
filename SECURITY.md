@@ -85,9 +85,10 @@ Session envelopes authenticate base64-encoded private JSON; they do not encrypt
 it. Never send them to browsers. Human action descriptors are recipient-specific
 and need private routing; model action descriptors are omitted from public
 session responses. Runner snapshots cryptographically bind the game and ruleset.
-The HTTP signature nonce cache is bounded and process-local; multi-worker or
-restart-resistant deployments need affinity plus an external replay cache or
-request-key rotation.
+By default the HTTP nonce cache lives in one process and resets on restart.
+Set `ESLAMS_RUNNER_NONCE_DB` to a protected local SQLite file for persistence
+and atomic claims across workers on one host. Multiple hosts require a shared
+atomic [nonce store](docs/PLATFORM_CONTRACTS.md#runner-nonce-storage).
 
 Artifact readers confine manifest/signature members to the artifact root and
 refuse symlink and special members before reading payloads. ZIP reads share

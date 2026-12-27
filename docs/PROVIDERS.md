@@ -144,7 +144,7 @@ reasoning controls, terms, missing accounting and live-entitlement limitations.
 
 The proposed 0.7.1 [Apodex adapter](providers/APODEX.md) accepts only the two
 documented Core model IDs. Apodex Deep Research models run server-side tools and
-are outside this adapter. The package version remains 0.7.0 pending release review.
+are outside this adapter.
 
 The proposed 0.7.1 [Shanghai AI Lab adapter](SHANGHAI_AI_LAB.md) uses native
 reasoning defaults and requires an explicit model ID. Its reasoning accounting
@@ -208,7 +208,7 @@ reasoning controls, and account/region/accounting limitations.
 
 The 0.7.1 adapter workstream adds [Morph direct text inference](MORPH.md).
 It requires an explicit model ID and excludes Morph's specialized Apply, search,
-compaction and routing models. Package version remains 0.7.0 pending release review.
+compaction and routing models.
 
 See [Huawei MaaS / Pangu](providers/HUAWEI.md) for its verified direct Guiyang
 endpoint, explicit model requirement, thinking controls, and fixture evidence.

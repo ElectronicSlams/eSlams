@@ -1,4 +1,4 @@
-# Reka direct adapter (planned 0.7.1)
+# Reka direct adapter
 
 The `reka-ai` route calls Reka directly. `reka`, `reka_ai` and case-insensitive
 spellings are aliases for that provider identity. Model IDs are passed byte for
@@ -7,7 +7,6 @@ Every route requires an explicit model ID. Bare aliases, an empty suffix after
 the colon, and whitespace-only model IDs are rejected by CLI construction and
 preflight before network access. There is no default model, alternate model,
 broker route or provider fallback.
-The package version remains 0.7.0 until a separately reviewed release.
 
 ## Setup
 
@@ -25,7 +24,7 @@ billable inference:
 ```bash
 eslams providers models --provider reka-ai --live
 eslams providers preflight --provider reka-ai --model reka-flash-3 --arena tic-tac-toe --live
-eslams run --game tic-tac-toe --agent reka-ai:reka-flash-3 --opponent first-legal
+eslams run --arena tic-tac-toe --agent reka-ai:reka-flash-3 --opponent first-legal
 ```
 
 No live call or real provider credential was used to develop this adapter.

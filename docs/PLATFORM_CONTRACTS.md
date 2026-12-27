@@ -667,11 +667,21 @@ hidden until the arena reveal phase.
 
 Runner snapshots bind the signed payload to `game_id` and `ruleset_version`.
 Raw or unbound snapshots cannot restore HTTP sessions. Requests are limited
-to 1 MiB, signature headers to 8 KiB, and the per-process replay cache to 10,000
-live nonces. Nonce state is process-local: deploy with session affinity and a
-shared nonce store or gateway if multiple workers share a key. On restart, use a
-new request key or an external replay cache when replay resistance must span
-restarts.
+to 1 MiB and signature headers to 8 KiB.
+
+### Runner nonce storage
+
+With `ESLAMS_RUNNER_NONCE_DB` unset or empty, `create_runner_app()` keeps
+up to 10,000 live nonces in memory per process. This state is lost on restart.
+Set the variable to a writable local SQLite file to share claims atomically
+among workers on one host and retain them across restarts. Use the same absolute
+path for all workers. The operator manages file permissions and storage.
+The default SQLite limit is 10,000 live nonces per database. The value
+`:memory:` is rejected.
+
+An explicit `nonce_store=` argument takes precedence over the variable.
+For multiple hosts, supply an atomic store shared by all hosts. A network
+filesystem does not provide this guarantee. Session storage is separate.
 
 ## Cooperative catalogue consumers
 
