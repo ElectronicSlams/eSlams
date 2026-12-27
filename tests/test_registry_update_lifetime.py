@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -90,9 +91,24 @@ if hasattr(signal, "pthread_sigmask"):
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 root = Path(sys.argv[1])
 cli.__file__ = str(root / "src" / "eslams" / "cli.py")
+(root / "ready").touch()
 sys.exit(cli.main(["models", "update", "--output", str(root / "result.json")]))
 """
     with subprocess.Popen([sys.executable, "-c", runner, str(tmp_path)]) as child:
-        assert child.wait(timeout=15) in {-15, 143}
-        assert (tmp_path / "result.pid").read_text() == str(child.pid)
+        try:
+            # Interpreter and import time vary on shared machines. Start the
+            # command watchdog only once the CLI has finished importing.
+            ready = tmp_path / "ready"
+            deadline = time.monotonic() + 45
+            while not ready.exists() and child.poll() is None:
+                if time.monotonic() >= deadline:
+                    pytest.fail("registry fixture did not finish importing the CLI")
+                time.sleep(0.01)
+            assert ready.exists()
+            assert child.wait(timeout=15) in {-15, 143}
+            assert (tmp_path / "result.pid").read_text() == str(child.pid)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
     assert not (tmp_path / "result.json").exists()
