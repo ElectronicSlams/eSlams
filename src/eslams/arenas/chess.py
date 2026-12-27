@@ -115,7 +115,13 @@ class ChessArena(Arena):
         terminal = outcome is not None
         legal_details = [] if terminal else _legal_move_details(board)
         moves = [item["uci"] for item in legal_details]
-        legal = moves + ([] if terminal else _draw_claim_actions(board))
+        draw_claims = _draw_claims(board)
+        # Board.can_claim_draw() repeats both checks, including replaying move history.
+        can_claim = (
+            draw_claims["can_claim_fifty_move_rule"]
+            or draw_claims["can_claim_threefold_repetition"]
+        )
+        legal = moves + (_draw_claim_actions(board) if not terminal and can_claim else [])
         scores = _scores(outcome)
         return ArenaState(
             state_id=f"state_{turn:06d}",
@@ -136,7 +142,7 @@ class ChessArena(Arena):
                 "material": _material_table(board),
                 "material_balance": _material_balance(board),
                 "king_status": _king_status(board, legal_details),
-                "draw_claims": _draw_claims(board),
+                "draw_claims": draw_claims,
                 "terminal_reason": outcome.get("reason") if outcome else None,
                 "winner": outcome.get("winner") if outcome else None,
                 "final_validation": {
