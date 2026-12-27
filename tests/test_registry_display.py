@@ -77,8 +77,32 @@ def test_preflight_and_warnings_each_use_a_single_line(monkeypatch, capsys, tmp_
         raise ValueError("fixture complete")
 
     monkeypatch.setattr(cli.Runner, "run", stop)
-    cli.main(["run", "--agent", "openai:two\nlines", "--output-dir", str(tmp_path)])
+    monkeypatch.setattr(cli, "_agent_label", lambda agent: "openai:two\nlines")
+    cli.main(["run", "--agent", "openai:fixture", "--output-dir", str(tmp_path)])
     errors = capsys.readouterr().err.splitlines()
     assert any(line.startswith("Running eSlams") and "two\\u000alines" in line for line in errors)
     assert any(line.startswith("warning:") and "two\\u000alines" in line for line in errors)
     assert all(not line.startswith("lines") for line in errors)
+
+
+def test_status_and_reason_keep_one_display_field(monkeypatch, capsys):
+    status = "review\tpending"
+    reason = "awaiting\u2028review"
+    model = ModelCapabilities.from_mapping({
+        "provider": "fixture", "model": "sample", "launch_status": status,
+        "game_agent_supported": True,
+        "capability_flags": {"arena": {"enabled": False, "reason": reason}},
+    })
+    registry = ProviderRegistry({("fixture", "sample"): model}, {"fixture": "Example"})
+    monkeypatch.setattr(catalogue, "load_provider_registry", lambda: registry)
+    monkeypatch.setattr(catalogue, "game_catalogue_rows", lambda: [{"game_id": "chess"}])
+    assert cli.main(["catalogue", "models"]) == 0
+    assert capsys.readouterr().out.splitlines() == [r"fixture:sample status=review\u0009pending"]
+    assert cli.main(["catalogue", "availability"]) == 0
+    summary = capsys.readouterr().out.splitlines()
+    assert len(summary) == 2
+    assert summary[1] == r"chess status=not_evaluated reason=awaiting\u2028review models=1"
+    assert cli.main(["catalogue", "models", "--json"]) == 0
+    row, = json.loads(capsys.readouterr().out)
+    assert row["launch_status"] == status
+    assert row["capability_flags"]["arena"]["reason"] == reason
