@@ -99,9 +99,17 @@ class RunnerJobRequest:
             raise ValueError("policy_ids must be an array of nonempty strings")
         # Copy each seat separately so two seats backed by one caller object
         # cannot affect one another after construction.
-        object.__setattr__(self, "agents", {
-            seat: deepcopy(agent) for seat, agent in self.agents.items()
-        })
+        agents = {seat: deepcopy(agent) for seat, agent in self.agents.items()}
+        if self.schema_version == RUNNER_JOB_REQUEST_SCHEMA_VERSION:
+            for agent in agents.values():
+                for key in ("kind", "id"):
+                    if key in agent and (
+                        not isinstance(agent[key], str) or not agent[key].strip()
+                    ):
+                        raise ValueError(f"agents must use a nonblank string for {key}")
+                if agent.get("kind") == "builtin" and "id" not in agent:
+                    raise ValueError("builtin agents require an id")
+        object.__setattr__(self, "agents", agents)
         for name in ("artifact_output", "suite_context", "policy_ids"):
             object.__setattr__(self, name, deepcopy(getattr(self, name)))
 

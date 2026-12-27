@@ -18,7 +18,8 @@ export type RunnerJobRequestV2 = {
   arena_id: string;
   /** Validate with Number.isSafeInteger before serialization. */
   seed: number;
-  agents: Record<string, Record<string, unknown>>;
+  /** Runtime validation requires nonblank identifiers and an id for builtin agents. */
+  agents: Record<string, Record<string, unknown> & { kind?: string; id?: string }>;
   artifact_output: Record<string, unknown>;
   time_budget_ms: number | null;
   metadata: Record<string, unknown> & {

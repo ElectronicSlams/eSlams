@@ -30,6 +30,12 @@ from eslams.protocol import ActRequest
         ("model_id", " "),
         ("agents", {}),
         ("agents", {"player_1": None}),
+        ("agents", {"player_1": {"kind": "builtin"}}),
+        ("agents", {"player_1": {"kind": "builtin", "id": " "}}),
+        ("agents", {"player_1": {"kind": False, "id": "first-legal"}}),
+        ("agents", {"player_1": {"kind": " ", "id": "first-legal"}}),
+        ("agents", {"player_1": {"id": None}}),
+        ("agents", {"player_1": {"id": 5}}),
         ("artifact_output", {}),
         ("shard_index", True),
         ("shard_index", -1),
@@ -49,6 +55,21 @@ def test_runner_rejects_invalid_fields_in_schema_and_constructor(field, value):
     assert not Draft202012Validator(schema_for_version(payload["schema_version"])).is_valid(payload)
 
 
+def test_runner_accepts_detached_adapter_specific_seat_records():
+    settings = {"limits": [10, 20]}
+    source = {"player_1": {"kind": "extension", "options": settings},
+              "player_2": {"adapter": settings}}
+    job = replace(request(), agents=source)
+    settings["limits"].append(30)
+    body = job.to_dict()
+    Draft202012Validator(schema_for_version(job.schema_version)).validate(body)
+    assert body["agents"]["player_1"]["options"]["limits"] == [10, 20]
+    body["agents"]["player_1"]["options"]["limits"].append(40)
+    assert body["agents"]["player_2"]["adapter"]["limits"] == [10, 20]
+    assert job.agents["player_1"]["options"]["limits"] == [10, 20]
+    assert RunnerJobRequest.from_mapping(job.to_dict()) == job
+
+
 def test_request_owns_nested_policy_and_each_seat_after_validation():
     body = request(time_budget_ms=1500).to_dict()
     body["agents"]["player_2"] = body["agents"]["player_1"]
@@ -62,10 +83,16 @@ def test_request_owns_nested_policy_and_each_seat_after_validation():
 
     raw = _request().to_dict()
     raw["observation"]["cells"] = [1]
+    raw["legal_actions"] = [{"cell": [2]}]
+    raw["history"] = [{"turn": {"cell": [3]}}]
     action = ActRequest.from_mapping(raw)
-    raw["observation"]["cells"].append(2)
-    action.to_dict()["observation"]["cells"].append(3)
+    for source in (raw, action.to_dict()):
+        source["observation"]["cells"].append(2)
+        source["legal_actions"][0]["cell"].append(3)
+        source["history"][0]["turn"]["cell"].append(4)
     assert action.observation["cells"] == [1]
+    assert action.legal_actions == [{"cell": [2]}]
+    assert action.history == [{"turn": {"cell": [3]}}]
 
 
 @pytest.mark.parametrize("direction", [-1, 1])

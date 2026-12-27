@@ -20,8 +20,11 @@ event, action descriptor, and legal-action page payloads.
 
 For runner job v2, send a numeric seed between -9007199254740991 and
 9007199254740991 inclusive. This keeps each integer exact in JavaScript.
-Use a nonempty agent object per seat and an explicit output object. Optional
-identifiers may be null. Supply policy IDs as an array of nonblank strings.
+Use a nonempty agent object per seat and an explicit output object. In a
+seat record, `kind` and `id` must be nonblank strings when present. Set
+`id` for every `builtin` agent. Other agent fields can carry adapter-specific
+data. The optional job-level `case_id` and `model_id` may be null.
+Supply policy IDs as an array of nonblank strings.
 Shard counts and topology seat counts range from 1 to 1024. Shard indexes
 are zero based and must be below the shard count when provided. Durations
 fit signed 32-bit milliseconds. Python validates these conditions before

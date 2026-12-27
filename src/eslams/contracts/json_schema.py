@@ -404,9 +404,19 @@ def _runner_job_request_schema() -> dict[str, Any]:
             "arena_id": {"type": "string", "minLength": 1, "pattern": r"\S"},
             "seed": {"type": "integer", "minimum": -MAX_WIRE_INTEGER,
                      "maximum": MAX_WIRE_INTEGER},
-            "agents": {"type": "object", "minProperties": 1,
-                       "propertyNames": {"pattern": r"\S"},
-                       "additionalProperties": {"type": "object", "minProperties": 1}},
+            "agents": {
+                "type": "object", "minProperties": 1,
+                "propertyNames": {"pattern": r"\S"},
+                "additionalProperties": {
+                    "type": "object", "minProperties": 1,
+                    "properties": {
+                        "kind": {"type": "string", "pattern": r"\S"},
+                        "id": {"type": "string", "pattern": r"\S"},
+                    },
+                    "if": {"required": ["kind"], "properties": {"kind": {"const": "builtin"}}},
+                    "then": {"required": ["id"]},
+                },
+            },
             "artifact_output": {"type": "object", "minProperties": 1},
             "suite_context": {"type": "object"},
             "case_id": {"type": ["string", "null"], "pattern": r"\S"},
