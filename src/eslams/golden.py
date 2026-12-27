@@ -52,7 +52,7 @@ def golden_fixture_for_game(*, game_id: str, seed: int = 1) -> dict[str, Any]:
             scores = terminal.get("scores")
             if isinstance(scores, dict):
                 expected_scores = {str(key): float(value) for key, value in scores.items()}
-            expected_terminal = bool(terminal.get("terminal"))
+            expected_terminal = terminal.get("terminal") is True
     return {
         "gameId": game_id,
         "coreVersion": CORE_PACKAGE_VERSION,

@@ -75,3 +75,17 @@ def test_registered_state_round_trip_including_first_step(game):
             break
         action = arena.legal_actions_for(state, state.active_player)[0]
         original = arena.apply_action(state, state.active_player, action)
+
+
+@pytest.mark.parametrize("value,expected", [(True, True), (False, False), ("false", False)])
+def test_replay_and_golden_only_mark_explicit_terminal_states(value, expected, monkeypatch):
+    from eslams import golden
+    from eslams.replay_projection import display_frame_rows_from_dicts
+
+    frame, = display_frame_rows_from_dicts([{"terminal": value}])
+    assert frame["summary"]["terminal"] is expected
+    monkeypatch.setattr(golden, "core_step", lambda request: {
+        "ok": True, "nextStateHash": "fixture", "terminal": {"terminal": value},
+    })
+    row = golden.golden_fixture_for_game(game_id="tic-tac-toe")
+    assert row["expectedTerminal"] is expected
