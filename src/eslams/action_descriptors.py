@@ -97,6 +97,9 @@ CONTROL_LABELS = {
 SUIT_SYMBOLS = {"C": "\u2663", "D": "\u2666", "H": "\u2665", "S": "\u2660"}
 SUIT_NAMES = {"C": "clubs", "D": "diamonds", "H": "hearts", "S": "spades"}
 CARD_RE = re.compile(r"^(A|K|Q|J|10|[2-9]|T)([CDHS])$")
+# All shipped board and hand indices fit in three decimal places. Only
+# canonical ASCII tokens are safe to turn into one-based display positions.
+_INDEX = re.compile(r"0|[1-9][0-9]{0,2}")
 
 
 def action_token(action: Any) -> str:
@@ -121,7 +124,7 @@ def action_descriptors(
 
 def describe_action(*, game_id: str, state: ArenaState, action: Any) -> ActionDescriptor:
     token = action_token(action)
-    if isinstance(action, int):
+    if type(action) is int:
         return _integer_descriptor(game_id, state, action, token)
     if isinstance(action, list):
         return _list_descriptor(game_id, action, token)
@@ -177,15 +180,17 @@ def _integer_descriptor(
 
 
 def _list_descriptor(game_id: str, action: list[Any], token: str) -> ActionDescriptor:
-    if game_id == "othello" and len(action) == 2:
+    if game_id == "othello":
+        if len(action) != 2 or not all(type(v) is int and 0 <= v < 8 for v in action):
+            return _fallback_descriptor(token)
         row, col = action
-        label = f"Place at row {int(row) + 1}, column {int(col) + 1}"
+        label = f"Place at row {row + 1}, column {col + 1}"
         return _descriptor(
             token,
             label,
-            f"R{int(row) + 1}C{int(col) + 1}",
+            f"R{row + 1}C{col + 1}",
             "place",
-            f"row {int(row) + 1}, column {int(col) + 1}",
+            f"row {row + 1}, column {col + 1}",
             "place_piece",
         )
     label = "Choose " + ", ".join(str(item) for item in action)
@@ -201,7 +206,7 @@ def _string_descriptor(
     chess = _chess_descriptor(state, action, token)
     if game_id == "chess" and chess is not None:
         return chess
-    if game_id == "liars-dice" and re.match(r"^\d+x\d+$", action):
+    if game_id == "liars-dice" and re.fullmatch(r"(?:[1-9]|10)x[1-6]", action):
         count, face = action.split("x", 1)
         label = f"Bid {count} x {face}"
         return _descriptor(token, label, f"{count}x{face}", "bid", f"{count} x {face}", "bid")
@@ -209,18 +214,18 @@ def _string_descriptor(
         pentago = _pentago_descriptor(action, token)
         if pentago is not None:
             return pentago
-    if "," in action and "-" not in action and all(part.isdigit() for part in action.split(",")):
-        row, col = action.split(",", 1)
-        label = f"Target row {int(row) + 1}, column {int(col) + 1}"
+    if re.fullmatch(r"[0-4],[0-4]", action):
+        row, col = map(int, action.split(","))
+        label = f"Target row {row + 1}, column {col + 1}"
         return _descriptor(
             token,
             label,
-            f"R{int(row) + 1}C{int(col) + 1}",
+            f"R{row + 1}C{col + 1}",
             "target",
             label[7:].lower(),
             "target_cell",
         )
-    if "-" in action and re.match(r"^[a-z]?\d+[a-z]?-?[a-z]?\d+[a-z]?$", action):
+    if re.fullmatch(r"[a-z]?[0-9]+[a-z]?-[a-z]?[0-9]+[a-z]?", action):
         label = f"Move {action.replace('-', ' to ')}"
         return _descriptor(token, label, action, "move", action, "move_piece")
     if action.startswith("move:"):
@@ -229,7 +234,7 @@ def _string_descriptor(
         return _descriptor(token, label, obj, "move", obj, "move_piece")
     colon_prefixes = ("play:", "discard:", "draw:", "call:", "bet:", "bid:", "offer:", "place:")
     if action.startswith(colon_prefixes):
-        return _colon_descriptor(action, token)
+        return _colon_descriptor(game_id, action, token)
     if action in CONTROL_LABELS:
         label = CONTROL_LABELS[action]
         verb = label.split()[0].lower()
@@ -259,10 +264,9 @@ def _chess_descriptor(state: ArenaState, action: str, token: str) -> ActionDescr
 
 
 def _pentago_descriptor(action: str, token: str) -> ActionDescriptor | None:
-    parts = action.split(":")
-    if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+    if not re.fullmatch(r"(?:[0-9]|[12][0-9]|3[0-5]):[0-3]:(?:cw|ccw)", action):
         return None
-    cell, quadrant, direction = parts
+    cell, quadrant, direction = action.split(":")
     direction_label = "clockwise" if direction == "cw" else "counter-clockwise"
     label = f"Place at cell {int(cell) + 1}, rotate quadrant {int(quadrant) + 1} {direction_label}"
     return _descriptor(
@@ -275,13 +279,15 @@ def _pentago_descriptor(action: str, token: str) -> ActionDescriptor | None:
     )
 
 
-def _colon_descriptor(action: str, token: str) -> ActionDescriptor:
+def _colon_descriptor(game_id: str, action: str, token: str) -> ActionDescriptor:
     verb, value = action.split(":", 1)
     if verb in {"play", "discard"}:
-        if value.isdigit():
+        if _INDEX.fullmatch(value):
             index_label = f"card {int(value) + 1}"
             label = f"{verb.capitalize()} {index_label}"
             return _descriptor(token, label, index_label.title(), verb, index_label, f"{verb}_card")
+        if game_id == "hanabi" or value.isnumeric() or not value:
+            return _fallback_descriptor(token)
         cards = [_format_card(part.strip()) for part in value.split(",") if part.strip()]
         obj = _join_words(cards) if cards else value
         label = f"{verb.capitalize()} {obj}"
@@ -302,14 +308,18 @@ def _colon_descriptor(action: str, token: str) -> ActionDescriptor:
         label = f"Offer {obj}"
         return _descriptor(token, label, obj, "offer", obj, "offer")
     if verb == "place":
-        label = f"Place at point {int(value) + 1}" if value.isdigit() else f"Place {value}"
-        short = f"Point {int(value) + 1}" if value.isdigit() else value
+        if re.fullmatch(r"[0-9]{1,2}:capture:[0-9]{1,2}", value):
+            return _descriptor(token, f"Place {value}", value, "place", value, "place_piece")
+        if not _INDEX.fullmatch(value):
+            return _fallback_descriptor(token)
+        label = f"Place at point {int(value) + 1}"
+        short = f"Point {int(value) + 1}"
         return _descriptor(token, label, short, "place", short.lower(), "place_piece")
     return _fallback_descriptor(token)
 
 
 def _fallback_descriptor(token: str) -> ActionDescriptor:
-    label = _title_token(token)
+    label = _title_token(token).strip()
     verb = label.split()[0].lower() if label else "choose"
     return _descriptor(
         token,
