@@ -40,6 +40,7 @@ from eslams.contracts.versions import (
     REPLAY_MANIFEST_SCHEMA_VERSION,
     RUNNER_VERSION,
 )
+from eslams.display_text import escaped_controls
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output_lock import output_lock
@@ -1504,7 +1505,7 @@ def _write_json(path: Path, payload: Any) -> None:
 
 def _write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    _write_text(path, "".join(canonical_json(row) + "\n" for row in rows))
+    _write_text(path, "".join(escaped_controls(canonical_json(row)) + "\n" for row in rows))
 
 
 def _canonical_hashed_payload(payload: Any) -> Any:

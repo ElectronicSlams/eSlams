@@ -207,9 +207,9 @@ const STATE_KEYS = ["state_id", "turn", "active_player", "public_state",
 
 export function stateHash(state: CoreLiteState): string {
   // Python ArenaState hashes exactly these fields and serializes scores as floats.
-  const fields = STATE_KEYS.slice().sort().map((key) => {
+  const fields = STATE_KEYS.slice().sort(compareJsonKeys).map((key) => {
     const value = state[key as keyof CoreLiteState];
-    const encoded = key === "scores" ? `{${Object.keys(state.scores).sort().map((player) => {
+    const encoded = key === "scores" ? `{${Object.keys(state.scores).sort(compareJsonKeys).map((player) => {
       const score = state.scores[player as PlayerId];
       if (!Number.isFinite(score)) throw new Error("score must be finite");
       return `${JSON.stringify(player)}:${Number.isInteger(score) ? `${score}.0` : String(score)}`;

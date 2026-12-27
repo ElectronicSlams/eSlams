@@ -19,6 +19,7 @@ import eslams.arenas  # noqa: F401
 from eslams.arena import registry
 from eslams.arena_transport import deserialize_state, serialize_state
 from eslams.core_contract import core_step
+from eslams.hashing import state_hash
 
 
 def response(game: str, state: dict[str, Any], action: Any) -> dict[str, Any]:
@@ -82,7 +83,14 @@ def fixtures() -> dict[str, Any]:
         unicode_state = serialize_state(deserialize_state(unicode_state))
         steps.append({"game": game, "state": unicode_state, "action": 0,
                       "expected": response(game, unicode_state, 0)})
-    return {"initial": initial, "steps": steps}
+    # Serialization fixture only. These display names are not arena seat IDs.
+    labels = copy.deepcopy(initial[0]["state"])
+    labels.pop("state_hash")
+    labels["scores"] = {"\U00010000": 1.0, "\ufffd": 0.0, "A": 2.0, "a": 3.0}
+    return {
+        "initial": initial, "steps": steps,
+        "labelOrder": {"state": labels, "expected": state_hash(labels)},
+    }
 
 
 NODE_CHECK = r"""
@@ -92,6 +100,8 @@ import { pathToFileURL } from 'node:url';
 const runtime = await import(pathToFileURL(process.argv[2]));
 const { createInitialState, applyAction, stateHash } = runtime;
 const fixtures = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+assert.equal(stateHash(fixtures.labelOrder.state), fixtures.labelOrder.expected,
+  'score keys follow Python code point order');
 for (const row of fixtures.initial) {
   assert.deepEqual(createInitialState(row.game, 'standard', row.seed), row.state);
 }

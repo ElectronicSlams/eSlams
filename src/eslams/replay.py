@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from eslams.display_text import escaped_controls, replay_filename
 from eslams.output import write_text_file
 
 
@@ -20,7 +21,7 @@ def render_replay_html(
 
     artifact_path = artifact_path.resolve()
     name = artifact_path.name.removesuffix(".eslams.d").removesuffix(".eslams")
-    output = output_path or artifact_path.with_name(f"{name}.replay.html")
+    output = output_path or artifact_path.with_name(replay_filename(name))
     with open_artifact(artifact_path) as root:
         report = ArtifactValidator().validate_report(root, profile="auto")
         if not report.valid and not diagnostic:
@@ -42,7 +43,7 @@ def _read_replay_events(artifact_path: Path) -> list[dict[str, Any]]:
     replay_file = artifact_path / "replay" / "replay_events.jsonl"
     return [
         json.loads(line)
-        for line in replay_file.read_text(encoding="utf-8").splitlines()
+        for line in replay_file.read_text(encoding="utf-8").split("\n")
         if line.strip()
     ]
 
@@ -110,7 +111,8 @@ def _write_replay(
 
 
 def _script_json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    encoded = escaped_controls(json.dumps(value, ensure_ascii=False, allow_nan=False))
+    return encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
 def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
@@ -458,7 +460,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     </div>
     <div class="muted" id="sourceLabel">Generated from public replay events</div>
   </header>
-  <p role="status" id="artifactTrust">""" + html.escape(status) + """</p>
+  <p role="status" id="artifactTrust">""" + html.escape(escaped_controls(status)) + """</p>
   <section class="shell">
     <section class="stage">
       <div class="status">
@@ -491,10 +493,30 @@ const glyphs = {
   p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚'
 };
 
+function visibleText(value) {
+  return String(value ?? '').replace(/[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u206f]/gu,
+    char => `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+}
+
+function isolated(value) {
+  return `<bdi dir="auto">${escapeHtml(value)}</bdi>`;
+}
+
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  return visibleText(value).replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
+}
+
+function compareCodePoints(left, right) {
+  // Match Python for both supplementary characters and label prefixes.
+  const a = Array.from(left);
+  const b = Array.from(right);
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const order = a[index].codePointAt(0) - b[index].codePointAt(0);
+    if (order) return order;
+  }
+  return a.length - b.length;
 }
 
 function replayPlayers() {
@@ -510,7 +532,7 @@ function replayPlayers() {
   for (const move of moveEntries()) {
     if (move.mover) seen.add(String(move.mover));
   }
-  return [...seen].sort();
+  return [...seen].sort(compareCodePoints);
 }
 
 function renderPlayerPanels() {
@@ -525,10 +547,10 @@ function renderPlayerPanels() {
     column.innerHTML = columnPlayers.map((player) => {
       const index = players.indexOf(player) + 1;
       return `
-        <aside class="agent" id="panel-${escapeHtml(player)}">
+        <aside class="agent" id="panel-${index}">
           <p class="agent-label">Agent ${escapeHtml(index)}</p>
-          <p class="agent-name">${escapeHtml(player)}</p>
-          <div class="move-list" id="moves-${escapeHtml(player)}"></div>
+          <p class="agent-name">${isolated(player)}</p>
+          <div class="move-list" id="moves-${index}"></div>
         </aside>
       `;
     }).join('');
@@ -586,17 +608,17 @@ function togglePlay() {
 }
 
 function renderMoves(player) {
-  const list = document.getElementById(`moves-${player}`);
+  const list = document.getElementById(`moves-${players.indexOf(player) + 1}`);
   if (!list) return;
   const items = moveEntries().filter((item) => item.mover === player);
   if (!list.dataset.initialized) {
     list.dataset.initialized = 'true';
-    list.setAttribute('aria-label', `${player} moves`);
+    list.setAttribute('aria-label', `Moves for ${visibleText(player)}`);
     list.innerHTML = items.map((item) => `
       <button class="move" type="button" data-event-index="${item.index}" aria-current="false" onclick="setSelected(${item.index})">
         <span class="move-title">
           <span>Turn ${escapeHtml(item.event.turn_id)}</span>
-          <span>${escapeHtml(labelForAction(item))}</span>
+          <span>${isolated(labelForAction(item))}</span>
         </span>
         <span class="move-hash">${escapeHtml(shortHash(item.event.state_hash))}</span>
       </button>
@@ -705,48 +727,65 @@ function renderBoard(event) {
   return renderGrid(event);
 }
 
+function detail(label, contentHtml) {
+  return `<div class="detail"><strong>${escapeHtml(label)}</strong><span>${contentHtml}</span></div>`;
+}
+
 function winnerRow(event, frameWinner) {
-  // Excluded (invalid) runs: show the published winner from the public result
-  // summary (possibly none), never the board result as a scored win.
+  // Keep published scoring status separate from the board result.
   if (scoring.source === 'public_result_summary' && scoring.scoring_status === 'excluded_invalid_run'
       && (event.terminal || frameWinner != null)) {
-    const reason = scoring.excluded_reason ? `: ${scoring.excluded_reason}` : '';
-    return ['Winner', `${scoring.public_winner ?? 'none'} (excluded from scoring${reason}; board result: ${frameWinner ?? 'none'})`];
+    const reason = scoring.excluded_reason ? `: ${isolated(scoring.excluded_reason)}` : '';
+    return detail('Winner', `${isolated(scoring.public_winner ?? 'none')} (excluded from scoring${reason}; board result: ${isolated(frameWinner ?? 'none')})`);
   }
-  return ['Winner', frameWinner ?? 'none'];
+  return detail('Winner', isolated(frameWinner ?? 'none'));
 }
 
 function scoresRow(event) {
-  const text = Object.entries(event.scores || {}).map(([player, score]) => `${player}: ${score}`).join(', ') || 'none';
+  const text = Object.entries(event.scores || {})
+    .sort(([left], [right]) => compareCodePoints(left, right))
+    .map(([player, score]) => `${isolated(player)}: ${isolated(score)}`).join(', ') || 'none';
   if (scoring.source === 'public_result_summary' && scoring.scoring_status === 'excluded_invalid_run' && text !== 'none') {
-    return ['Scores', `board only, excluded from scoring (${text})`];
+    return detail('Scores', `board only, excluded from scoring (${text})`);
   }
-  return ['Scores', text];
+  return detail('Scores', text);
+}
+
+function validationText(value, depth = 0) {
+  if (value == null || typeof value !== 'object') return isolated(value ?? 'none');
+  if (depth >= 5) return '…';
+  if (Array.isArray(value)) return value.map(item => validationText(item, depth + 1)).join(', ');
+  return Object.entries(value).map(([key, item]) => {
+    const label = depth ? key : fieldName(key);
+    return `${isolated(label)}: ${validationText(item, depth + 1)}`;
+  }).join(', ');
 }
 
 function renderDetails(event, move) {
   const state = event.public_state || {};
   const outcome = event.outcome || {};
   const rows = [
-    ['Move', move ? `${move.mover} -> ${labelForAction(move)}` : 'initial'],
+    detail('Move', move ? `${isolated(move.mover)} -> ${isolated(labelForAction(move))}` : 'initial'),
     winnerRow(event, outcome.winner ?? state.winner ?? null),
-    ['Terminal', state.terminal_reason ?? outcome.reason ?? String(Boolean(event.terminal))],
+    detail('Terminal', isolated(state.terminal_reason ?? outcome.reason ?? String(Boolean(event.terminal)))),
     scoresRow(event),
   ];
-  if (state.fen) rows.push(['FEN', state.fen]);
-  if (state.final_validation && Object.keys(state.final_validation).length) rows.push(['Validation', Object.entries(state.final_validation).map(([key, value]) => `${fieldName(key)}: ${value}`).join(', ')]);
-  if (state.phase != null) rows.push(['Phase', state.phase]);
-  return rows.map(([label, value]) => `<div class="detail"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`).join('');
+  if (state.fen) rows.push(detail('FEN', isolated(state.fen)));
+  if (state.final_validation && Object.keys(state.final_validation).length) {
+    rows.push(detail('Validation', validationText(state.final_validation)));
+  }
+  if (state.phase != null) rows.push(detail('Phase', isolated(state.phase)));
+  return rows.join('');
 }
 
 
 function render() {
   const event = events[selected] || {};
   const move = currentMove();
-  document.getElementById('runId').textContent = event.run_id || events[0]?.run_id || 'Local run';
+  document.getElementById('runId').textContent = visibleText(event.run_id || events[0]?.run_id || 'Local run');
   document.getElementById('turnStatus').innerHTML = `
-    <strong>${move ? `Turn ${event.turn_id}: ${escapeHtml(labelForAction(move))}` : 'Initial position'}</strong>
-    <span>Frame ${selected + 1} / ${events.length} · active ${escapeHtml(event.active_player || 'n/a')} · hash ${escapeHtml(shortHash(event.state_hash))}</span>
+    <strong>${move ? `Turn ${escapeHtml(event.turn_id)}: ${isolated(labelForAction(move))}` : 'Initial position'}</strong>
+    <span>Frame ${selected + 1} / ${events.length} · active ${isolated(event.active_player || 'n/a')} · hash ${escapeHtml(shortHash(event.state_hash))}</span>
   `;
   document.getElementById('play').textContent = timer ? 'Pause' : 'Play';
   document.getElementById('prev').disabled = selected === 0;
@@ -754,7 +793,7 @@ function render() {
   document.getElementById('board').innerHTML = renderBoard(event);
   document.getElementById('details').innerHTML = renderDetails(event, move);
   for (const player of players) {
-    const panel = document.getElementById(`panel-${player}`);
+    const panel = document.getElementById(`panel-${players.indexOf(player) + 1}`);
     if (panel) panel.classList.toggle('active', move?.mover === player);
     renderMoves(player);
   }
