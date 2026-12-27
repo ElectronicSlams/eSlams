@@ -138,7 +138,8 @@ def _state_score(value: Any) -> float:
         raise StatePayloadError("integer score outside the safe integer range")
     if type(value) not in (int, float) or not math.isfinite(value):
         raise StatePayloadError("scores must be finite JSON numbers")
-    return float(value) if value else 0.0
+    # Keep the original sign when validating an existing float snapshot.
+    return float(value)
 
 
 def _read_state(payload: dict[str, Any], arena: Arena | None) -> ArenaState:

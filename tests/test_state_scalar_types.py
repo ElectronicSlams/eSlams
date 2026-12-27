@@ -57,6 +57,15 @@ def test_safe_scores_keep_one_canonical_numeric_form():
         deserialize_state(row)
 
 
+def test_existing_negative_zero_snapshot_keeps_the_supplied_representation():
+    row = initial_state("tic-tac-toe")
+    row["scores"]["player_1"] = -0.0
+    row["state_hash"] = state_hash(row)
+    restored = deserialize_state(row)
+    assert restored.state_hash == row["state_hash"]
+    assert json.dumps(restored.scores["player_1"]) == "-0.0"
+
+
 def test_nonfinite_public_field_reports_invalid_state():
     row = initial_state("tic-tac-toe")
     row["public_state"]["measurement"] = float("inf")
