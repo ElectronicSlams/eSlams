@@ -96,6 +96,20 @@ def main(argv: list[str] | None = None) -> int:
             "--output must be a new file; inspect the snapshot before replacing registry data"
         )
 
+    from eslams.output import staged_file
+
+    try:
+        with staged_file(args.output, sources=[args.overrides]) as temporary:
+            payload = _snapshot(args)
+            rendered = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
+            temporary.write_text(rendered, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        parser.error(f"cannot install registry snapshot: {exc}")
+    print(json.dumps({"output": str(args.output), "models": len(payload["models"])}, indent=2))
+    return 0
+
+
+def _snapshot(args: argparse.Namespace) -> dict[str, Any]:
     provider_filter = {item.strip().lower() for item in args.providers.split(",") if item.strip()}
     records: dict[tuple[str, str], dict[str, Any]] = {}
     sources: list[str] = []
@@ -135,12 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         "organizations": _organizations(overrides),
         "models": [records[key] for key in sorted(records)],
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    rendered = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    with args.output.open("x", encoding="utf-8", newline="\n") as destination:
-        destination.write(rendered)
-    print(json.dumps({"output": str(args.output), "models": len(payload["models"])}, indent=2))
-    return 0
+    return payload
 
 
 def _records_from_models_dev(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -303,7 +312,9 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
 def _read_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+    from eslams.output import read_input_text
+
+    return json.loads(read_input_text(path))
 
 
 def _normalize_provider(value: str) -> str:
@@ -356,4 +367,8 @@ def _pricing_from_litellm(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None

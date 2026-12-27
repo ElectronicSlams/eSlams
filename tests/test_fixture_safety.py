@@ -25,7 +25,9 @@ def test_fixture_filename_is_independent_of_run_id_and_preserves_siblings(tmp_pa
     assert ArtifactValidator().validate(output) == []
     manifest = json.loads(read_member(output, "manifest.json"))
     assert manifest["run_id"] == "fixture_local_tic_tac_toe"
-    assert set(tmp_path.iterdir()) == before | {output}
+    guard = output.with_name(f".{output.name}.eslams-output.lock")
+    assert set(tmp_path.iterdir()) == before | {output, guard}
+    assert guard.is_file()
     assert (unrelated / "notes").read_bytes() == b"precious"
     assert all(path.readlink() == target for path, target in latest)
     assert prior.artifact_path.exists()
@@ -53,4 +55,4 @@ def test_failed_fixture_overwrite_retains_existing_output(tmp_path: Path, monkey
     with pytest.raises(KeyboardInterrupt):
         create_artifact_fixture("local-tic-tac-toe", output, overwrite=True)
     assert output.read_bytes() == b"existing"
-    assert list(tmp_path.iterdir()) == [output]
+    assert set(tmp_path.iterdir()) == {output, tmp_path / ".fixture.eslams.eslams-output.lock"}

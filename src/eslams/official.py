@@ -10,11 +10,19 @@ from eslams.artifact_inputs import artifact_inputs
 from eslams.artifacts import ArtifactValidator, extract_provider_usage, read_member
 from eslams.contracts.versions import OFFICIAL_RESULT_SCHEMA_VERSION
 from eslams.hashing import canonical_json
+from eslams.output import staged_file
 from eslams.policy import policy_key, policy_label
 
 
 def merge_official_results(run_dir: Path, output_path: Path) -> Path:
     artifacts = artifact_inputs(directory=run_dir)
+    with staged_file(output_path, overwrite=True, sources=artifacts) as temporary:
+        payload = _merged_results(artifacts)
+        temporary.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
+    return output_path
+
+
+def _merged_results(artifacts: list[Path]) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     aggregate_usage = {
         "input_tokens": 0,
@@ -84,9 +92,7 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
         "rows": rows,
         "audit_links": [],
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
-    return output_path
+    return payload
 
 
 def _read_optional_json(artifact_path: Path, member: str) -> dict[str, Any] | None:

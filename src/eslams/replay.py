@@ -89,6 +89,7 @@ def _write_artifact_replay(artifact_path: Path, *, public_summary: dict[str, Any
     return _write_replay(
         artifact_path / "replay" / "index.html",
         _read_replay_events(artifact_path),
+        embedded=True,
         scoring=_scoring_from_public_summary(public_summary),
     )
 
@@ -99,13 +100,21 @@ def _write_replay(
     *,
     overwrite: bool = False,
     source: Path | None = None,
+    embedded: bool = False,
     status: str = "Embedded preview — validate the complete artifact before trusting it.",
     scoring: dict[str, Any] | None = None,
 ) -> Path:
     payload = _script_json(events)
     scoring_payload = _script_json(scoring or _scoring_from_public_summary(None))
+    text = _html(payload, status, scoring_payload)
+    if embedded:
+        # Embedded HTML is inside a private, already claimed artifact stage.
+        # Its manifest must not include a sibling output guard.
+        output_path.touch(mode=0o600, exist_ok=False)
+        output_path.write_text(text, encoding="utf-8", newline="\n")
+        return output_path.resolve()
     return write_text_file(
-        output_path, _html(payload, status, scoring_payload), overwrite=overwrite, sources=[] if source is None else [source]
+        output_path, text, overwrite=overwrite, sources=[] if source is None else [source],
     )
 
 

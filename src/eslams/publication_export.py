@@ -19,7 +19,7 @@ from eslams.contracts.versions import (
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
 )
 from eslams.hashing import canonical_json, sha256_file, sha256_json
-from eslams.output import staged_directory
+from eslams.output import read_input_text, staged_directory
 from eslams.policy import policy_key, publication_kind_label
 from eslams.public_replay import export_public_replay, validate_public_replay
 
@@ -327,7 +327,7 @@ def _read_plan(plan_path: Path | None) -> dict[str, Any] | None:
         return None
     from eslams.planning import validate_plan
 
-    value = json.loads(plan_path.read_text(encoding="utf-8"))
+    value = json.loads(read_input_text(plan_path))
     validate_plan(value)
     assert isinstance(value, dict)
     if value["case_count_expected"] == 0:

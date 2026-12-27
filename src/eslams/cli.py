@@ -48,7 +48,7 @@ from eslams.golden import golden_fixture_bundle
 from eslams.native_runner import add_native_cli, native_cli
 from eslams.observation_budgets import all_observation_budget_reports
 from eslams.official import merge_official_results
-from eslams.output import write_text_file
+from eslams.output import read_input_text, staged_file, write_text_file
 from eslams.planning import battlefield_plan, official_plan, public_match_plan
 from eslams.protocol import ActRequest
 from eslams.provider_preflight import provider_models_result, provider_preflight
@@ -274,7 +274,12 @@ def _main(argv: list[str] | None = None) -> int:
         default=100,
         help="Positive number of benchmark iterations per game (default: 100).",
     )
-    bench_arena_step.add_argument("--json", type=Path, help="Emit structured JSON output.")
+    bench_arena_step.add_argument(
+        "--json", type=Path, metavar="PATH", help="Write the benchmark JSON to PATH."
+    )
+    bench_arena_step.add_argument(
+        "--overwrite", action="store_true", help="Replace an existing benchmark JSON file."
+    )
 
     schemas = sub.add_parser("schemas", help="Export versioned contract schemas.")
     schemas_sub = schemas.add_subparsers(dest="schemas_command", required=True)
@@ -1159,20 +1164,23 @@ def _core_command(args: argparse.Namespace) -> int:
 def _bench_command(args: argparse.Namespace) -> int:
     if args.bench_command == "arena-step":
         games = ["all"] if args.games == "all" else _comma_list(args.games)
-        rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
-        payload = {
-            "schemaVersion": "eslams.core.benchmark.v1",
-            "iterations": max(1, args.iterations),
-            "results": rows,
-        }
+        def measure() -> dict[str, Any]:
+            rows = arena_step_benchmark(games=games, iterations=max(1, args.iterations))
+            return {
+                "schemaVersion": "eslams.core.benchmark.v1",
+                "iterations": max(1, args.iterations),
+                "results": rows,
+            }
+
         if args.json is not None:
-            args.json.parent.mkdir(parents=True, exist_ok=True)
-            args.json.write_text(
-                json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
-            )
+            with staged_file(args.json, overwrite=args.overwrite) as temporary:
+                temporary.write_text(
+                    json.dumps(measure(), sort_keys=True, indent=2, allow_nan=False) + "\n",
+                    encoding="utf-8", newline="\n",
+                )
             print(json.dumps({"benchmark": str(args.json)}, indent=2))
         else:
-            print(json.dumps(payload, indent=2))
+            print(json.dumps(measure(), indent=2, allow_nan=False))
         return 0
     raise AssertionError(args.bench_command)
 
@@ -1310,7 +1318,7 @@ def _plan_command(args: argparse.Namespace) -> int:
             elapsed_seconds=args.elapsed_seconds,
             provider_latencies_ms=_int_list(args.provider_latencies_ms),
         )
-        append_progress_event(args.out, payload)
+        append_progress_event(args.out, payload, skip_identical_tail=True)
     elif args.plan_command == "resume-check":
         invariant = ResumeInvariant(
             case_id=args.case_id,
@@ -1735,7 +1743,7 @@ def _int_list(value: str) -> list[int]:
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = json.loads(read_input_text(path))
     if not isinstance(value, dict):
         raise ValueError(f"{path} must contain a JSON object")
     return value
