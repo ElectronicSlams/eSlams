@@ -510,7 +510,7 @@ def test_act_request_exposes_frozen_physical_attempt_join_context(tmp_path: Path
         seen.update(request.metadata)
         return request.legal_actions[0]
 
-    Runner().run(
+    result = Runner().run(
         RunConfig(
             arena_id="tic-tac-toe",
             agents={"player_1": FunctionAgent(capture, id="capture-agent")},
@@ -525,13 +525,20 @@ def test_act_request_exposes_frozen_physical_attempt_join_context(tmp_path: Path
 
     assert seen == {
         "model_execution_policy": model_execution_policy(None),
-        "state_hash": seen["state_hash"],
         "physical_run_id": "physical_run_001",
         "case_id": "case_001",
         "case_attempt_index": 2,
         "shard_index": 3,
         "logical_action_id": "physical_run_001:episode_001:player_1:000000",
     }
+    # Join the live request to its evidence by action ID. The full state
+    # identifier stays in the trace available after the decision.
+    event, = result.trace_events
+    public = event.view("public")
+    assert seen["logical_action_id"] == public["logical_action_id"]
+    assert public["state_hash_before"] == event.auditor["state_before"]["state_hash"]
+    assert public["state_hash_before"] and public["state_hash_before"] not in json.dumps(seen)
+    assert ArtifactValidator().validate(result.artifact_path) == []
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:

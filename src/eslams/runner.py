@@ -832,6 +832,7 @@ class Runner:
                 "on_illegal_action": config.on_illegal_action,
                 **({"execution_mode": RECOVERY_MODE, "execution_label": RECOVERY_LABEL,
                     "recovery_contract_version": "board-recovery-lineage/v1",
+                    "agent_history_projection": "released-actions/v1",
                     "accounting_scope": "incremental_only",
                     "recovery_platform_run_id": recovery.request.child_platform_run_id,
                     "recovery_match_id": recovery.request.match_id}
@@ -1323,8 +1324,17 @@ def _request(
         observation=arena.observation_for(state, player_id),
         legal_actions=arena.legal_actions_for(state, player_id),
         action_schema=arena.action_schema,
+        # Recovered prefixes and live turns share this public projection.
+        # Full state identifiers belong to post-match verification only.
         history=[
-            {key: value for key, value in entry.items() if key != "reveal_turn"}
+            {
+                key: entry[key]
+                for key in (
+                    "turn_id", "player", "action", "markers",
+                    "action_provenance", "logical_action_id",
+                )
+                if key in entry
+            }
             for entry in history
             if entry["reveal_turn"] <= state.turn
         ],
@@ -1334,7 +1344,6 @@ def _request(
             "model_execution_policy": model_execution_policy(
                 time_budget_ms, getattr(agent, "max_output_tokens", None),
             ),
-            "state_hash": state.state_hash,
             "physical_run_id": run_id,
             "case_id": case_id,
             "case_attempt_index": case_attempt_index,

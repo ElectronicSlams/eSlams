@@ -4,6 +4,12 @@ The first-class agent integration is `POST /act`.
 
 The request is strict and versioned with `protocol_version: "eslams-act-v1"`. Agents receive only their allowed observation, a legal action list, public history according to the memory policy, and a time budget. The arena owns legality. The runner owns retries, failures, traces, scoring, artifacts, and replay generation.
 
+The runner sends the seat observation and released action history to the
+agent. It omits full state identifiers and RNG commitments from live request
+metadata and history. Use `logical_action_id` to correlate a decision.
+The trusted runner still records state identifiers for replay validation
+and auditing. Keep completed evidence separate from the live agent channel.
+
 Required response field:
 
 ```json
