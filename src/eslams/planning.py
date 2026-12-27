@@ -27,16 +27,13 @@ def official_plan(
 ) -> dict[str, Any]:
     if suite != "public-smoke":
         raise ValueError("unknown official planning suite; supported suite: public-smoke")
-    provider_registry = load_provider_registry()
-    unknown = sorted(
-        set(providers) - {record.provider for record in provider_registry.list_models()}
-    )
-    if not providers or unknown:
+    inputs = load_provider_registry().plan_inputs
+    selected = set(providers)
+    if not selected or selected - inputs.providers:
         raise ValueError("official plan requires known provider namespaces")
     selected_models = [
-        f"{record.provider}:{record.model}"
-        for record in provider_registry.list_models()
-        if record.provider in providers and record.capability_enabled("official_eval")
+        f"{provider}:{model}"
+        for provider, model in inputs.official_models if provider in selected
     ]
     selected_arenas = _selected_arenas(arenas)
     case_ids = [
@@ -48,7 +45,7 @@ def official_plan(
         suite_fingerprint=sha256_json({"suite": suite, "arenas": selected_arenas}),
         core_version=CORE_VERSION,
         runner_version=RUNNER_VERSION,
-        registry_hash=_registry_hash(),
+        registry_hash=inputs.registry_hash,
         selected_providers=sorted(providers),
         selected_models=selected_models,
         selected_arenas=selected_arenas,
@@ -82,7 +79,7 @@ def battlefield_plan(
         suite_fingerprint=sha256_json({"pairs": normalized_pairs, "arenas": selected_arenas}),
         core_version=CORE_VERSION,
         runner_version=RUNNER_VERSION,
-        registry_hash=_registry_hash(),
+        registry_hash=load_provider_registry().plan_inputs.registry_hash,
         selected_providers=providers,
         selected_models=normalized_pairs,
         selected_arenas=selected_arenas,
@@ -113,7 +110,7 @@ def public_match_plan(*, request_path: Path, shard_count: int = 1) -> dict[str, 
         suite_fingerprint=sha256_json({"request": request}),
         core_version=CORE_VERSION,
         runner_version=RUNNER_VERSION,
-        registry_hash=_registry_hash(),
+        registry_hash=load_provider_registry().plan_inputs.registry_hash,
         selected_providers=providers,
         selected_models=sorted(models),
         selected_arenas=_selected_arenas([arena_id]),
@@ -172,11 +169,6 @@ def validate_plan(value: Any) -> None:
     unhashed = {key: item for key, item in value.items() if key != "plan_hash"}
     if value.get("plan_hash") != sha256_json(unhashed):
         raise ValueError("plan_hash does not match plan contents")
-
-
-def _registry_hash() -> str:
-    provider_registry = load_provider_registry()
-    return sha256_json([record.to_dict() for record in provider_registry.list_models()])
 
 
 def _shards(case_ids: list[str], shard_count: int) -> list[dict[str, Any]]:
