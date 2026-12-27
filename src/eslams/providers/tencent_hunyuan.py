@@ -41,9 +41,10 @@ def credentials() -> tuple[str, str | None, str | None]:
     if secret is None:
         raise ValueError("missing environment variable TENCENTCLOUD_SECRET_KEY")
     token = provider_key("TENCENTCLOUD_TOKEN")
-    region = os.getenv("TENCENTCLOUD_REGION", "").strip() or None
-    if region is not None and not re.fullmatch(r"[a-z0-9-]+", region):
-        raise ValueError("TENCENTCLOUD_REGION must contain lowercase letters, digits or hyphens")
+    raw = os.getenv("TENCENTCLOUD_REGION", "")
+    region = raw if raw.strip() else None
+    if region is not None and not re.fullmatch(r"[a-z]+-[a-z][a-z0-9]*(?:-[a-z0-9]+)*", region):
+        raise ValueError("TENCENTCLOUD_REGION must be a region identifier such as ap-guangzhou")
     return secret, token, region
 
 

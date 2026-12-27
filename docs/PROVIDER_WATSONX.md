@@ -37,7 +37,7 @@ and `ca-tor`; each selects `https://<region>.ml.cloud.ibm.com`. This adapter
 supports the IBM Cloud IAM surface, not AWS Mumbai, private/on-prem endpoints
 or the watsonx model gateway. Requests use `/ml/v1/text/chat` and a pinned
 `version=2025-10-25`, also used in IBM's [Granite 4 example](https://www.ibm.com/granite/docs/models/granite4-0).
-Override with an explicit ISO date in `WATSONX_API_VERSION` only when the
+A blank API version keeps that pinned date. Override with an explicit ISO date in `WATSONX_API_VERSION` only when the
 operator has verified compatibility. IBM requires version dates and cautions
 against choosing the current date automatically. See the [service API](https://cloud.ibm.com/apidocs/watsonx-ai).
 
@@ -99,7 +99,7 @@ therefore do not replay these ambiguous rejections; defaults remain zero.
 
 ## Scope and test provenance
 
-`WATSONX_DEPLOYMENT_ID` is explicitly rejected. IBM's [deployment chat contract](https://ibm.github.io/watsonx-ai-node-sdk/classes/1_7_x.WatsonXAI-1.html#deploymentsTextChat)
+A nonblank `WATSONX_DEPLOYMENT_ID` is explicitly rejected. IBM's [deployment chat contract](https://ibm.github.io/watsonx-ai-node-sdk/classes/1_7_x.WatsonXAI-1.html#deploymentsTextChat)
 uses the deployment's base model and prompt-template parameters; treating a
 deployment ID as a model would fabricate identity and could change messages.
 This adapter supports direct base-model chat only. IBM has a foundation-model

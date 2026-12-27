@@ -52,7 +52,9 @@ def configuration(runtime: ProviderRuntimeConfig | None) -> tuple[str, dict[str,
     region = os.environ.get("WATSONX_REGION", "")
     if region not in REGIONS:
         raise ValueError("WATSONX_REGION must select a documented IBM Cloud region")
-    version = os.environ.get("WATSONX_API_VERSION", API_VERSION)
+    version = os.environ.get("WATSONX_API_VERSION", "")
+    if not version.strip():
+        version = API_VERSION
     try:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", version):
             raise ValueError
@@ -62,7 +64,13 @@ def configuration(runtime: ProviderRuntimeConfig | None) -> tuple[str, dict[str,
     project = os.environ.get("WATSONX_PROJECT_ID", "")
     space = os.environ.get("WATSONX_SPACE_ID", "")
     deployment = os.environ.get("WATSONX_DEPLOYMENT_ID", "")
-    if deployment:
+    if not project.strip():
+        project = ""
+    if not space.strip():
+        space = ""
+    if deployment.strip():
+        if deployment.lower() in {"false", "0"} or not re.fullmatch(r"[A-Za-z0-9-]+", deployment):
+            raise ValueError("WATSONX_DEPLOYMENT_ID must be a deployment identifier")
         # Prompt-template deployments can replace messages and model parameters.
         # Do not claim to preserve the direct chat policy through that surface.
         raise ValueError("watsonx deployment inference is unsupported; select a base model")

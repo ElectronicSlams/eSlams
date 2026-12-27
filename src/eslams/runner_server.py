@@ -53,8 +53,13 @@ def create_runner_app(
 ) -> FastAPI:
     session_store = store or default_runner_session_store
     if nonce_store is None:
-        database = os.environ.get("ESLAMS_RUNNER_NONCE_DB")
-        nonce_store = SQLiteNonceStore(database) if database else MemoryNonceStore()
+        database = os.environ.get("ESLAMS_RUNNER_NONCE_DB", "")
+        if not database.strip():
+            nonce_store = MemoryNonceStore()
+        elif database.strip() != database or database.lower() in {"false", "0", ":memory:"}:
+            raise ValueError("ESLAMS_RUNNER_NONCE_DB must be a file path without padding")
+        else:
+            nonce_store = SQLiteNonceStore(database)
     replay_store = nonce_store
     app = FastAPI(title="eSlams Core Runner")
 
