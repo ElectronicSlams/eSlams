@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
+import time
 import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -27,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from eslams.artifact_snapshot import (
     ArtifactSnapshot,
     ArtifactSource,
+    DirectoryReplaced,
     SnapshotError,
     copy_archive,
     copy_expanded,
@@ -2590,9 +2592,31 @@ def _confine_artifact_member(artifact_dir: Path, rel: str) -> tuple[Path | None,
 
 
 def _materialize(path: Path) -> ArtifactSnapshot:
-    original = path.resolve(strict=True)
-    expanded = original.is_dir()
-    if not expanded and not original.is_file():
+    # A writer can briefly move the old directory aside before installing
+    # its successor. Each attempt owns a fresh private stage. Never retry
+    # validation, cleanup failures, or arbitrary member and storage errors.
+    for delay in (0.002, 0.02, 0.0):
+        try:
+            original = path.resolve(strict=True)
+            initial = original.lstat()
+        except FileNotFoundError:
+            if not delay or not path.name.endswith(".eslams.d"):
+                raise
+        else:
+            try:
+                return _capture_artifact(original, initial)
+            except DirectoryReplaced:
+                if not delay:
+                    raise
+        time.sleep(delay)
+    raise AssertionError("unreachable snapshot retry")
+
+
+def _capture_artifact(
+    original: Path, initial: os.stat_result,
+) -> ArtifactSnapshot:
+    expanded = stat.S_ISDIR(initial.st_mode)
+    if not expanded and not stat.S_ISREG(initial.st_mode):
         raise ValueError("artifact input must be a directory or regular file")
     stage = Path(tempfile.mkdtemp(prefix=".eslams-validate-"))
     try:
@@ -2601,14 +2625,14 @@ def _materialize(path: Path) -> ArtifactSnapshot:
         if expanded:
             if stage.resolve().is_relative_to(original):
                 raise SnapshotError("artifact input must be separate from temporary storage")
-            copy_expanded(original, root)
+            copy_expanded(original, root, initial)
             return ArtifactSnapshot(original, root, root)
         archive = stage / "source.eslams"
         copy_archive(original, archive)
         # Opening explicitly preserves resource errors otherwise hidden by is_zipfile.
         with archive.open("rb") as stream:
             if not zipfile.is_zipfile(stream):
-                raise ValueError(f"not an artifact directory or ZIP archive: {path}")
+                raise ValueError(f"not an artifact directory or ZIP archive: {original}")
         extract_archive(archive, root)
         return ArtifactSnapshot(original, root, archive)
     except BaseException:

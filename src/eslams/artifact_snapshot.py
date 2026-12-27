@@ -39,6 +39,14 @@ class SnapshotError(ValueError):
     """An expanded tree cannot supply a stable regular-file inventory."""
 
 
+class DirectoryReplaced(SnapshotError):
+    """An expanded artifact was exchanged for a different generation."""
+
+
+class _ChangedDuringCopy(SnapshotError):
+    """An entry no longer matches its original descriptor or metadata."""
+
+
 def _same(
     before: os.stat_result, after: os.stat_result, *, path_and_handle: bool = False,
 ) -> None:
@@ -54,7 +62,7 @@ def _same(
         or (not mixed and before.st_mode != after.st_mode)
         or (not mixed and before.st_ctime_ns != after.st_ctime_ns)
     ):
-        raise SnapshotError("artifact changed during snapshot")
+        raise _ChangedDuringCopy("artifact changed during snapshot")
 
 
 def _require_regular(info: os.stat_result, *, directory: bool = False) -> None:
@@ -107,11 +115,11 @@ class _Entry:
                 while remaining:
                     block = os.read(descriptor, min(remaining, 64 * 1024))
                     if not block:
-                        raise SnapshotError("artifact changed during snapshot")
+                        raise _ChangedDuringCopy("artifact changed during snapshot")
                     stream.write(block)
                     remaining -= len(block)
                 if os.read(descriptor, 1):
-                    raise SnapshotError("artifact changed during snapshot")
+                    raise _ChangedDuringCopy("artifact changed during snapshot")
 
 
 def copy_archive(source: Path, destination: Path) -> None:
@@ -121,7 +129,7 @@ def copy_archive(source: Path, destination: Path) -> None:
     entry.copy_to(destination, DEFAULT_ARCHIVE_LIMITS.archive_bytes)
 
 
-def copy_expanded(source: Path, destination: Path) -> None:
+def copy_expanded(source: Path, destination: Path, initial: os.stat_result) -> None:
     """Walk real directories and copy files through checked open descriptors."""
     limits = DEFAULT_ARCHIVE_LIMITS
     count = total = 0
@@ -159,7 +167,7 @@ def copy_expanded(source: Path, destination: Path) -> None:
                     member.copy_to(output, limits.member_bytes)
         directory.confirm()
 
-    root = _Entry(source, source.lstat())
+    root = _Entry(source, initial)
     _require_regular(root.info, directory=True)
     try:
         if _RELATIVE:
@@ -167,5 +175,17 @@ def copy_expanded(source: Path, destination: Path) -> None:
                 visit(root, destination, fd)
         else:
             visit(root, destination, None)
+    except (FileNotFoundError, _ChangedDuringCopy) as exc:
+        # A normal overwrite can displace the entire tree while a member is
+        # being read. An edit within the same directory is still an error.
+        try:
+            current = source.lstat()
+        except FileNotFoundError:
+            current = None
+        if current is None or (
+            stat.S_ISDIR(current.st_mode) and not os.path.samestat(initial, current)
+        ):
+            raise DirectoryReplaced("expanded artifact replaced during snapshot") from exc
+        raise
     except (ValueError, RecursionError) as exc:
         raise SnapshotError(str(exc)) from exc

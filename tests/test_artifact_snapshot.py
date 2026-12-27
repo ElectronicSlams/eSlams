@@ -153,3 +153,81 @@ def test_windows_snapshot_compares_change_time_within_each_api(monkeypatch):
     handle.st_ino += 1
     with pytest.raises(snapshot.SnapshotError):
         snapshot._same(path, handle, path_and_handle=True)
+
+
+def _expanded_run(folder, seed):
+    return Runner().run(RunConfig(
+        arena_id="tic-tac-toe", run_id="example", seed=seed,
+        output_dir=folder, archive=False,
+    )).artifact_path
+
+
+def test_reader_restarts_on_replacement_and_discards_partial_stage(tmp_path, monkeypatch):
+    current = _expanded_run(tmp_path / "current", 8)
+    ready = _expanded_run(tmp_path / "next", 9)
+    expected = ArtifactValidator().validate_report(ready)
+    original = artifacts.copy_expanded
+    stages = []
+
+    def install(source, destination, initial):
+        if not stages:
+            (destination / "partial").touch()
+            current.rename(tmp_path / "previous")
+            ready.rename(current)
+        else:
+            assert not stages[0].exists()
+            assert not list(destination.iterdir())
+        stages.append(destination)
+        original(source, destination, initial)
+
+    monkeypatch.setattr(artifacts, "copy_expanded", install)
+    report = ArtifactValidator().validate_report(current)
+    assert expected.valid and report.valid and report.artifact_id == expected.artifact_id
+    assert len(stages) == 2
+    assert not any(stage.exists() for stage in stages)
+
+
+def test_validate_expanded_through_a_brief_install_gap(tmp_path, monkeypatch, capsys):
+    current = _expanded_run(tmp_path / "current", 8)
+    waiting = current.rename(tmp_path / "waiting")
+    waits = []
+
+    def complete_install(delay):
+        waits.append(delay)
+        waiting.rename(current)
+
+    monkeypatch.setattr(artifacts, "time", SimpleNamespace(sleep=complete_install))
+    assert main(["validate", str(current), "--summary-json"]) == 0
+    assert json.loads(capsys.readouterr().out)["valid"]
+    assert waits == [0.002]
+
+
+def test_expanded_handoffs_are_bounded(tmp_path, monkeypatch):
+    source = _expanded_run(tmp_path / "current", 8)
+    stages = []
+    waits = []
+
+    def handoff(path, destination, initial):
+        stages.append(destination)
+        raise snapshot.DirectoryReplaced("expanded artifact replaced during snapshot")
+
+    monkeypatch.setattr(artifacts, "time", SimpleNamespace(sleep=waits.append))
+    monkeypatch.setattr(artifacts, "copy_expanded", handoff)
+    report = ArtifactValidator().validate_report(source)
+    assert not report.valid and report.errors == ["expanded artifact replaced during snapshot"]
+    assert len(stages) == 3 and waits == [0.002, 0.02]
+    assert not any(stage.exists() for stage in stages)
+
+
+def test_member_read_error_inside_same_directory_surfaces_immediately(tmp_path, monkeypatch):
+    source = _expanded_run(tmp_path / "current", 8)
+    seen = []
+
+    def unavailable(self, target, limit):
+        seen.append(target)
+        raise FileNotFoundError("fixture member unavailable")
+
+    monkeypatch.setattr(snapshot._Entry, "copy_to", unavailable)
+    with pytest.raises(FileNotFoundError, match="fixture member unavailable"):
+        ArtifactValidator().validate_report(source)
+    assert len(seen) == 1
