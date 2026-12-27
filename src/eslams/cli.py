@@ -16,6 +16,7 @@ import eslams.arenas  # noqa: F401
 from eslams.agents import HttpAgent, ModelProviderAgent
 from eslams.arena import registry
 from eslams.arena_transport import (
+    MissingStateField,
     deserialize_state,
     legal_actions_page,
     smoke_all_arenas,
@@ -1103,7 +1104,10 @@ def _core_command(args: argparse.Namespace) -> int:
         return 0 if step_payload.get("ok") is True else 1
     if args.core_command == "prompt":
         arena = registry.create(args.game)
-        state = deserialize_state(_read_json_file(args.state), arena=arena)
+        try:
+            state = deserialize_state(_read_json_file(args.state), arena=arena)
+        except MissingStateField as exc:
+            raise ValueError(f"--state is missing required field {exc.field!r}") from exc
         history = None
         if args.history is not None:
             envelope = _read_json_file(args.history)

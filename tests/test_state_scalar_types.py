@@ -9,7 +9,26 @@ from eslams.arena_transport import (
     deserialize_state,
     initial_state,
 )
+from eslams.cli import main
 from eslams.hashing import state_hash
+
+
+@pytest.mark.parametrize("field", [
+    "state_id", "turn", "active_player", "public_state", "private_state_by_player",
+    "legal_actions_by_player", "scores", "terminal", "rng_commitment", "render_hints",
+])
+def test_missing_state_field_is_identified_in_prompt_and_python(field, tmp_path, capsys):
+    payload = initial_state("tic-tac-toe")
+    del payload[field]
+    with pytest.raises(StatePayloadError, match=f"missing required field '{field}'"):
+        deserialize_state(payload)
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert main(["core", "prompt", "--game", "tic-tac-toe", "--state", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and f"--state is missing required field '{field}'" in captured.err
+    assert "Traceback" not in captured.err
+
 
 
 @pytest.mark.parametrize("strict", [True, False])

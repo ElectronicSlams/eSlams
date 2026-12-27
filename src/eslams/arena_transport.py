@@ -59,6 +59,14 @@ class StatePayloadError(ValueError):
     """A state field cannot be represented by the Core wire contract."""
 
 
+class MissingStateField(StatePayloadError):
+    """Report a missing wire field without printing data from the payload."""
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+        super().__init__(f"state is missing required field {field!r}")
+
+
 class StateHashMismatch(ValueError):
     """Raised when serialized state carries a stale canonical hash."""
 
@@ -143,6 +151,14 @@ def _state_score(value: Any) -> float:
 
 
 def _read_state(payload: dict[str, Any], arena: Arena | None) -> ArenaState:
+    if not isinstance(payload, dict):
+        raise StatePayloadError("state must be an object")
+    for field in (
+        "state_id", "turn", "active_player", "public_state", "private_state_by_player",
+        "legal_actions_by_player", "scores", "terminal", "rng_commitment", "render_hints",
+    ):
+        if field not in payload:
+            raise MissingStateField(field)
     turn, terminal = payload["turn"], payload["terminal"]
     metadata = payload.get("metadata", {})
     scores = payload["scores"]
