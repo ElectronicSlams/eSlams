@@ -14,6 +14,7 @@ from eslams.contracts.versions import (
     PROVIDER_ATTEMPT_SCHEMA_VERSION,
     PROVIDER_RECEIPT_SCHEMA_VERSION,
 )
+from eslams.diagnostics import inspect_urls, sensitive_url_key
 from eslams.hashing import sha256_json
 
 PROVIDER_OUTCOMES: tuple[str, ...] = (
@@ -829,7 +830,7 @@ def _provider_endpoint_errors(value: object) -> list[str]:
     if parsed.fragment or "#" in value:
         errors.append("provider_endpoint cannot contain a fragment")
     for key, _value in _query_pairs(parsed.query):
-        if _sensitive_public_key(key):
+        if sensitive_url_key(key, _sensitive_public_key):
             errors.append("provider_endpoint cannot contain sensitive query parameters")
             break
     errors.extend(_secret_string_errors(value, path="provider_endpoint"))
@@ -860,23 +861,8 @@ def _secret_string_errors(value: str, *, path: str) -> list[str]:
         if match.group(1) != "[REDACTED]":
             errors.append(f"contains bearer credential at {path}")
             break
-    if "://" not in value:
-        return errors
-    try:
-        parsed = urlsplit(value)
-        has_userinfo = parsed.username is not None or parsed.password is not None
-    except ValueError:
-        return errors
-    if has_userinfo:
-        errors.append(f"contains URL userinfo credentials at {path}")
-    for key, query_value in _query_pairs(parsed.query):
-        if _sensitive_public_key(key) and query_value != "[REDACTED]":
-            errors.append(f"contains sensitive URL query at {path}")
-            break
-    for key, fragment_value in _query_pairs(parsed.fragment):
-        if _sensitive_public_key(key) and fragment_value != "[REDACTED]":
-            errors.append(f"contains sensitive URL fragment at {path}")
-            break
+    _, findings = inspect_urls(value, _sensitive_public_key)
+    errors.extend(f"contains {finding} at {path}" for finding in findings)
     return errors
 
 

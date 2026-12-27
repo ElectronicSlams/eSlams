@@ -15,9 +15,9 @@ def test_cli_default_loopback_and_explicit_container_bind(monkeypatch):
     calls = []
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.append(kw))
     assert main(["agent", "serve"]) == 0
-    assert calls[-1] == {"host": "127.0.0.1", "port": 8000}
+    assert calls[-1] == {"host": "127.0.0.1", "port": 8000, "access_log": False}
     assert main(["agent", "serve", "--host", "0.0.0.0", "--port", "65535"]) == 0
-    assert calls[-1] == {"host": "0.0.0.0", "port": 65535}
+    assert calls[-1] == {"host": "0.0.0.0", "port": 65535, "access_log": False}
     with pytest.raises(SystemExit) as exc:
         main(["agent", "serve", "--port", "65536"])
     assert exc.value.code == 2

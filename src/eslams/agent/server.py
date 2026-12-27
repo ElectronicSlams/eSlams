@@ -64,4 +64,4 @@ class AgentServer:
             raise ValueError("port must be an integer between 1 and 65535")
         import uvicorn
 
-        uvicorn.run(self.app, host=host, port=port)
+        uvicorn.run(self.app, host=host, port=port, access_log=False)

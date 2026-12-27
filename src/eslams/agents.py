@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
-from urllib.parse import unquote_plus, urlparse, urlsplit
+from urllib.parse import urlparse
 
 import httpx
 
@@ -32,6 +32,7 @@ from eslams.deadlines import (
     remaining_seconds,
     sleep_with_cancellation,
 )
+from eslams.diagnostics import diagnostic_excerpt, inspect_urls
 from eslams.hashing import sha256_json
 from eslams.http_io import TotalTimeout, bounded_post, response_observation
 from eslams.model_actions import (
@@ -888,7 +889,7 @@ class ModelProviderAgent:
                     "provider": self.provider,
                     "model": self.model,
                     **(
-                        {"raw_action_text": text[:500]}
+                        {"raw_action_text": _action_excerpt(text, matches_credential)}
                         if self.provider in _PROVIDERS_WITH_RAW_ACTION_DIAGNOSTICS else {}
                     ),
                     "provider_receipt": self.last_receipt,
@@ -2452,41 +2453,7 @@ def _sensitive_receipt_key(key: str) -> bool:
 
 
 def _sanitize_url_secrets(value: str) -> str:
-    if "://" not in value:
-        return value
-    try:
-        parsed = urlsplit(value)
-        has_userinfo = parsed.username is not None or parsed.password is not None
-        hostname = parsed.hostname
-    except ValueError:
-        return value
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    netloc = parsed.netloc
-    if has_userinfo:
-        if hostname is None:
-            return "[REDACTED]"
-        netloc = f"[{hostname}]" if ":" in hostname else hostname
-        if port is not None:
-            netloc = f"{netloc}:{port}"
-    return parsed._replace(
-        netloc=netloc,
-        query=_redact_sensitive_url_parameters(parsed.query),
-        fragment=_redact_sensitive_url_parameters(parsed.fragment),
-    ).geturl()
-
-
-def _redact_sensitive_url_parameters(value: str) -> str:
-    parts = re.split(r"([&;])", value)
-    for index in range(0, len(parts), 2):
-        raw_key, separator, _raw_value = parts[index].partition("=")
-        if raw_key and _sensitive_receipt_key(unquote_plus(raw_key)):
-            parts[index] = f"{raw_key}=[REDACTED]"
-        elif not separator:
-            parts[index] = raw_key
-    return "".join(parts)
+    return inspect_urls(value, _sensitive_receipt_key)[0]
 
 
 def _optional_str_value(value: Any) -> str | None:
@@ -3578,22 +3545,35 @@ def _response_json(
     return payload
 
 
-_SECRET_TEXT_PATTERNS = (
-    re.compile(r"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;\"']+"),
-    re.compile(r"(?i)((?:x-api-key|api[_-]?key|token|secret)\s*[:=]\s*)[^\s,;\"']+"),
-    re.compile(r"\b(?:sk|key|token)-[A-Za-z0-9_-]{8,}\b"),
+_SECRET_ASSIGNMENT = re.compile(
+    r"""(?i)\b(?:(?:proxy[-_]?)?authorization|(?:set[-_]?)?cookie|(?:x[-_]?)?api[-_]?key|"""
+    r"""password|passwd|pwd|secret[-_]?(?:access[-_]?)?key|"""
+    r"""token|secret|credentials?|private[-_]?key|access[-_]?key(?:[-_]?id)?|auth[-_]?header|"""
+    r"""client[-_]?secret|signature|key|(?:access|refresh|session)[-_]?token)["']?\s*[:=]\s*"""
 )
+_SECRET_TEXT = re.compile(r"(?i)\b(?:sk|key|token)-[a-z0-9_-]{8,}\b|\b(?:basic|bearer)\s+\S+")
+_SECRET_TEXT_PATTERNS = (_SECRET_ASSIGNMENT, _SECRET_TEXT)
+
+
+def _action_excerpt(text: str, matches_credential: Callable[[str], bool]) -> str:
+    if len(text) <= 500:
+        return text
+    # Inspect the whole response before selecting either end or computing a label.
+    if action_text_matches(text, matches_credential):
+        return "[REDACTED]"
+    return _redact_sensitive_text(text)
 
 
 def _redact_sensitive_text(value: str) -> str:
+    value = _sanitize_url_secrets(value)
     value = xai.scrub_text(value)
     redacted = redact_credentials(value).replace("\r", " ").replace("\n", " ")
-    for pattern in _SECRET_TEXT_PATTERNS:
-        redacted = pattern.sub(
-            lambda match: f"{match.group(1)}[REDACTED]" if match.lastindex else "[REDACTED]",
-            redacted,
-        )
-    return redacted[:500]
+    # Stop at the first sensitive assignment. Its value may span several words,
+    # cookies, quoted strings or structured fields with no reliable delimiter.
+    match = _SECRET_ASSIGNMENT.search(redacted)
+    if match:
+        redacted = redacted[:match.end()] + "[REDACTED]"
+    return diagnostic_excerpt(_SECRET_TEXT.sub("[REDACTED]", redacted))
 
 
 def _parse_model_action(

@@ -19,7 +19,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from eslams.agents import HttpAgent, ProviderCallError, create_builtin_agent
+from eslams.agents import (
+    HttpAgent,
+    ProviderCallError,
+    _redact_sensitive_text,
+    create_builtin_agent,
+)
 from eslams.arena import Arena, validate_seed
 from eslams.arenas import registry
 from eslams.artifacts import (
@@ -1853,4 +1858,4 @@ def _unique_high_score_winner(scores: dict[str, float], players: list[str]) -> s
 
 
 def _safe_error_text(exc: Exception) -> str:
-    return str(exc)[:500].encode("utf-8", errors="backslashreplace").decode("utf-8")
+    return _redact_sensitive_text(str(exc))
