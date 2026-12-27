@@ -69,6 +69,9 @@ from eslams.cli import main
 def configure(app, **options):
     uvicorn.Config(app, **options)
     logging.getLogger("uvicorn.error").info("ready")
+    # Exercise the optional access formatter even when the sample server
+    # disables access logging. This configuration never binds a socket.
+    uvicorn.Config(app, **{**options, "access_log": True})
     for _ in range(2):
         logging.getLogger("uvicorn.access").info(
             '%s - "%s %s HTTP/%s" %d', "local", "GET", "/health", "1.1", 200,
