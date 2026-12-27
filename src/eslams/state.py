@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from typing import Any
 
 from eslams.hashing import sha256_json
@@ -29,13 +29,26 @@ class ArenaState:
         repr=False,
     )
 
-    def __post_init__(self) -> None:
+    _received_snapshot: InitVar[bool] = False
+
+    def __post_init__(self, _received_snapshot: bool) -> None:
         if self.turn < 0:
             raise ValueError("turn must be non-negative")
         if not self.state_id:
             raise ValueError("state_id is required")
         if not self.active_player:
             raise ValueError("active_player is required")
+        if self.state_hash is None and not _received_snapshot:
+            # Scores are typed floats in new states. A supplied digest always
+            # checks the existing snapshot, without trying a second encoding.
+            scores = {}
+            for player, score in self.scores.items():
+                if type(score) not in (int, float):
+                    raise ValueError("scores must be JSON numbers")
+                if type(score) is int and abs(score) > 2**53 - 1:
+                    raise ValueError("score exceeds the safe integer range")
+                scores[player] = float(score) if score else 0.0
+            object.__setattr__(self, "scores", scores)
         calculated = self.calculate_hash()
         object.__setattr__(self, "state_hash", self.state_hash or calculated)
         if self.state_hash != calculated:

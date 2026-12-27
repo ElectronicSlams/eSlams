@@ -915,7 +915,7 @@ def _public_ball(ball: dict[str, float]) -> dict[str, float]:
 
 
 def _round(value: float) -> float:
-    return round(float(value), 6)
+    return round(float(value), 6) or 0.0
 
 
 def _clip(value: float, low: float, high: float) -> float:
