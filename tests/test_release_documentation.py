@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from eslams import __version__, runner_server
+from eslams import __version__, cli, runner_server
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,3 +58,24 @@ def test_runner_store_selection_matches_public_guidance(
             sqlite.assert_not_called()
         runner_server.create_runner_app(nonce_store=memory.return_value)
         assert memory.call_count + sqlite.call_count == 1
+
+
+def test_reka_run_example_reaches_dispatch_without_network() -> None:
+    lines = read("docs/PROVIDER_REKA.md").splitlines()
+    example, = [line for line in lines if line.startswith("eslams run ")]
+    command, *arguments = shlex.split(example)
+    assert command == "eslams"
+
+    class DispatchReached(Exception):
+        pass
+
+    with (
+        patch.object(cli.Runner, "run", side_effect=DispatchReached) as run,
+        pytest.raises(DispatchReached),
+    ):
+        cli.main(arguments)
+    config = run.call_args.args[0]
+    assert config.arena_id == "tic-tac-toe"
+    assert config.agent_1.provider == "reka-ai"
+    assert config.agent_1.model == "reka-flash-3"
+    assert config.agent_2 == "first-legal"
