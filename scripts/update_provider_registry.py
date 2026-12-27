@@ -86,7 +86,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
     parser.add_argument(
         "--providers",
-        default="",
         help="Comma-separated provider filter such as openai,anthropic,google.",
     )
     parser.add_argument("--skip-public", action="store_true")
@@ -97,7 +96,12 @@ def main(argv: list[str] | None = None) -> int:
             "--output must be a new file; inspect the snapshot before replacing registry data"
         )
 
-    provider_filter = {item.strip().lower() for item in args.providers.split(",") if item.strip()}
+    provider_filter: set[str] = set()
+    if args.providers is not None:
+        names = [item.strip() for item in args.providers.split(",")]
+        if not all(names):
+            parser.error("--providers requires a comma-separated list of provider names")
+        provider_filter = {_normalize_provider(name) for name in names}
     records: dict[tuple[str, str], dict[str, Any]] = {}
     sources: list[str] = []
 
@@ -113,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             for record in _records_from_litellm(litellm):
                 _merge_record(records, record, provider_filter)
 
-    for record in _records_from_provider_apis():
+    for record in _records_from_provider_apis(provider_filter):
         _merge_record(records, record, provider_filter)
         if "provider-api" not in sources:
             sources.append("provider-api")
@@ -233,12 +237,14 @@ def _records_from_litellm(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return records
 
 
-def _records_from_provider_apis() -> list[dict[str, Any]]:
+def _records_from_provider_apis(provider_filter: set[str]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     from eslams.provider_credentials import provider_key
     from eslams.provider_preflight import provider_models_live
 
     for provider, environment in (("openai", "OPENAI_API_KEY"), ("google", "GEMINI_API_KEY")):
+        if provider_filter and provider not in provider_filter:
+            continue
         if provider_key(environment):
             for model in provider_models_live(provider) or []:
                 records.append(_api_availability_record(provider, model))

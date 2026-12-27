@@ -870,9 +870,11 @@ eslams models update --providers openai,anthropic,google,openrouter,bedrock --ou
 
 The source-checkout CLI runs the updater in the command process. Stopping
 the command stops the refresh. The updater requires a new `--output` file.
-A provider filter defines the scope and can produce a smaller inventory. Inspect it before deliberately replacing
-checked-in data. It never changes the packaged registry implicitly, and a failed
-source fetch does not produce a successful partial snapshot.
+The provider filter applies before checking credentials or requesting model
+lists. Leave it out to include every configured provider. Public metadata
+is fetched separately unless you pass `--skip-public`. Inspect the new
+snapshot before replacing checked-in data. The updater leaves the packaged
+registry untouched. A failed source fetch stops the update.
 
 Provider organizations tracked by the registry:
 

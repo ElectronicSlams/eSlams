@@ -640,7 +640,6 @@ def _main(argv: list[str] | None = None) -> int:
     )
     models_update.add_argument(
         "--providers",
-        default="",
         help="Comma-separated provider namespaces; registry updates produce a filtered snapshot.",
     )
     models_update.add_argument(
@@ -1478,7 +1477,7 @@ def _run_registry_update(args: argparse.Namespace) -> int:
     updater = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(updater)
     command = ["--output", str(args.output)]
-    if args.providers:
+    if args.providers is not None:
         command.extend(["--providers", args.providers])
     if args.skip_public:
         command.append("--skip-public")

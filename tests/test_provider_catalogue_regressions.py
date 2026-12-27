@@ -85,7 +85,7 @@ def test_registry_refresh_requires_an_explicit_new_snapshot_and_does_not_infer_t
     monkeypatch.setattr(
         updater,
         "_records_from_provider_apis",
-        lambda: [updater._api_availability_record("openai", "unknown-listed-model")],
+        lambda selected: [updater._api_availability_record("openai", "unknown-listed-model")],
     )
     output = tmp_path / "snapshot.json"
     assert updater.main(["--output", str(output), "--skip-public", "--providers", "openai"]) == 0

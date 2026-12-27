@@ -1,6 +1,5 @@
 """Exercise checkout-only registry refresh with local, finite inputs."""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -11,42 +10,51 @@ import pytest
 from eslams import cli
 
 
-def test_update_shares_caller_lifetime_and_keeps_argv_and_path(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("name", "provider", "setting"), [
+    ("OpenAI", "openai", "OPENAI_API_KEY"),
+    ("gemini", "google", "GEMINI_API_KEY"),
+    ("google,gemini", "google", "GEMINI_API_KEY"),
+])
+def test_update_shares_lifetime_and_uses_only_selected_providers(
+    tmp_path, monkeypatch, name, provider, setting,
+):
     output = tmp_path / "snapshot.json"
-    seen = []
+    seen, checked = [], []
     original_path, original_argv = sys.path[:], sys.argv[:]
-    load = importlib.util.module_from_spec
 
-    def module(spec):
-        result = load(spec)
-        if spec.name != "_eslams_registry_update":
-            return result
-        execute = spec.loader.exec_module
+    def configured(key):
+        checked.append(key)
+        return "offline-setting"
 
-        def configure(target):
-            execute(target)
+    def local(selected):
+        seen.append((os.getpid(), selected))
+        return ["offline-fixture"]
 
-            def local():
-                seen.append(os.getpid())
-                return [target._api_availability_record("openai", "offline-fixture")]
-
-            target._records_from_provider_apis = local
-            target._read_json = lambda path: {}
-            target._fetch_json = lambda *args: pytest.fail("unexpected public fetch")
-
-        monkeypatch.setattr(spec.loader, "exec_module", configure)
-        return result
-
-    monkeypatch.setattr(importlib.util, "module_from_spec", module)
+    monkeypatch.setattr("eslams.provider_credentials.provider_key", configured)
+    monkeypatch.setattr("eslams.provider_preflight.provider_models_live", local)
     args = ["models", "update", "--output", str(output),
-            "--providers", "openai", "--skip-public"]
+            "--providers", name, "--skip-public"]
     assert cli.main(args) == 0
-    assert seen == [os.getpid()]
-    snapshot = json.loads(output.read_text())
-    assert [row["model"] for row in snapshot["models"]] == ["offline-fixture"]
+    assert checked == [setting]
+    assert seen == [(os.getpid(), provider)]
+    rows = json.loads(output.read_text())["models"]
+    assert {row["provider"] for row in rows} == {provider}
+    assert "offline-fixture" in {row["model"] for row in rows}
     assert cli.main(args) == 2
-    assert seen == [os.getpid()]
+    assert checked == [setting] and seen == [(os.getpid(), provider)]
     assert sys.path == original_path and sys.argv == original_argv
+
+
+@pytest.mark.parametrize("providers", ["", "   ", "openai,", ",google", "openai,,google"])
+def test_empty_selection_does_not_expand_to_all_providers(providers, tmp_path, monkeypatch):
+    def unexpected(key):
+        pytest.fail("an invalid selection must stop before credential checks")
+
+    monkeypatch.setattr("eslams.provider_credentials.provider_key", unexpected)
+    output = tmp_path / "snapshot.json"
+    assert cli.main(["models", "update", "--output", str(output),
+                     "--providers", providers, "--skip-public"]) == 2
+    assert not output.exists()
 
 
 def test_checkout_command_does_not_guess_a_missing_updater(tmp_path, monkeypatch, capsys):
