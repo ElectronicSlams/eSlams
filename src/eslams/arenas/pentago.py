@@ -26,6 +26,12 @@ class PentagoArena(Arena):
     }
     max_turns = SIZE * SIZE
 
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        cell = action.split(":", 1)[0]
+        return len(cell) <= 2 and int(cell) < SIZE * SIZE and str(int(cell)) == cell
+
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
         board: list[list[str | None]] = [[None for _ in range(SIZE)] for _ in range(SIZE)]

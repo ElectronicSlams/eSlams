@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from typing import Any
 
 import eslams.arenas  # noqa: F401
 from eslams.action_descriptors import action_descriptors, action_token
-from eslams.arena import registry
+from eslams.arena import Arena, registry
 from eslams.contracts.safety import assert_public_payload_safe
 from eslams.contracts.security import (
     MIN_HMAC_SECRET_LENGTH,
@@ -52,6 +53,18 @@ MAX_ACTION_LIMIT = 200
 _ACTION_CURSOR_PREFIX = "ep2"
 _ACTION_CURSOR_DOMAIN = b"eslams.arena.legal-actions-cursor.v2\n"
 log = logging.getLogger(__name__)
+
+
+class StatePayloadError(ValueError):
+    """A state field cannot be represented by the Core wire contract."""
+
+
+class MissingStateField(StatePayloadError):
+    """Report a missing wire field without printing data from the payload."""
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+        super().__init__(f"state is missing required field {field!r}")
 
 
 class StateHashMismatch(ValueError):
@@ -122,32 +135,103 @@ def deserialize_session_state(payload: dict[str, Any], strict_hash: bool = True)
             reason="session_state_signature_missing",
             message="session_state must be a signed envelope", diagnostics={},
         )
-    return deserialize_state(_decode_session_envelope(payload), strict_hash=strict_hash)
+    decoded = _decode_session_envelope(payload)
+    game = _dict(payload.get("context")).get("game_id")
+    arena = registry.create(game) if isinstance(game, str) else None
+    return deserialize_state(decoded, strict_hash=strict_hash, arena=arena)
 
 
-def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> ArenaState:
-    provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
+def _state_score(value: Any) -> float:
+    if type(value) is int and abs(value) > 2**53 - 1:
+        raise StatePayloadError("integer score outside the safe integer range")
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise StatePayloadError("scores must be finite JSON numbers")
+    # Keep the original sign when validating an existing float snapshot.
+    return float(value)
+
+
+def _read_state(payload: dict[str, Any], arena: Arena | None) -> ArenaState:
+    if not isinstance(payload, dict):
+        raise StatePayloadError("state must be an object")
+    for field in (
+        "state_id", "turn", "active_player", "public_state", "private_state_by_player",
+        "legal_actions_by_player", "scores", "terminal", "rng_commitment", "render_hints",
+    ):
+        if field not in payload:
+            raise MissingStateField(field)
+    turn, terminal = payload["turn"], payload["terminal"]
+    metadata = payload.get("metadata", {})
+    scores = payload["scores"]
+    if type(turn) is not int or turn < 0:
+        raise StatePayloadError("turn must be a nonnegative integer")
+    if type(terminal) is not bool:
+        raise StatePayloadError("terminal must be a boolean")
+    if not isinstance(metadata, dict):
+        raise StatePayloadError("metadata must be an object")
+    if "seed" in metadata and type(metadata["seed"]) is not int:
+        raise StatePayloadError("metadata.seed must be an integer")
+    if not isinstance(scores, dict) or any(not isinstance(key, str) for key in scores):
+        raise StatePayloadError("scores must be an object with string keys")
+    session = _dict(metadata.get(SESSION_METADATA_KEY))
+    if session:
+        game = session.get("game_slug")
+        if not isinstance(game, str) or (arena is not None and arena.id != game):
+            raise StatePayloadError("session game does not match the requested arena")
+        if arena is None:
+            arena = registry.create(game)
+    players = set(arena.players) if arena is not None else set(scores)
+    active = payload["active_player"]
+    if not isinstance(active, str) or active not in players:
+        raise StatePayloadError("unknown active_player")
+    private = payload["private_state_by_player"]
+    legal = payload["legal_actions_by_player"]
+    for name, mapping in (
+        ("scores", scores),
+        ("private_state_by_player", private),
+        ("legal_actions_by_player", legal),
+    ):
+        if not isinstance(mapping, dict) or set(mapping) != players:
+            raise StatePayloadError(f"{name} must contain exactly the arena seats")
+    if any(not isinstance(value, dict) for value in private.values()):
+        raise StatePayloadError("private player state must be an object")
+    if any(not isinstance(value, list) for value in legal.values()):
+        raise StatePayloadError("player actions must be a list")
     state = ArenaState(
         state_id=str(payload["state_id"]),
-        turn=int(payload["turn"]),
-        active_player=str(payload["active_player"]),
+        turn=turn,
+        active_player=active,
         public_state=_dict(payload["public_state"]),
-        private_state_by_player={
-            str(key): _dict(value)
-            for key, value in _dict(payload["private_state_by_player"]).items()
-        },
-        legal_actions_by_player={
-            str(key): _list(value)
-            for key, value in _dict(payload["legal_actions_by_player"]).items()
-        },
-        scores={str(key): float(value) for key, value in _dict(payload["scores"]).items()},
-        terminal=bool(payload["terminal"]),
+        private_state_by_player=dict(private),
+        legal_actions_by_player=dict(legal),
+        scores={key: _state_score(value) for key, value in scores.items()},
+        terminal=terminal,
         outcome=_optional_dict(payload.get("outcome")),
         rng_commitment=str(payload["rng_commitment"]),
         render_hints=_dict(payload["render_hints"]),
-        metadata=_dict(payload.get("metadata", {})),
+        metadata=metadata,
         state_hash=None,
     )
+    for player_id, actions in state.legal_actions_by_player.items():
+        for action in actions:
+            if arena is not None:
+                if not arena.action_in_space(state, player_id, action):
+                    raise StatePayloadError("action outside the arena action space")
+            elif type(action) is int and action < 0:
+                raise StatePayloadError("action index must be nonnegative")
+    return state
+
+
+def deserialize_state(
+    payload: dict[str, Any], strict_hash: bool = True, *, arena: Arena | None = None,
+) -> ArenaState:
+    """Bind unlabelled state to its requested arena at every gameplay boundary."""
+    try:
+        state = _read_state(payload, arena)
+    except StatePayloadError:
+        raise
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        raise StatePayloadError("invalid or unencodable arena state") from None
+    provided_hash = str(payload["state_hash"]) if payload.get("state_hash") else None
     canonical_hash = str(state.state_hash)
     if provided_hash is None or provided_hash == canonical_hash:
         return state
@@ -604,7 +688,7 @@ def initial_state(arena_id: str, *, seed: int = 1) -> dict[str, Any]:
 
 def legal_actions(arena_id: str, state_payload: dict[str, Any], player_id: str) -> list[Any]:
     arena = registry.create(arena_id)
-    state = deserialize_state(state_payload)
+    state = deserialize_state(state_payload, arena=arena)
     return arena.legal_actions_for(state, player_id)
 
 
@@ -627,7 +711,7 @@ def step(
     action: Any,
 ) -> dict[str, Any]:
     arena = registry.create(arena_id)
-    state = deserialize_state(state_payload)
+    state = deserialize_state(state_payload, arena=arena)
     next_state = arena.apply_action(state, player_id, action)
     return serialize_state(next_state)
 
@@ -638,7 +722,7 @@ def smoke_all_arenas(*, seed: int = 1) -> dict[str, Any]:
         arena = registry.create(arena_id)
         state = arena.initial_state(seed)
         serialized = serialize_state(state)
-        restored = deserialize_state(serialized)
+        restored = deserialize_state(serialized, arena=arena)
         actions = arena.legal_actions_for(restored, restored.active_player)
         stepped = None
         if actions:
@@ -1198,7 +1282,3 @@ def _dict(value: Any) -> dict[str, Any]:
 
 def _optional_dict(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
-
-
-def _list(value: Any) -> list[Any]:
-    return value if isinstance(value, list) else []

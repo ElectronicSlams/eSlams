@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from abc import ABC, abstractmethod
 from dataclasses import replace
 from typing import Any, Protocol
@@ -61,7 +62,15 @@ class Arena(ABC):
     def legal_actions_for(self, state: ArenaState, player_id: str) -> list[Any]:
         return list(state.legal_actions_by_player.get(player_id, []))
 
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        """Check the arena's independent action bounds before trusting a legal list."""
+        return player_id in self.players and _matches_action_schema(action, self.action_schema)
+
     def is_legal(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if state.terminal or player_id != state.active_player:
+            return False
+        if not self.action_in_space(state, player_id, action):
+            return False
         return any(
             _same_json_action(action, candidate)
             for candidate in self.legal_actions_for(state, player_id)
@@ -107,6 +116,36 @@ def solo_state(state: ArenaState) -> ArenaState:
         private_state_by_player={"player_1": state.private_state_by_player["player_1"]},
         legal_actions_by_player={"player_1": state.legal_actions_by_player["player_1"]},
     )
+
+
+def _matches_action_schema(action: Any, schema: dict[str, Any]) -> bool:
+    """The action shapes used by bundled arenas. Never coerce a JSON value."""
+    if "oneOf" in schema:
+        return sum(_matches_action_schema(action, option) for option in schema["oneOf"]) == 1
+    if "const" in schema:
+        return _same_json_action(action, schema["const"])
+    if "enum" in schema:
+        return any(_same_json_action(action, item) for item in schema["enum"])
+    kind = schema.get("type")
+    if kind == "integer":
+        return (
+            type(action) is int
+            and ("minimum" not in schema or action >= schema["minimum"])
+            and ("maximum" not in schema or action <= schema["maximum"])
+        )
+    if kind == "array":
+        items = schema.get("prefixItems", [])
+        return (
+            isinstance(action, list)
+            and schema.get("minItems", 0) <= len(action) <= schema.get("maxItems", len(action))
+            and all(_matches_action_schema(item, spec) for item, spec in zip(action, items))
+        )
+    if kind == "string":
+        return isinstance(action, str) and (
+            "pattern" not in schema or re.fullmatch(schema["pattern"], action) is not None
+        )
+    # Custom arenas can define other JSON shapes and override action_in_space.
+    return True
 
 
 def _same_json_action(left: Any, right: Any) -> bool:

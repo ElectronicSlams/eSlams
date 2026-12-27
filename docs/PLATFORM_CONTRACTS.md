@@ -555,6 +555,22 @@ on stale hashes for artifact and replay validation. Trusted server-owned
 interactive state may use `strict_hash=False` to repair the canonical hash and
 inspect safe mismatch diagnostics on the returned state object.
 
+Both modes validate types before comparing hashes. A turn is a nonnegative
+integer, `metadata.seed` is a signed integer when present and `terminal` is
+a boolean. Scores use finite JSON numbers and canonical floating-point
+storage. Integer inputs must be between `-(2**53-1)` and `2**53-1` inclusive.
+Invalid fields raise `StatePayloadError`. Exact integer seeds outside that
+range remain supported in Python.
+
+Use `deserialize_state(payload, arena=arena)` before gameplay. Core step,
+prompt and the stateless gameplay helpers supply the requested arena.
+Signed sessions use their verified game binding. The active player and all
+seat maps must agree with that arena, and each listed action must fit its
+action space. Arena application checks the actor and action bounds again.
+An unlabelled payload alone has no game ID, so a context-free read can check
+seat consistency and scalar types but cannot establish game-specific bounds.
+These shape checks cannot establish that a board is reachable by legal play.
+
 ## Catalogue
 
 Catalogue exports are public-safe:

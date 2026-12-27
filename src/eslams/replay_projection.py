@@ -33,7 +33,7 @@ def display_frame_rows_from_dicts(events: Iterable[dict[str, Any]]) -> list[dict
                 "summary": {
                     "turn": _int(event.get("turn_id"), index),
                     "active_player": _optional_str(event.get("active_player")),
-                    "terminal": bool(event.get("terminal", False)),
+                    "terminal": event.get("terminal") is True,
                     "scores": _dict(event.get("scores")),
                     "markers": _strings(event.get("markers")),
                 },

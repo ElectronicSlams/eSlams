@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from typing import Any, Optional
 
 from eslams.arena import Arena, validate_seed
@@ -12,6 +13,8 @@ from eslams.state import ArenaState
 PLAYERS = ("player_1", "player_2")
 POINTS = 24
 CHECKERS = 5
+_POINT = r"(?:[0-9]|1[0-9]|2[0-3])"
+_MOVE = re.compile(rf"move:(bar|{_POINT})-(off|{_POINT})")
 Point = Optional[dict[str, Any]]
 Board = list[Point]
 
@@ -25,6 +28,11 @@ class BackgammonArena(Arena):
         "description": "Move as move:<source>-<target>, or pass only when all dice are blocked.",
     }
     max_turns = 160
+
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        return action == "pass" or _MOVE.fullmatch(action) is not None
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
@@ -57,22 +65,23 @@ class BackgammonArena(Arena):
         }
 
     def apply_action(self, state: ArenaState, player_id: str, action: Any) -> ArenaState:
-        if not isinstance(action, str) or not self.is_legal(state, player_id, action):
+        if not isinstance(action, str):
+            raise ValueError("illegal backgammon action")
+        move = _MOVE.fullmatch(action)
+        if move is None and action != "pass":
+            raise ValueError("Invalid backgammon action format")
+        if not self.is_legal(state, player_id, action):
             raise ValueError("illegal backgammon action")
         board = _board_from_public(state.public_state["board"])
         bar = dict(state.public_state["bar"])
         borne_off = dict(state.public_state["borne_off"])
         dice = list(state.public_state["dice"])
-        if action == "pass":
+        if move is None:
             if _legal_backgammon_actions(board, bar, borne_off, player_id, dice):
                 raise ValueError("cannot pass while a backgammon die is playable")
             dice = []
         else:
-            try:
-                _, move_part = action.split(":", 1)
-                source_text, target_text = move_part.split("-", 1)
-            except (ValueError, IndexError) as exc:
-                raise ValueError(f"Invalid backgammon action format: {action!r}") from exc
+            source_text, target_text = move.groups()
             die = _die_for_move(board, bar, borne_off, player_id, dice, source_text, target_text)
             dice.remove(die)
             _apply_backgammon_move(board, bar, borne_off, player_id, source_text, target_text)

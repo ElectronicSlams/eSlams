@@ -204,7 +204,9 @@ class RunnerSessionStore:
                 payload["deadlineMs"] = deadline_ms
             response = core_step(payload)
             if response.get("ok") and isinstance(response.get("state"), dict):
-                session.state = deserialize_state(response["state"])
+                session.state = deserialize_state(
+                    response["state"], arena=registry.create(session.game_id),
+                )
             session.touch()
             response["session"] = session.summary()
             if include_signed_state:

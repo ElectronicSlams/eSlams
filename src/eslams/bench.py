@@ -97,7 +97,7 @@ def _benchmark_game(*, game_id: str, iterations: int, seed: int) -> dict[str, An
         init_samples.append(_elapsed_ms_float(init_start))
 
         deserialize_start = perf_counter_ns()
-        restored = deserialize_state(serialized)
+        restored = deserialize_state(serialized, arena=arena)
         deserialize_samples.append(_elapsed_ms_float(deserialize_start))
 
         legal_start = perf_counter_ns()

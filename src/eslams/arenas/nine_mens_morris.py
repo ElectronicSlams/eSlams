@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from eslams.arena import Arena, validate_seed
@@ -69,6 +70,17 @@ class NineMensMorrisArena(Arena):
         ),
     }
     max_turns = 120
+
+    def action_in_space(self, state: ArenaState, player_id: str, action: Any) -> bool:
+        if not isinstance(action, str) or not super().action_in_space(state, player_id, action):
+            return False
+        board = state.public_state.get("board")
+        if not isinstance(board, list) or len(board) != POINTS:
+            return False
+        point = r"(?:[0-9]|1[0-9]|2[0-3])"
+        return re.fullmatch(
+            rf"(?:place:{point}|move:{point}-{point})(?::capture:{point})?", action,
+        ) is not None
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
