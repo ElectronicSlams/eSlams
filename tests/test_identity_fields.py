@@ -103,12 +103,16 @@ def test_public_rows_and_default_agent_ids_share_one_canonical_model():
     assert rows[0]["receipt_count"] == 2
     assert rows[0]["model"] == rows[0]["resolved_model"] == "café"
     assert rows[0]["provider"] == "google"
-    first, second = [
-        ModelProviderAgent(row["provider"], row["model"], "FIXTURE")
-        for row in receipts
-    ]
+    # Test the native alias on a path-safe ID. For Unicode spelling, use a
+    # model sent in the request body instead of in a provider URL.
+    assert ModelProviderAgent("Gemini", "sample", "FIXTURE").id == (
+        ModelProviderAgent("google", "sample", "FIXTURE").id
+    )
+    first = ModelProviderAgent("openai", receipts[0]["model"], "FIXTURE")
+    second = ModelProviderAgent("OpenAI", receipts[1]["model"], "FIXTURE")
     assert first.id == second.id
-    assert second.model == receipts[1]["model"]
+    assert first.model == "café"
+    assert second.model == "cafe\u0301"
     assert len(_provider_model_rows([
         {"provider": "mock", "model": "Title"}, {"provider": "mock", "model": "title"},
     ])) == 2
