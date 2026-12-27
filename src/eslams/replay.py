@@ -373,6 +373,46 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       -webkit-text-stroke: 1px rgba(255, 255, 255, .72);
       text-shadow: 0 1px 0 rgba(255, 255, 255, .85);
     }
+    .backgammon { width: min(100%, 580px); min-width: 0; overflow-wrap: anywhere; }
+    .backgammon .points {
+      display: grid;
+      grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+      gap: 3px;
+      padding: 8px 0;
+    }
+    .point {
+      padding: 5px 1px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      place-items: center;
+      min-height: 74px;
+      background: #0b111a;
+      color: var(--muted);
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .point strong { font-size: 15px; line-height: 1.2; }
+    .point.owner-1 { color: var(--line-hot); background: var(--panel-strong); border-color: #34765f; }
+    .point.owner-2 { color: var(--gold); background: #312913; border-color: #806e36; }
+    .bg-facts {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .bg-facts strong { display: block; margin-bottom: 3px; }
+    .bg-dice { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .bg-dice span {
+      padding: 4px 8px;
+      font-weight: 800;
+      color: #0b111a;
+      background: var(--text);
+      border-radius: 4px;
+    }
+    .bg-legend { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
     .grid-board {
       display: grid;
       gap: 2px;
@@ -699,9 +739,40 @@ function chunkBoard(board, rows) {
   return out;
 }
 
+function renderBackgammon(state) {
+  const columns = document.getElementById('board').clientWidth >= 456 ? 12 : 6;
+  // Use the arena's zero-based action coordinates on both sides of the board.
+  const order = Array.from({length: 24}, (_, i) => i < 12 ? 12 + i : 23 - i);
+  const rows = chunkBoard(order, 24 / columns).map(row => {
+    const cells = row.map(index => {
+      const point = state.board[index];
+      const player = point?.player;
+      const owner = player === 'player_1' ? 1 : player === 'player_2' ? 2 : 0;
+      const name = owner ? `P${owner}` : player ?? '—';
+      const count = point?.count ?? '—';
+      const description = point ? `${player ?? 'unknown'}, count: ${count}` : 'empty';
+      return `<div role="cell" class="point owner-${owner}" data-point="${index}" aria-label="Point ${index}: ${escapeHtml(description)}">
+        <span>${index}</span><strong>${escapeHtml(name)}</strong><span>${point ? `×${escapeHtml(count)}` : ''}</span>
+      </div>`;
+    });
+    return `<div class="board-row" role="row">${cells.join('')}</div>`;
+  });
+  const dice = Array.isArray(state.dice)
+    ? state.dice.map(die => `<span>${escapeHtml(die)}</span>`).join('') || 'none' : '—';
+  const totals = (label, counts) => `<div><strong>${label}</strong>P1: ${escapeHtml(counts?.player_1 ?? '—')} · P2: ${escapeHtml(counts?.player_2 ?? '—')}</div>`;
+  return `<section class="backgammon" aria-label="Backgammon">
+    <div class="bg-dice"><strong>Dice left</strong>${dice}</div>
+    <div class="points" role="table" aria-label="Backgammon points" aria-colcount="${columns}" aria-rowcount="${rows.length}" style="--columns: ${columns}">${rows.join('')}</div>
+    <div class="bg-facts">${totals('Bar', state.bar)}${totals('Borne off', state.borne_off)}</div>
+    <p class="bg-legend">P1 = player_1 · P2 = player_2 · Points 0–23 match move IDs.</p>
+  </section>`;
+}
+
 function renderBoard(event) {
   const state = event.public_state || {};
   if (state.fen || event.render_hints?.renderer === 'chessboard') return renderChess(event);
+  if (event.render_hints?.renderer === 'backgammon-board' &&
+      Array.isArray(state.board) && state.board.length === 24) return renderBackgammon(state);
   return renderGrid(event);
 }
 

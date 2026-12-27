@@ -39,6 +39,7 @@ const {chromium} = require('playwright');
           if (!data.chess) assert(!data.details.includes('FEN') && !data.details.includes('checkmate'), `${name} chess details`);
           checks++;
         };
+        if (name === 'backgammon.html') await checkBackgammon(page);
         await inspect();
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement.id), 'play', `${name} controls not first`);
@@ -84,3 +85,46 @@ const {chromium} = require('playwright');
     await browser.close();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+async function checkBackgammon(page) {
+  const checked = await page.evaluate(() => {
+    const counts = {frames: 0, sides: new Set()};
+    for (let index = 0; index < events.length; index++) {
+      setSelected(index);
+      const state = events[index].public_state;
+      const game = document.querySelector('#board .backgammon');
+      const points = [...game.querySelectorAll('[role="cell"]')];
+      if (points.length !== 24 || new Set(points.map(p => p.dataset.point)).size !== 24) {
+        throw Error(`Backgammon points missing on frame ${index}`);
+      }
+      for (const cell of points) {
+        const number = Number(cell.dataset.point);
+        const point = state.board[number];
+        const owner = !point ? '—' : point.player === 'player_1' ? 'P1' : 'P2';
+        const count = point ? `×${point.count}` : '';
+        const label = cell.getAttribute('aria-label');
+        if (cell.querySelector('strong').innerText !== owner ||
+            cell.lastElementChild.innerText !== count ||
+            !label.includes(`Point ${number}:`) || !label.includes(point?.player ?? 'empty')) {
+          throw Error(`Backgammon ownership or count mismatch at ${index}/${number}`);
+        }
+        if (point) counts.sides.add(owner);
+      }
+      const dice = [...game.querySelectorAll('.bg-dice span')].map(el => Number(el.innerText));
+      if (String(dice) !== String(state.dice)) throw Error(`Wrong dice on frame ${index}`);
+      const facts = [...game.querySelectorAll('.bg-facts div')];
+      for (const [row, field] of ['bar', 'borne_off'].entries()) {
+        const totals = state[field];
+        if (!facts[row].innerText.includes(`P1: ${totals.player_1} · P2: ${totals.player_2}`)) {
+          throw Error(`Wrong ${field} on frame ${index}`);
+        }
+      }
+      if (game.scrollWidth > game.clientWidth) throw Error(`Backgammon overflow at ${index}`);
+      counts.frames++;
+    }
+    setSelected(0);
+    return {frames: counts.frames, sides: [...counts.sides].sort()};
+  });
+  assert(checked.frames > 1);
+  assert.deepEqual(checked.sides, ['P1', 'P2']);
+}
