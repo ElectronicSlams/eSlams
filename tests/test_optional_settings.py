@@ -1,6 +1,6 @@
 import pytest
 
-from eslams.cli import _print_provider_warnings, _provider_agent
+from eslams.cli import Runner, main
 from eslams.provider_preflight import provider_preflight
 from eslams.providers import tencent_hunyuan, watsonx
 from eslams.runner_server import create_runner_app
@@ -23,8 +23,14 @@ def test_blank_optional_settings_keep_default_configuration(monkeypatch, tmp_pat
     monkeypatch.setenv("TENCENTCLOUD_REGION", blank)
     assert tencent_hunyuan.credentials()[2] is None
     monkeypatch.setenv("TENCENTCLOUD_SECRET_ID", blank)
-    _print_provider_warnings(_provider_agent("hunyuan:hunyuan-a13b"))
-    assert "missing credentials" in capsys.readouterr().err
+
+    def stop_before_inference(self, config):
+        raise RuntimeError("stop after preflight")
+
+    monkeypatch.setattr(Runner, "run", stop_before_inference)
+    with pytest.raises(RuntimeError, match="stop after preflight"):
+        main(["run", "--arena", "tic-tac-toe", "--agent", "hunyuan:hunyuan-a13b"])
+    assert "missing credentials for tencent-hunyuan:hunyuan-a13b" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("value", ["0", "false", " :memory: ", " padded"])
