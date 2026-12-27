@@ -169,14 +169,15 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       font: inherit;
       cursor: pointer;
     }
-    button:hover { border-color: var(--line-hot); }
+    button:enabled:hover { border-color: var(--line-hot); }
+    button:disabled { cursor: default; opacity: .55; }
+    header > div { min-width: 0; max-width: 100%; }
     .muted { color: var(--muted); }
     .shell {
       display: grid;
       grid-template-columns: minmax(190px, .72fr) minmax(420px, 1.55fr) minmax(190px, .72fr);
       gap: 16px;
-      align-items: stretch;
-      min-height: calc(100vh - 124px);
+      align-items: start;
     }
     .agent-column {
       display: grid;
@@ -194,6 +195,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     .agent {
       display: flex;
       flex-direction: column;
+      max-height: max(300px, calc(100vh - 184px));
       padding: 14px;
       overflow: hidden;
     }
@@ -220,7 +222,8 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       gap: 6px;
       min-height: 0;
       overflow: auto;
-      padding-right: 3px;
+      padding: 5px;
+      overscroll-behavior: contain;
     }
     .move {
       width: 100%;
@@ -238,6 +241,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       border-color: var(--line-hot);
       background: rgba(120, 239, 195, .14);
     }
+    .move-title span { min-width: 0; overflow-wrap: anywhere; }
     .move-title {
       display: flex;
       justify-content: space-between;
@@ -246,6 +250,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       font-weight: 800;
     }
     .move-hash {
+      display: block;
       margin-top: 3px;
       color: var(--muted);
       font-size: 11px;
@@ -255,18 +260,20 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     }
     .stage {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto auto;
       gap: 12px;
       padding: 14px;
     }
     .status {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 12px;
       align-items: start;
     }
     .turn {
       min-width: 0;
+      overflow-wrap: anywhere;
       font-size: 14px;
       color: var(--muted);
     }
@@ -299,6 +306,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     }
     .board-host {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       place-items: center;
       min-height: 0;
       min-width: 0;
@@ -309,7 +317,8 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       grid-template-columns: 26px minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) 24px;
       width: min(100%, 620px);
-      max-width: 100%;
+      max-width: min(100%, max(330px, calc(100vh - 264px)));
+      container-type: inline-size;
     }
     .rank-labels {
       display: grid;
@@ -332,7 +341,8 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     }
     .chessboard {
       display: grid;
-      grid-template-columns: repeat(8, 1fr);
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
       width: 100%;
       aspect-ratio: 1;
       overflow: hidden;
@@ -342,6 +352,8 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       min-width: 0;
     }
     .square {
+      min-width: 0;
+      min-height: 0;
       position: relative;
       display: grid;
       place-items: center;
@@ -361,7 +373,8 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       position: relative;
       z-index: 1;
       font-family: "Arial Unicode MS", "DejaVu Sans", "Noto Sans Symbols 2", serif;
-      font-size: clamp(30px, 7vw, 62px);
+      font-size: clamp(30px, 4vw, 62px);
+      font-size: clamp(16px, 10.5cqw, 62px);
       line-height: 1;
     }
     .piece-white {
@@ -411,6 +424,7 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
     }
     .detail {
       min-width: 0;
+      overflow-wrap: anywhere;
       border: 1px solid var(--line);
       border-radius: 6px;
       padding: 9px;
@@ -429,15 +443,17 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
       overflow-wrap: anywhere;
       color: var(--muted);
     }
+    @media (max-width: 600px) {
+      .state-summary dl dl { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+      .state-summary dl dl dd { margin-bottom: 6px; }
+    }
     @media (max-width: 980px) {
       main { padding: 16px; }
       header { align-items: start; flex-direction: column; }
       h1 { font-size: 36px; }
-      .shell { grid-template-columns: 1fr; min-height: 0; }
+      .shell, .details, .status { grid-template-columns: minmax(0, 1fr); }
       .stage { order: 0; }
       .agent { max-height: 280px; }
-      .details { grid-template-columns: 1fr; }
-      .status { grid-template-columns: 1fr; }
       .controls { justify-content: start; }
       .board-host { place-items: start; }
       .chess-frame {
@@ -460,13 +476,14 @@ def _html(events_json: str, status: str, scoring_json: str = "{}") -> str:
   </header>
   <p role="status" id="artifactTrust">""" + html.escape(status) + """</p>
   <section class="shell">
-    <section class="stage">
+    <section class="stage" aria-busy="true">
       <div class="status">
-        <div class="turn" id="turnStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="turn" id="turnStatus" role="status" aria-live="polite" aria-atomic="true">Loading replay…</div>
+        <noscript>Enable JavaScript to play this replay.</noscript>
         <div class="controls">
-          <button id="prev" type="button" aria-controls="board" aria-keyshortcuts="ArrowLeft">Prev</button>
-          <button id="play" type="button">Play</button>
-          <button id="next" type="button" aria-controls="board" aria-keyshortcuts="ArrowRight">Next</button>
+          <button id="prev" type="button" aria-controls="board" aria-keyshortcuts="ArrowLeft" disabled>Prev</button>
+          <button id="play" type="button" disabled>Play</button>
+          <button id="next" type="button" aria-controls="board" aria-keyshortcuts="ArrowRight" disabled>Next</button>
         </div>
       </div>
       <div class="board-host" id="board"></div>
@@ -565,6 +582,7 @@ function setSelected(index) {
 }
 
 function togglePlay() {
+  if (events.length < 2) return;
   if (timer) {
     clearInterval(timer);
     timer = null;
@@ -607,6 +625,14 @@ function renderMoves(player) {
     const index = Number(button.dataset.eventIndex);
     button.setAttribute('aria-current', String(index === selected));
     button.tabIndex = index === anchor?.index ? 0 : -1;
+  }
+  // Reveal the nearby move in each list without scrolling the board off screen.
+  const current = list.querySelector('button[tabindex="0"]');
+  if (current) {
+    const box = list.getBoundingClientRect();
+    const move = current.getBoundingClientRect();
+    if (move.top < box.top + 5) list.scrollTop += move.top - box.top - 5;
+    else if (move.bottom > box.bottom - 5) list.scrollTop += move.bottom - box.bottom + 5;
   }
 }
 
@@ -748,9 +774,6 @@ function render() {
     <strong>${move ? `Turn ${event.turn_id}: ${escapeHtml(labelForAction(move))}` : 'Initial position'}</strong>
     <span>Frame ${selected + 1} / ${events.length} · active ${escapeHtml(event.active_player || 'n/a')} · hash ${escapeHtml(shortHash(event.state_hash))}</span>
   `;
-  document.getElementById('play').textContent = timer ? 'Pause' : 'Play';
-  document.getElementById('prev').disabled = selected === 0;
-  document.getElementById('next').disabled = selected >= events.length - 1;
   document.getElementById('board').innerHTML = renderBoard(event);
   document.getElementById('details').innerHTML = renderDetails(event, move);
   for (const player of players) {
@@ -758,6 +781,20 @@ function render() {
     if (panel) panel.classList.toggle('active', move?.mover === player);
     renderMoves(player);
   }
+  const play = document.getElementById('play');
+  const prev = document.getElementById('prev');
+  const next = document.getElementById('next');
+  play.textContent = timer ? 'Pause' : 'Play';
+  play.disabled = events.length < 2;
+  const atStart = selected === 0;
+  const atEnd = selected >= events.length - 1;
+  // Browsers drop focus to the document when a focused button is disabled.
+  if ((atStart && document.activeElement === prev) || (atEnd && document.activeElement === next)) {
+    play.focus({preventScroll: true});
+  }
+  prev.disabled = atStart;
+  next.disabled = atEnd;
+  document.querySelector('.stage').setAttribute('aria-busy', 'false');
 }
 
 renderPlayerPanels();
