@@ -1,5 +1,6 @@
 import pytest
 
+from eslams.arenas import advanced_cards
 from eslams.arenas.advanced_cards import (
     GinRummyArena,
     _deadwood,
@@ -79,3 +80,23 @@ def test_no_card_can_serve_as_both_set_extension_and_local_meld():
     assert _gin_layout(["7C", "AS"], target)[0] == 1
     overlap = ["4H", "5H", "6H", "5D", "5S"]
     assert _gin_layout(overlap) == _gin_layout(overlap[::-1])
+
+
+def test_knock_options_skip_mixed_rank_and_suit_subsets(monkeypatch):
+    # One run and one set. Judge work by calls, independent of host timing.
+    hand = ["2C", "3C", "4C", "6D", "6H", "6S", "JD", "AH"]
+    examined = []
+    original = advanced_cards._gin_meld
+
+    def record(group):
+        examined.append(group)
+        return original(group)
+
+    monkeypatch.setattr(advanced_cards, "_gin_meld", record)
+    assert advanced_cards._gin_legal(hand, [], [], "discard") == [
+        *(f"discard:{card}" for card in hand),
+        "knock:JD",
+        "knock:AH",
+    ]
+    # Removing any one card leaves at most two possible three-card groups.
+    assert len(examined) <= 2 * len(hand)

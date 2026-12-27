@@ -678,18 +678,30 @@ def _gin_layout(
     """Minimize deadwood using disjoint melds and optional defender layoffs."""
     cards = sorted(hand, key=_card_sort_key)
     values = [_deadwood_value(card) for card in cards]
+    # Every set has one rank and every run one suit. This also holds for
+    # the cards added to a target, including one-card and two-ended layoffs.
+    pools: dict[tuple[str, str], list[int]] = {}
+    for i, card in enumerate(cards):
+        pools.setdefault(("rank", _rank(card)), []).append(i)
+        pools.setdefault(("suit", _suit(card)), []).append(i)
+    candidates = {
+        indices
+        for pool in pools.values()
+        for size in range(1 if targets else 3, len(pool) + 1)
+        for indices in itertools.combinations(pool, size)
+    }
+
     # A group uses physical card bits. An extension also reserves its target
     # meld. Try the entire extension at once to allow chained cards either end.
     groups: list[tuple[int, int]] = []
-    for size in range(1 if targets else 3, len(cards) + 1):
-        for indices in itertools.combinations(range(len(cards)), size):
-            group = tuple(cards[i] for i in indices)
-            mask = sum(1 << i for i in indices)
-            if size >= 3 and _gin_meld(group):
-                groups.append((mask, 0))
-            for index, target in enumerate(targets):
-                if _gin_meld(target + group):
-                    groups.append((mask, 1 << index))
+    for indices in sorted(candidates):
+        group = tuple(cards[i] for i in indices)
+        mask = sum(1 << i for i in indices)
+        if len(group) >= 3 and _gin_meld(group):
+            groups.append((mask, 0))
+        for index, target in enumerate(targets):
+            if _gin_meld(target + group):
+                groups.append((mask, 1 << index))
 
     @cache
     def solve(available: int, used: int) -> tuple[int, tuple[int, ...]]:
