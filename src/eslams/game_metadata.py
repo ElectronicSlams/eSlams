@@ -273,6 +273,14 @@ def help_for_game(public: PublicGameMetadata, topology: dict[str, Any]) -> GameH
         "body": "Example tokens use the initial seed-1 position. Request the current "
                 "state's legal actions before playing, since they change with seed and turn.",
     })
+    if public.game_id == "gin-rummy":
+        help_payload = replace(
+            help_payload,
+            objective="Form sets and ace-low runs. Knock with ten or fewer deadwood points.",
+            turn_rules=("Draw, then discard. Keep any card just taken from the discard pile.",),
+            scoring_summary="Unless the knocker goes gin, the defender automatically lays off "
+                            "cards and wins an undercut with equal or lower deadwood.",
+        )
     if public.game_id == "nine-mens-morris":
         help_payload = replace(
             help_payload,

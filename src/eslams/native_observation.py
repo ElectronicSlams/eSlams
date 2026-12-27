@@ -15,7 +15,8 @@ _SEAT_FIELDS = {
     "blackjack": ("1.0.1", "player_hand dealer_upcard player_total"),
     "shedding-card-game": ("1.0.1", "hand discard deck_count hand_counts"),
     "crazy-eights": ("1.0.1", "hand discard deck_count hand_counts"),
-    "gin-rummy": ("1.0.1", "hand phase discard_top deck_count hand_counts own_deadwood"),
+    "gin-rummy": ("1.1.0", "hand phase discard_top taken_discard deck_count "
+                  "hand_counts own_deadwood"),
     "hearts": ("1.0.1", "hand hand_counts current_trick trick_history"),
     "spades": ("1.0.1", "hand hand_counts current_trick trick_history"),
     "euchre": ("1.0.1", "hand hand_counts phase trump upcard current_trick tricks"),
