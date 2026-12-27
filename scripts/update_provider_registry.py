@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "src" / "eslams" / "providers" / "data"
@@ -85,7 +87,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
     parser.add_argument(
         "--providers",
-        default="",
         help="Comma-separated provider filter such as openai,anthropic,google.",
     )
     parser.add_argument("--skip-public", action="store_true")
@@ -96,42 +97,55 @@ def main(argv: list[str] | None = None) -> int:
             "--output must be a new file; inspect the snapshot before replacing registry data"
         )
 
-    provider_filter = {item.strip().lower() for item in args.providers.split(",") if item.strip()}
+    provider_filter: set[str] = set()
+    if args.providers is not None:
+        names = [item.strip(" ") for item in args.providers.split(",")]
+        if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name) for name in names):
+            parser.error("--providers requires a comma-separated list of provider names")
+        provider_filter = {_normalize_provider(name) for name in names}
+
+    from eslams.providers.registry import read_registry_input, validate_registry_rows
+
+    try:
+        overrides = read_registry_input(args.overrides)
+        validate_registry_rows(overrides, _normalize_provider)
+    except ValueError as exc:
+        parser.error(f"invalid --overrides file: {exc}")
     records: dict[tuple[str, str], dict[str, Any]] = {}
     sources: list[str] = []
 
+    def include(rows: list[dict[str, Any]], source: str) -> None:
+        for record in rows:
+            if _merge_record(records, record, provider_filter) and source not in sources:
+                sources.append(source)
+
     if not args.skip_public:
-        models_dev = _fetch_json(MODELS_DEV_URL)
-        if isinstance(models_dev, dict):
-            sources.append("models.dev")
-            for record in _records_from_models_dev(models_dev):
-                _merge_record(records, record, provider_filter)
-        litellm = _fetch_json(LITELLM_URL)
-        if isinstance(litellm, dict):
-            sources.append("litellm")
-            for record in _records_from_litellm(litellm):
-                _merge_record(records, record, provider_filter)
+        try:
+            models_dev = _fetch_json(MODELS_DEV_URL)
+            if isinstance(models_dev, dict):
+                include(_records_from_models_dev(models_dev), "models.dev")
+            litellm = _fetch_json(LITELLM_URL)
+            if isinstance(litellm, dict):
+                include(_records_from_litellm(litellm), "litellm")
+        except _InvalidSourceName as exc:
+            parser.error(f"invalid public registry input: {exc}")
 
-    for record in _records_from_provider_apis():
-        _merge_record(records, record, provider_filter)
-        if "provider-api" not in sources:
-            sources.append("provider-api")
-
-    overrides = _read_json(args.overrides)
-    for record in overrides.get("models", []):
-        if isinstance(record, dict):
-            _merge_record(
-                records,
-                {**record, "sources": _sources(record, "local-override")},
-                provider_filter,
-            )
+    include(_records_from_provider_apis(), "provider-api")
+    include([
+        {**record, "sources": _sources(record, "local-override")}
+        for record in overrides.get("models", [])
+    ], "local-override")
+    if provider_filter - {provider for provider, _ in records}:
+        parser.error("one or more --providers names matched no models")
+    if not records:
+        parser.error("no matching models from the selected registry sources")
 
     payload = {
         "generated_at": datetime.now(timezone.utc)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z"),
-        "sources": sources or ["local-override"],
+        "sources": sources,
         "organizations": _organizations(overrides),
         "models": [records[key] for key in sorted(records)],
     }
@@ -143,12 +157,22 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+class _InvalidSourceName(ValueError):
+    """A provider, model or mode in a public listing has the wrong type."""
+
+
+def _source_name(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _InvalidSourceName("registry source identity and mode fields must be strings")
+    return value
+
+
 def _records_from_models_dev(payload: dict[str, Any]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for provider_id, provider_payload in payload.items():
         if not isinstance(provider_payload, dict):
             continue
-        provider = _normalize_provider(str(provider_payload.get("id") or provider_id))
+        provider = _normalize_provider(_source_name(provider_payload.get("id", provider_id)))
         models = provider_payload.get("models")
         if not isinstance(models, dict):
             continue
@@ -171,13 +195,13 @@ def _records_from_models_dev(payload: dict[str, Any]) -> list[dict[str, Any]]:
             records.append(
                 {
                     "provider": provider,
-                    "model": str(model_payload.get("id") or model_id),
+                    "model": _source_name(model_payload.get("id", model_id)),
                     "available_from_api": None,
                     "game_agent_supported": mode_is_text,
                     "endpoints": ["chat"],
                     "modalities": {"input": input_modalities, "output": output_modalities},
-                    "supports_temperature": bool(model_payload.get("temperature", False)),
-                    "supports_reasoning": bool(model_payload.get("reasoning", False)),
+                    "supports_temperature": model_payload.get("temperature") is True,
+                    "supports_reasoning": model_payload.get("reasoning") is True,
                     "reasoning_efforts": [],
                     "default_reasoning_effort": None,
                     "supports_google_thinking_config": False,
@@ -202,19 +226,19 @@ def _records_from_litellm(payload: dict[str, Any]) -> list[dict[str, Any]]:
         provider_value = model_payload.get("litellm_provider")
         if not provider_value:
             continue
-        provider = _normalize_provider(str(provider_value))
-        mode = str(model_payload.get("mode", "chat"))
+        provider = _normalize_provider(_source_name(provider_value))
+        mode = _source_name(model_payload.get("mode", "chat"))
         text_mode = mode in {"chat", "completion", "responses"}
         records.append(
             {
                 "provider": provider,
-                "model": str(model_id),
+                "model": _source_name(model_id),
                 "available_from_api": None,
                 "game_agent_supported": text_mode,
                 "endpoints": [mode],
                 "modalities": {"input": ["text"], "output": ["text"] if text_mode else []},
                 "supports_temperature": True,
-                "supports_reasoning": bool(model_payload.get("supports_reasoning", False)),
+                "supports_reasoning": model_payload.get("supports_reasoning") is True,
                 "reasoning_efforts": [],
                 "default_reasoning_effort": None,
                 "supports_google_thinking_config": False,
@@ -261,16 +285,17 @@ def _merge_record(
     records: dict[tuple[str, str], dict[str, Any]],
     record: dict[str, Any],
     provider_filter: set[str],
-) -> None:
-    provider = _normalize_provider(str(record["provider"]))
+) -> bool:
+    provider = _normalize_provider(_source_name(record["provider"]))
     if provider_filter and provider not in provider_filter:
-        return
-    model = str(record["model"])
+        return False
+    model = normalize("NFC", _source_name(record["model"]))
     key = (provider, model)
     existing = records.get(key, {})
     merged = {**existing, **record, "provider": provider, "model": model}
     merged["sources"] = sorted(set(_sources(existing) + _sources(record)))
     records[key] = merged
+    return True
 
 
 def _organizations(overrides: dict[str, Any]) -> list[dict[str, str]]:
@@ -300,14 +325,8 @@ def _fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
         return None
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def _normalize_provider(value: str) -> str:
-    normalized = value.strip().lower().replace("_", "-")
+    normalized = normalize("NFC", value.strip().casefold()).replace("_", "-")
     return PROVIDER_ALIASES.get(normalized, normalized)
 
 
@@ -320,7 +339,7 @@ def _sources(record: dict[str, Any], extra: str | None = None) -> list[str]:
 
 def _strings(value: Any) -> list[str]:
     if isinstance(value, list):
-        return [str(item) for item in value if item]
+        return [_source_name(item) for item in value]
     return []
 
 
