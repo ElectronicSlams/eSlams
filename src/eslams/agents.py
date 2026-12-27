@@ -473,6 +473,8 @@ class ModelProviderAgent:
     runtime_config: ProviderRuntimeConfig | None = None
 
     def __post_init__(self) -> None:
+        if type(self.temperature) in (int, float) and self.temperature == 0:
+            self.temperature = 0.0
         self._moonshot_endpoint = moonshot.chat_endpoint(self.provider)
         self.provider = moonshot.canonical_provider(self.provider)
         self.provider = qwen.canonicalize_provider(self.provider)
@@ -3163,7 +3165,7 @@ def _optional_float(value: Any) -> float | None:
             numeric = float(value)
         except OverflowError:
             return None
-        return numeric if math.isfinite(numeric) and numeric >= 0 else None
+        return (numeric or 0.0) if math.isfinite(numeric) and numeric >= 0 else None
     return None
 
 

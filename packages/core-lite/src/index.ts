@@ -211,12 +211,25 @@ export function stateHash(state: CoreLiteState): string {
     const value = state[key as keyof CoreLiteState];
     const encoded = key === "scores" ? `{${Object.keys(state.scores).sort().map((player) => {
       const score = state.scores[player as PlayerId];
-      if (!Number.isFinite(score)) throw new Error("score must be finite");
-      return `${JSON.stringify(player)}:${Number.isInteger(score) ? `${score}.0` : String(score)}`;
+      return `${JSON.stringify(player)}:${scoreText(score)}`;
     }).join(",")}}` : canonicalJson(value);
     return `${JSON.stringify(key)}:${encoded}`;
   });
   return hashText(`{${fields.join(",")}}`);
+}
+
+// Python's float spelling is defined here only for typed score fields.
+// Other numeric values may be integers or floats in their source schema.
+function scoreText(score: number): string {
+  if (!Number.isFinite(score)) throw new Error("score must be finite");
+  if (score === 0) return "0.0";
+  const magnitude = Math.abs(score);
+  if (magnitude < 1e-4 || magnitude >= 1e16) {
+    const [digits, exponent] = score.toExponential().split("e");
+    const sign = exponent.startsWith("-") ? "-" : "+";
+    return `${digits}e${sign}${exponent.slice(1).padStart(2, "0")}`;
+  }
+  return Number.isInteger(score) ? `${score}.0` : String(score);
 }
 
 function compareJsonKeys(left: string, right: string): number {

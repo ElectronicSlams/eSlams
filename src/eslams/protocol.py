@@ -146,6 +146,10 @@ class ActResponse:
     public_explanation: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if type(self.confidence) in (int, float) and self.confidence == 0:
+            object.__setattr__(self, "confidence", 0.0)
+
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> ActResponse:
         validate_json_payload(value)

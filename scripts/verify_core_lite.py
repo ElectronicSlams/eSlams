@@ -29,6 +29,18 @@ def response(game: str, state: dict[str, Any], action: Any) -> dict[str, Any]:
     })
 
 
+def score_fixtures() -> list[dict[str, Any]]:
+    state = serialize_state(registry.create("tic-tac-toe").initial_state(3))
+    state.pop("state_hash")
+    rows = []
+    for number in (
+        -0.0, 0, 1000, 1e3, 0.0001, 1e-5, -2.35e-7, 1e15, 1e16, 1e20, 5e-324, 1.79e308,
+    ):
+        item = {**state, "scores": {"player_1": number, "player_2": 0.0}}
+        rows.append({"snapshot": item, "expected": deserialize_state(item).state_hash})
+    return rows
+
+
 def fixtures() -> dict[str, Any]:
     initial: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
@@ -95,6 +107,10 @@ const fixtures = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 for (const row of fixtures.initial) {
   assert.deepEqual(createInitialState(row.game, 'standard', row.seed), row.state);
 }
+for (const {snapshot, expected} of fixtures.scoreCases) {
+  assert.equal(stateHash(snapshot), expected, 'typed score spelling');
+  assert.equal(stateHash(JSON.parse(JSON.stringify(snapshot))), expected, 'score round trip');
+}
 function deterministic(response) {
   const value = structuredClone(response);
   delete value.timingsMs;
@@ -148,7 +164,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="eslams-core-lite-") as folder:
         root = Path(folder)
         fixture = root / "fixtures.json"
-        fixture.write_text(json.dumps(fixtures(), ensure_ascii=False), encoding="utf-8")
+        payload = {**fixtures(), "scoreCases": score_fixtures()}
+        fixture.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         check = root / "check.mjs"
         check.write_text(NODE_CHECK, encoding="utf-8")
         subprocess.run(["node", str(check), str(runtime), str(fixture)], check=True)

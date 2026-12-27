@@ -147,6 +147,7 @@ def deserialize_state(payload: dict[str, Any], strict_hash: bool = True) -> Aren
         render_hints=_dict(payload["render_hints"]),
         metadata=_dict(payload.get("metadata", {})),
         state_hash=None,
+        _received_snapshot=provided_hash is not None,
     )
     canonical_hash = str(state.state_hash)
     if provided_hash is None or provided_hash == canonical_hash:
