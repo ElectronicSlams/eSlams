@@ -15,7 +15,7 @@ from eslams.eval_runtime import (
     should_skip_case,
     write_resume_checkpoint,
 )
-from eslams.hashing import sha256_json
+from eslams.hashing import sha256_file, sha256_json
 from eslams.planning import battlefield_plan, official_plan, public_match_plan, validate_plan
 from eslams.runner import RunConfig, Runner
 
@@ -184,7 +184,12 @@ def test_model_identity_uses_nfc_in_both_plans_and_checkpoint_keys(tmp_path):
     assert public["selected_models"] == ["mock:café"]
     assert public["case_count_expected"] == 1
 
-    def invariant(name, *, digest="sample"):
+    run = Runner().run(RunConfig(
+        arena_id=ARENA, run_id="accent", output_dir=tmp_path / "runs", archive=True,
+    ))
+    artifact_digest = sha256_file(run.artifact_path)
+
+    def invariant(name, *, digest=artifact_digest):
         return ResumeInvariant(
             case_id=f"round:{name}", model_id=f"mock:{name}", artifact_digest=digest,
             suite_fingerprint=plan["suite_fingerprint"], runner_version=plan["runner_version"],
@@ -192,12 +197,13 @@ def test_model_identity_uses_nfc_in_both_plans_and_checkpoint_keys(tmp_path):
         )
 
     path = tmp_path / "checkpoint.json"
-    checkpoint = ResumeCheckpointRecord(invariant("cafe\u0301"), "fixture.eslams")
+    checkpoint = ResumeCheckpointRecord(invariant("cafe\u0301"), "runs/accent.eslams")
     write_resume_checkpoint(path, [checkpoint])
     restored = load_resume_checkpoint(path)
     assert should_skip_case(restored, invariant("café"))
     assert not should_skip_case(restored, invariant("CAFÉ"))
-    assert not should_skip_case(restored, invariant("café", digest="another"))
+    changed = invariant("café", digest=sha256_json({"different": True}))
+    assert not should_skip_case(restored, changed)
 
 
 def test_tuple_order_matches_packaged_registry():
