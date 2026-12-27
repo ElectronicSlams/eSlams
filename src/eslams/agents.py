@@ -34,6 +34,7 @@ from eslams.deadlines import (
 )
 from eslams.hashing import sha256_json
 from eslams.http_io import TotalTimeout, bounded_post, response_observation
+from eslams.identity_fields import invalid_model_field, model_key, require_identity
 from eslams.model_actions import (
     action_text_matches,
     coerce_action,
@@ -295,6 +296,11 @@ class HttpAgent:
             if isinstance(raw_attempts, list)
             else ([receipt] if isinstance(receipt, dict) else [])
         )
+        if any(invalid_model_field(item) for item in candidates):
+            self._remember_failure_receipt(
+                payload, "provider_response_schema_mismatch", error_envelope=False,
+            )
+            raise ProtocolError("invalid model identity in HTTP provider receipt")
         for attempt_index, candidate in enumerate(candidates, start=1):
             normalized_receipt = _http_provider_receipt(
                 candidate,
@@ -602,8 +608,9 @@ class ModelProviderAgent:
             raise ValueError("Baichuan requires an exact provider-native model ID")
         if self.provider == "perplexity":
             validate_perplexity_config(self.model, self.runtime_config)
+        default_id = "-".join(model_key(self.provider, str(self.model)))
         if self.id is None:
-            self.id = f"{self.provider}-{self.model}"
+            self.id = default_id
         if self.runtime_config is None:
             self.runtime_config = ProviderRuntimeConfig()
         if self.provider == "stepfun":
@@ -637,6 +644,14 @@ class ModelProviderAgent:
             contextual.validate_configuration(
                 self.model, self.runtime_config, self.max_output_tokens, self.temperature,
             )
+        require_identity(self.provider, "provider")
+        # Adapters own blank/padded model errors at their dispatch boundary.
+        # Check printable content here without changing the submitted spelling.
+        if isinstance(self.model, str) and self.model.strip():
+            require_identity(self.model.strip(" "), "model")
+        if self.id != default_id:
+            require_identity(self.id, "agent ID")
+        require_identity(self.version, "agent version")
         self.capabilities = load_provider_registry().resolve(self.provider, self.model)
         if self.max_output_tokens is not None and (
             isinstance(self.max_output_tokens, bool)
@@ -2294,6 +2309,8 @@ def _http_provider_receipt(
     model: str | None,
     endpoint_metadata: dict[str, Any],
 ) -> dict[str, Any]:
+    if invalid_model_field(receipt):
+        raise ProtocolError("invalid model identity in HTTP provider receipt")
     receipt_provider = _optional_str_value(receipt.get("provider")) or provider or "unknown"
     receipt_model = _optional_str_value(receipt.get("model")) or model or "unknown"
     usage = receipt.get("usage")

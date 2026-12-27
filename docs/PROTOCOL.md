@@ -68,6 +68,24 @@ Provider receipts use `eslams.provider.receipt.v2`; physical attempt events use
 include raw prompts, raw responses, request headers, tokens, API keys, or debug
 provider payloads.
 
+### Identity text
+
+A provider, model, agent ID or version is a printable string up to 1,024
+characters with no surrounding whitespace. Suite and case IDs can use up
+to 4,096 characters. Keep Latin, Greek and Cyrillic letters in separate
+words. Control characters, bidirectional formatting marks and invisible
+variation selectors are rejected. Unicode names such as `café`, `Игра` and
+`שחמט` remain valid. These checks cover named character classes and cannot
+establish that two fonts render arbitrary names differently.
+
+Default agent IDs and publication groups use registry provider aliases and NFC
+model names. Preserve model case and separate regional routes. A native request
+still uses its configured model spelling. Accounting combines counts from
+matching names without discarding the underlying attempt receipts.
+
+An invalid bridge identity cannot attest a model or supply a scored action.
+A valid single-attempt failure carrier can still report normalized usage.
+
 Run a no-spend provider preflight:
 
 ```bash
@@ -93,3 +111,9 @@ failure policy and produce a diagnostic artifact with scoring disabled.
 Model-provider transport retries and action-repair attempts are separately
 configured in `ProviderRuntimeConfig` and recorded in the attempt ledger. That
 provider behavior does not promise a retry for arbitrary HTTP `/act` agents.
+
+Run, job, model lane, environment, suite and case identifiers must be printable
+single fields. The same rule applies to version labels and agent identities.
+Receipts, attempts and published model rows apply the same checks. Public
+explanations and metadata can contain ordinary tabs and line breaks. Other
+control characters, including NUL, are rejected even in nested metadata.

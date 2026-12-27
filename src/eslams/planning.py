@@ -11,6 +11,7 @@ from eslams.arena import registry as arena_registry
 from eslams.contracts.eval_plan import EvalPlanEnvelope
 from eslams.contracts.versions import CORE_PACKAGE_VERSION, EVAL_PLAN_SCHEMA_VERSION, RUNNER_VERSION
 from eslams.hashing import sha256_json
+from eslams.identity_fields import valid_identity
 from eslams.providers import load_provider_registry
 
 CORE_VERSION = CORE_PACKAGE_VERSION
@@ -136,7 +137,7 @@ def _model_reference(value: Any) -> bool:
     return (
         isinstance(value, str)
         and ":" in value
-        and all(part.strip() for part in value.split(":", 1))
+        and all(valid_identity(part) for part in value.split(":", 1))
     )
 
 

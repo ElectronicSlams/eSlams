@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+from eslams.identity_fields import valid_identity
 
 PROTOCOL_VERSION = "eslams-act-v1"
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -169,11 +172,14 @@ class ActResponse:
             and len(public_explanation.encode("utf-8")) > MAX_PUBLIC_EXPLANATION_BYTES
         ):
             raise ProtocolError("response.public_explanation exceeds 16 KiB limit")
+        metadata = _optional_dict(value, "metadata")
+        if _has_control(public_explanation) or _has_control(metadata):
+            raise ProtocolError("response text and metadata contain control characters")
         return cls(
             action=value["action"],
             confidence=confidence,
             public_explanation=public_explanation,
-            metadata=_optional_dict(value, "metadata"),
+            metadata=metadata,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -225,10 +231,26 @@ def make_act_request(
     )
 
 
+_TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
+def _has_control(value: Any) -> bool:
+    """Allow tabs and line breaks in prose, including nested metadata."""
+    if isinstance(value, str):
+        return _TEXT_CONTROL.search(value) is not None
+    if isinstance(value, dict):
+        return any(_has_control(k) or _has_control(v) for k, v in value.items())
+    if isinstance(value, (tuple, list)):
+        return any(_has_control(v) for v in value)
+    return False
+
+
 def _required_str(value: Mapping[str, Any], key: str) -> str:
     item = value.get(key)
     if not isinstance(item, str) or not item:
         raise ProtocolError(f"{key} must be a non-empty string")
+    if not valid_identity(item, limit=4096):
+        raise ProtocolError(f"{key} must be a valid identity")
     return item
 
 
