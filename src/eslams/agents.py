@@ -20,6 +20,7 @@ from urllib.parse import unquote_plus, urlparse, urlsplit
 
 import httpx
 
+from eslams.arena import seeded_random
 from eslams.contracts.provider import ProviderRuntimeConfig
 from eslams.contracts.versions import PROVIDER_RECEIPT_SCHEMA_VERSION
 from eslams.deadlines import (
@@ -163,11 +164,11 @@ class FirstLegalAgent:
 @dataclass
 class RandomAgent:
     id: str = "random"
-    version: str = "1.0.0"
+    version: str = "1.0.1"
     seed: int = 0
 
     def __post_init__(self) -> None:
-        self._rng = random.Random(self.seed)
+        self._rng = seeded_random(self.seed)
 
     def act(self, request: ActRequest) -> ActResponse:
         if not request.legal_actions:

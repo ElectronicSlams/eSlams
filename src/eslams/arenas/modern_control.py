@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-import random
 from typing import Any
 
-from eslams.arena import Arena, solo_state, validate_seed
+from eslams.arena import Arena, seeded_random, solo_state, validate_seed
 from eslams.hashing import sha256_text
 from eslams.state import ArenaState
 
@@ -15,7 +14,7 @@ PLAYERS = ("player_1", "player_2")
 
 class LunarLanderArena(Arena):
     id = "lunar-lander"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -26,7 +25,7 @@ class LunarLanderArena(Arena):
 
     def initial_state(self, seed: int) -> ArenaState:
         validate_seed(seed)
-        rng = random.Random(seed)
+        rng = seeded_random(seed)
         return self._state(
             x=rng.uniform(-0.18, 0.18),
             y=1.0,
@@ -163,7 +162,7 @@ class LunarLanderArena(Arena):
 
 class CarRacingArena(Arena):
     id = "car-racing"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -306,7 +305,7 @@ class CarRacingArena(Arena):
 
 class BipedalWalkerArena(Arena):
     id = "bipedal-walker"
-    version = "1.0.1"
+    version = "1.0.2"
     players = ("player_1",)
     action_schema = {
         "type": "string",
@@ -502,7 +501,7 @@ def _walker_outcome(
 
 
 def _track_profile(seed: int) -> list[float]:
-    rng = random.Random(seed)
+    rng = seeded_random(seed)
     return [rng.uniform(-0.04, 0.04) for _ in range(20)]
 
 
@@ -517,7 +516,7 @@ def _track_window(track: list[float], progress: float) -> list[float]:
 
 
 def _terrain_profile(seed: int) -> list[float]:
-    rng = random.Random(seed + 313)
+    rng = seeded_random(seed + 313)
     return [rng.uniform(-0.35, 0.35) for _ in range(40)]
 
 
