@@ -2573,7 +2573,7 @@ def _materialize(path: Path) -> tuple[Path, bool]:
     if not path.is_file():
         raise FileNotFoundError(path)
     if zipfile.is_zipfile(path):
-        tmp = Path(tempfile.mkdtemp(prefix=f"{path.stem}.validate."))
+        tmp = Path(tempfile.mkdtemp(prefix=".eslams-validate-"))
         try:
             extract_archive(path, tmp)
         except BaseException:

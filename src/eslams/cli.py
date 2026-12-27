@@ -283,7 +283,7 @@ def _main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         required=True,
-        help="Destination path for this command's generated file or directory.",
+        help="New or empty directory separate from the current working directory.",
     )
 
     artifact = sub.add_parser("artifact", help="Artifact helper commands.")
@@ -1090,7 +1090,7 @@ def _main(argv: list[str] | None = None) -> int:
 
 def _schemas_command(args: argparse.Namespace) -> int:
     if args.schemas_command == "export":
-        written = export_schemas(args.out)
+        written = export_schemas(args.out, require_atomic=True)
         print(json.dumps({"schemas": [str(path) for path in written]}, indent=2))
         return 0
     raise AssertionError(args.schemas_command)

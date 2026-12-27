@@ -35,7 +35,7 @@ def staged_directory(output: Path, *, sources: Sequence[Path] = ()) -> Iterator[
     destination.parent.mkdir(parents=True, exist_ok=True)
     lock = destination.with_name(f".{destination.name}.eslams-output.lock")
     with output_lock(lock), tempfile.TemporaryDirectory(
-        prefix=f".{destination.name}.eslams-output-", dir=destination.parent
+        prefix=".eslams-output-", dir=destination.parent
     ) as temporary:
         staged = Path(temporary)
         yield staged
