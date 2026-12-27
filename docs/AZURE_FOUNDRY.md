@@ -46,8 +46,10 @@ sends only `Authorization: Bearer ...`. Supply an already acquired token for the
 Azure inference audience; current v1 docs use `https://ai.azure.com/.default`
 and the Cognitive Services OpenAI User role. Core neither acquires nor refreshes
 tokens, and never uses `OPENAI_API_KEY`. Expired tokens produce an auth failure.
-A Python caller can explicitly supply another credential environment name through
-`ModelProviderAgent.api_key_env`; the selected authentication mode still applies.
+Core binds the header to the credential source when constructing the agent.
+A blank mode uses the default. An explicit custom `ModelProviderAgent.api_key_env`
+uses the mode selected at construction. Values are read per call, so rotating
+a value does not change the header. Create a new agent to change sources.
 
 ```bash
 # Export credentials separately; never commit them or paste them into artifacts.

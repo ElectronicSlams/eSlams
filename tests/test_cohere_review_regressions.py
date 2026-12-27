@@ -62,6 +62,7 @@ def test_unsupported_thinking_fails_preflight_and_before_transport(model, config
 @pytest.mark.parametrize("model", sorted(cohere.THINKING_MODELS))
 def test_verified_native_budget_is_consistent_in_preflight_and_execution(monkeypatch, model):
     config = ProviderRuntimeConfig(reasoning_budget_tokens=500)
+    monkeypatch.setenv("COHERE_API_KEY", "offline-fixture")
     result = provider_preflight("cohere", model, "tic-tac-toe", runtime_config=config)
     assert result["ok"] and result["readiness"]["configuration_ready"]
     calls = wire(monkeypatch)

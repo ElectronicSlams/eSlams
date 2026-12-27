@@ -33,10 +33,17 @@ def normalize_provider(provider: str) -> str:
 
 
 def credential_environment() -> str:
-    mode = os.getenv("AZURE_AI_AUTH_MODE", "api-key")
+    mode = os.getenv("AZURE_AI_AUTH_MODE", "").strip() or "api-key"
     if mode not in {"api-key", "entra"}:
         raise ValueError("AZURE_AI_AUTH_MODE must be api-key or entra")
     return "AZURE_AI_AUTH_TOKEN" if mode == "entra" else API_KEY_ENV
+
+
+def credential_header(environment: str) -> str:
+    """Pin the header to the selected environment without storing its value."""
+    if environment not in (API_KEY_ENV, "AZURE_AI_AUTH_TOKEN"):
+        environment = credential_environment()
+    return "Authorization" if environment == "AZURE_AI_AUTH_TOKEN" else "api-key"
 
 
 def validate_runtime_controls(runtime_config: ProviderRuntimeConfig | None) -> None:
@@ -210,7 +217,6 @@ def _call(agent: ModelProviderAgent, credential: str, prompt: str) -> tuple[str,
 
     try:
         url = endpoint(agent.runtime_config)
-        credential_environment()  # Validate the authentication mode, even with a custom key env.
         if not agent.model or not agent.model.strip():
             raise ValueError("Azure requires an explicit deployment name")
     except ValueError as exc:
@@ -221,7 +227,7 @@ def _call(agent: ModelProviderAgent, credential: str, prompt: str) -> tuple[str,
             model=agent.model,
         ) from None
     headers = {"Content-Type": "application/json"}
-    if os.getenv("AZURE_AI_AUTH_MODE", "api-key") == "entra":
+    if agent._azure_header == "Authorization":
         headers["Authorization"] = f"Bearer {credential}"
     else:
         headers["api-key"] = credential

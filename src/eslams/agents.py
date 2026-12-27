@@ -494,6 +494,9 @@ class ModelProviderAgent:
             if error:
                 raise ValueError(error)
         self.provider = azure.normalize_provider(self.provider)
+        if self.provider == "azure":
+            self._azure_environment = self.api_key_env
+            self._azure_header = azure.credential_header(self.api_key_env)
         self.provider = canonical_deepseek_provider(self.provider)
         if self.provider == "deepseek":
             validate_deepseek_model(self.model)
@@ -602,6 +605,10 @@ class ModelProviderAgent:
             raise ValueError("Baichuan requires an exact provider-native model ID")
         if self.provider == "perplexity":
             validate_perplexity_config(self.model, self.runtime_config)
+        if self.provider in {"openai", "anthropic", "gemini", "google", "openrouter"} and (
+            not isinstance(self.model, str) or not self.model.strip()
+        ):
+            raise ValueError("provider model must be a nonblank identifier")
         if self.id is None:
             self.id = f"{self.provider}-{self.model}"
         if self.runtime_config is None:
@@ -699,6 +706,8 @@ class ModelProviderAgent:
         )
         key_error = None
         try:
+            if self.provider == "azure" and self.api_key_env != self._azure_environment:
+                raise ValueError("construct a new Azure agent to change the credential source")
             api_key = provider_key(self.api_key_env)
         except ValueError as exc:
             api_key = None

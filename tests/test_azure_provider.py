@@ -612,3 +612,31 @@ def test_unicode_escaped_action_credentials_are_rejected_without_public_diagnost
     assert caught.value.error_kind == "provider_response_schema_mismatch"
     assert canary not in str(caught.value) + json.dumps(native.attempt_receipts)
     assert native.last_receipt["usage"]["total_tokens"] is not None
+
+
+@pytest.mark.parametrize("mode", ["api-key", "entra", ""])
+def test_credential_header_and_source_stay_paired_after_selection(monkeypatch, mode):
+    monkeypatch.setenv("AZURE_AI_AUTH_MODE", mode)
+    monkeypatch.setenv("AZURE_AI_AUTH_TOKEN", "fixture-token")
+    selected = agent()
+    calls = post_fixture(monkeypatch)
+    monkeypatch.setenv("AZURE_AI_AUTH_MODE", "api-key" if mode == "entra" else "entra")
+    monkeypatch.setenv(selected.api_key_env, "rotated-fixture")
+    selected.act(request())
+    headers = calls[0][1]["headers"]
+    if mode == "entra":
+        assert headers["Authorization"] == "Bearer rotated-fixture"
+        assert "api-key" not in headers
+    else:
+        assert headers["api-key"] == "rotated-fixture"
+        assert "Authorization" not in headers
+
+
+def test_custom_source_uses_construction_mode(monkeypatch):
+    monkeypatch.setenv("AZURE_AI_AUTH_MODE", "entra")
+    monkeypatch.setenv("CUSTOM_AZURE_TOKEN", "test-only")
+    selected = ModelProviderAgent("azure", DEPLOYMENT, "CUSTOM_AZURE_TOKEN")
+    monkeypatch.delenv("AZURE_AI_AUTH_MODE")
+    calls = post_fixture(monkeypatch)
+    selected.act(request())
+    assert calls[0][1]["headers"]["Authorization"] == "Bearer test-only"

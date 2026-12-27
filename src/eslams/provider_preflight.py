@@ -178,7 +178,10 @@ def provider_preflight(
     max_output_tokens: int | None = None,
     runtime_config: ProviderRuntimeConfig | None = None,
     strict_catalogue: bool = False,
+    require_credentials: bool = False,
 ) -> dict[str, Any]:
+    if not isinstance(require_credentials, bool):
+        raise ValueError("require_credentials must be boolean")
     if not isinstance(strict_catalogue, bool):
         raise ValueError("strict_catalogue must be boolean")
     for name, value in (("time_budget_ms", time_budget_ms),
@@ -373,6 +376,11 @@ def provider_preflight(
         configuration_error = _public_error(exc, provider=provider, model=model)
     except ValueError as exc:
         configuration_error = {"error_class": "provider_request_rejected", "message": str(exc)}
+    if configuration_error is None and (not isinstance(model, str) or not model.strip()):
+        configuration_error = {
+            "error_class": "provider_request_rejected",
+            "message": "Provider model must be a nonblank identifier.",
+        }
     credential_present = False
     if credential_environment:
         try:
@@ -498,13 +506,15 @@ def provider_preflight(
                  "message": adapter_configuration_error}
     elif connection_error:
         error = {"error_class": "provider_request_rejected", "message": connection_error}
-    elif not live:
-        warnings.append("This configuration preflight did not verify live provider availability.")
-    elif not credential_environment or not credential_present:
+    elif (live or require_credentials) and not credential_present:
         error = {
             "error_class": "provider_auth_failed",
             "message": "Provider credentials are missing. Check the provider setup guide.",
         }
+    elif not live:
+        if not credential_present:
+            warnings.append("Missing provider credentials. Only offline configuration was checked.")
+        warnings.append("This configuration preflight did not verify live provider availability.")
     else:
         try:
             visible_models = provider_models_live(provider)
@@ -636,7 +646,8 @@ def provider_preflight(
         ),
         "readiness": {
             "configuration_ready": (
-                checks["adapter_available"] is True and credential_error is None
+                checks["adapter_available"] is True and credential_present
+                and credential_error is None
                 and configuration_error is None and control_error is None
                 and adapter_configuration_error is None and option_error is None
                 and config_error is None and sarvam_error is None and mistral_error is None
@@ -650,7 +661,11 @@ def provider_preflight(
             "legal_action_observed": checks["response_parsing"] is True,
             "usage_complete": usage_complete,
             "cost_and_official_eligibility": "not_assessed",
-            "meaning_of_ok": "configuration ready, and if live, one legal action observed",
+            "meaning_of_ok": (
+                "configuration ready and one legal action observed" if live
+                else "offline checks passed, credentials required" if require_credentials
+                else "offline checks passed, credentials optional"
+            ),
         },
         "model_execution_policy": model_execution_policy(time_budget_ms, max_output_tokens),
         "ok": required,
