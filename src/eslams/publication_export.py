@@ -18,6 +18,7 @@ from eslams.contracts.versions import (
     PUBLICATION_BUNDLE_SCHEMA_VERSION,
     PUBLICATION_VALIDATION_SCHEMA_VERSION,
 )
+from eslams.display_text import escaped_controls
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.policy import policy_key, publication_kind_label
@@ -373,7 +374,9 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        "".join(canonical_json(row) + "\n" for row in rows), encoding="utf-8", newline="\n"
+        "".join(escaped_controls(canonical_json(row)) + "\n" for row in rows),
+        encoding="utf-8",
+        newline="\n",
     )
 
 

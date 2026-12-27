@@ -13,6 +13,7 @@ from eslams.artifacts import (
     open_artifact,
 )
 from eslams.contracts.versions import ARTIFACT_MANIFEST_SCHEMA_VERSION
+from eslams.display_text import escaped_controls
 from eslams.hashing import canonical_json, sha256_file, sha256_json
 from eslams.output import staged_directory
 from eslams.replay_projection import display_frame_rows_from_dicts
@@ -48,7 +49,15 @@ def _export_public_replay(artifact_path: Path, output_dir: Path) -> None:
                 continue
             target = output_dir / member
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+            if source.suffix == ".jsonl":
+                # Preserve existing row encoding and line endings except for raw controls.
+                with source.open(encoding="utf-8", newline="") as reader, target.open(
+                    "x", encoding="utf-8", newline="",
+                ) as writer:
+                    for line in reader:
+                        writer.write(escaped_controls(line))
+            else:
+                shutil.copy2(source, target)
     _ensure_display_frames(output_dir)
     files = _file_entries(output_dir)
     optional_files = _optional_file_rows(output_dir)
@@ -179,7 +188,9 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        "".join(canonical_json(row) + "\n" for row in rows), encoding="utf-8", newline="\n"
+        "".join(escaped_controls(canonical_json(row)) + "\n" for row in rows),
+        encoding="utf-8",
+        newline="\n",
     )
 
 

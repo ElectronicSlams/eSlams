@@ -63,6 +63,51 @@ const {chromium} = require('playwright');
           assert.equal(await page.evaluate(() => labelForAction(currentMove())), '0', `${name} zero action identity`);
         }
       }
+      const ordered = await page.evaluate(() => {
+        const names = ['\u{10000}', 'a-1', '\ufffd', 'a', 'Z'];
+        const scores = Object.fromEntries(names.map((name, i) => [name, i]));
+        events.splice(0, events.length, {scores});
+        renderPlayerPanels();
+        setSelected(0);
+        const scoreLine = [...document.querySelectorAll('.detail')]
+          .find(row => row.querySelector('strong').textContent === 'Scores');
+        return {
+          players: replayPlayers(),
+          summary: scoreLine.querySelector('span').textContent,
+          panels: [...document.querySelectorAll('.agent-name bdi')].map(b => b.textContent),
+        };
+      });
+      assert.deepEqual(ordered.players, ['Z', 'a', 'a-1', '\ufffd', '\u{10000}']);
+      assert(ordered.summary.includes('Z: 4, a: 3, a-1: 1, \ufffd: 2, \u{10000}: 0'));
+      assert.deepEqual(ordered.panels, ordered.players);
+      const labels = await page.evaluate(() => {
+        const winner = 'נועם\u200e';
+        Object.assign(scoring, {
+          source: 'public_result_summary', scoring_status: 'excluded_invalid_run',
+          public_winner: winner, excluded_reason: 'invalid',
+        });
+        events.splice(0, events.length, {
+          active_player: winner, terminal: true, scores: {[winner]: 1, 'نور': 0},
+          outcome: {winner: 'نور'},
+          public_state: {final_validation: {score: {player_1: 0, player_2: 0}, check: false}},
+        });
+        renderPlayerPanels();
+        setSelected(0);
+        return {
+          body: document.body.innerText,
+          rows: Object.fromEntries([...document.querySelectorAll('.detail')].map(row => [
+            row.querySelector('strong').textContent, row.querySelector('span').textContent,
+          ])),
+          active: document.querySelector('#turnStatus bdi').textContent,
+          names: [...document.querySelectorAll('.agent-name bdi')].map(b => b.textContent),
+        };
+      });
+      assert(!labels.body.includes('\u200e'));
+      assert.equal(labels.active, 'נועםU+200E');
+      assert.deepEqual(labels.names, ['נועםU+200E', 'نور']);
+      assert.equal(labels.rows.Winner, 'נועםU+200E (excluded from scoring: invalid; board result: نور)');
+      assert.equal(labels.rows.Scores, 'board only, excluded from scoring (נועםU+200E: 1, نور: 0)');
+      assert.equal(labels.rows.Validation, 'score: player_1: 0, player_2: 0, check: false');
       const unsafe = await page.evaluate(() => {
         const board = document.getElementById('board');
         board.innerHTML = renderChess({public_state: {fen: '<img src=x onerror=alert(1)>/8/8/8/8/8/8/8'}});
