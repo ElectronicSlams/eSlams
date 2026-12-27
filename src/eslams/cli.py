@@ -36,6 +36,7 @@ from eslams.contracts.versions import (
     RUNNER_VERSION,
 )
 from eslams.core_contract import core_step, engine_capabilities, prompt_package
+from eslams.display import line_text
 from eslams.eval_runtime import (
     ResumeInvariant,
     append_progress_event,
@@ -109,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             message = f"path not found: {exc.filename or message}"
         elif isinstance(exc, FileExistsError):
             message = message.replace("overwrite=True", "--overwrite")
-        print(f"error: {message}", file=sys.stderr)
+        print(f"error: {line_text(message)}", file=sys.stderr)
         return 1
 
 
@@ -940,7 +941,7 @@ def _main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "arenas":
         for arena_id in registry.list():
-            print(arena_id)
+            print(line_text(arena_id, token=True))
         return 0
     if args.command == "native":
         return native_cli(args)
@@ -1048,11 +1049,12 @@ def _main(argv: list[str] | None = None) -> int:
             payload["provider_error"] = provider_error
             print(
                 "provider failure: "
-                f"{provider_error.get('provider')}:{provider_error.get('model')} "
-                f"status={provider_error.get('status_code')} "
-                f"type={provider_error.get('error_type')} "
-                f"message={provider_error.get('message')} "
-                f"details={provider_error.get('details_path')}",
+                f"{line_text(provider_error.get('provider'), token=True)}:"
+                f"{line_text(provider_error.get('model'), token=True)} "
+                f"status={line_text(provider_error.get('status_code'), token=True)} "
+                f"type={line_text(provider_error.get('error_type'), token=True)} "
+                f"message={line_text(provider_error.get('message'))} "
+                f"details={line_text(provider_error.get('details_path'))}",
                 file=sys.stderr,
             )
         print(json.dumps(payload, indent=2))
@@ -1260,7 +1262,10 @@ def _catalogue_command(args: argparse.Namespace) -> int:
             f"Availability summary: {len(rows)} model/game rows. Use --json for individual models."
         )
         for (game, status, reason), count in sorted(counts.items()):
-            print(f"{game} status={status} reason={reason} models={count}")
+            print(
+                f"{line_text(game, token=True)} status={line_text(status, token=True)} "
+                f"reason={line_text(reason, token=True)} models={count}"
+            )
         return 0
     for row in rows:
         if args.catalogue_command == "renderers":
@@ -1271,7 +1276,7 @@ def _catalogue_command(args: argparse.Namespace) -> int:
             continue
         label = row.get("game_id") or f"{row.get('provider')}:{row.get('model')}"
         status = row.get("launch_status") or row.get("official_eval_availability") or "unknown"
-        print(f"{label} status={status}")
+        print(f"{line_text(label, token=True)} status={line_text(status, token=True)}")
     return 0
 
 
@@ -1351,7 +1356,7 @@ def _publish_command(args: argparse.Namespace) -> int:
         else:
             print("publication bundle invalid")
             for error in payload["errors"]:
-                print(f"- {error}")
+                print(f"- {line_text(error)}")
         return 0 if payload["valid"] is True else 1
     raise AssertionError(args.publish_command)
 
@@ -1450,7 +1455,7 @@ def _models_command(args: argparse.Namespace) -> int:
                 else str(record.available_from_api).lower()
             )
             print(
-                f"{record.provider}:{record.model} "
+                f"{line_text(record.provider, token=True)}:{line_text(record.model, token=True)} "
                 f"game_agent_supported={str(record.allows_text_game_agent()).lower()} "
                 f"available_from_api={api} "
                 f"temperature={str(record.supports_temperature).lower()} "
@@ -1791,8 +1796,9 @@ def _print_run_preflight(
     mode = "archive" if args.archive else "expanded"
     print(
         "Running eSlams "
-        f"arena={args.arena} max_turns={max_turns} "
-        f"agent_1={_agent_label(agent_1)} agent_2={_agent_label(agent_2)} "
+        f"arena={line_text(args.arena, token=True)} max_turns={max_turns} "
+        f"agent_1={line_text(_agent_label(agent_1), token=True)} "
+        f"agent_2={line_text(_agent_label(agent_2), token=True)} "
         f"artifact={mode}",
         file=sys.stderr,
     )
@@ -1804,10 +1810,10 @@ def _print_run_preflight(
 def _print_provider_warnings(agent: ModelProviderAgent) -> None:
     registry = load_provider_registry()
     for warning in registry.warnings_for(agent.provider, agent.model):
-        print(f"warning: {warning}", file=sys.stderr)
+        print(f"warning: {line_text(warning)}", file=sys.stderr)
     if not os.getenv(agent.api_key_env):
         print(
-            f"warning: missing credentials for {agent.provider}:{agent.model}. "
+            f"warning: missing credentials for {line_text(_agent_label(agent), token=True)}. "
             "Check the provider setup guide.",
             file=sys.stderr,
         )

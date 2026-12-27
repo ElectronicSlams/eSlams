@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from eslams.display import line_text  # noqa: E402
 from eslams.providers.registry import (  # noqa: E402
     FROZEN_OPENROUTER_DISCOVERED_PROVIDER_KEYS,
     PLATFORM_API_DISCOVERED_PROVIDER_KEYS,
@@ -18,7 +19,16 @@ from eslams.providers.registry import (  # noqa: E402
 
 
 def markdown_cell(value: str) -> str:
-    return value.replace("|", "\\|")
+    return "".join(
+        f"&#{ord(c)};" if c in "&<>|\\`" else c for c in line_text(value)
+    )
+
+
+def markdown_code(value: str) -> str:
+    text = line_text(value)
+    if any(c in text for c in "|`") or text != text.strip():
+        return f"<code>{markdown_cell(text)}</code>"
+    return f"`{text}`"
 
 
 def render() -> str:
@@ -41,7 +51,7 @@ def render() -> str:
         - len(FROZEN_OPENROUTER_DISCOVERED_PROVIDER_KEYS)
         - len(PLATFORM_API_DISCOVERED_PROVIDER_KEYS)
     )
-    source_names = ", ".join(registry.sources) or "none recorded"
+    source_names = ", ".join(map(markdown_cell, registry.sources)) or "none recorded"
     lines = [
         "# Registry inventory and curated model subset",
         "",
@@ -52,16 +62,15 @@ def render() -> str:
         "platform API-discovered model row and 20 author namespaces from the release-pinned "
         "OpenRouter text-model snapshot.",
         "",
-        "This file describes source-backed catalog identities, not direct-adapter or account "
-        "availability. A model row means an upstream registry source or checked-in override "
-        "documented the identity. `available_from_api=true` records an upstream listing or "
-        "override flag; it does not attest a successful live inference. "
-        "and public eSlams availability is controlled separately by the deployed platform catalog.",
+        "Each model row comes from an upstream source or a checked-in override. "
+        "`available_from_api=true` records an upstream listing or an override flag. "
+        "A listing alone establishes neither adapter support nor access for a given account. "
+        "The deployed platform catalog controls public eSlams availability.",
         "",
         "Generated with `python scripts/render_provider_registry_docs.py` from "
         "`models.generated.json`, `overrides.json`, and `REQUESTED_PROVIDER_ORGANIZATIONS`.",
         "",
-        f"Registry snapshot: `{registry.generated_at or 'unknown'}`",
+        f"Registry snapshot: {markdown_code(registry.generated_at or 'unknown')}",
         "",
         f"Sources: {source_names}",
         "",
@@ -76,7 +85,7 @@ def render() -> str:
         "| --- | --- |",
     ]
     lines.extend(
-        f"| {markdown_cell(provider_names[record.provider])} | `{record.model}` |"
+        f"| {markdown_cell(provider_names[record.provider])} | {markdown_code(record.model)} |"
         for record in rows
         if record.provider in provider_names
     )
@@ -98,7 +107,9 @@ def render() -> str:
             "| --- | --- |",
         ]
     )
-    lines.extend(f"| {markdown_cell(name)} | `{provider}` |" for provider, name in missing)
+    lines.extend(
+        f"| {markdown_cell(name)} | {markdown_code(provider)} |" for provider, name in missing
+    )
     return "\n".join(lines) + "\n"
 
 

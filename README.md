@@ -873,16 +873,15 @@ scope; it can produce a smaller inventory. Inspect it before deliberately replac
 checked-in data. It never changes the packaged registry implicitly, and a failed
 source fetch does not produce a successful partial snapshot.
 
-Provider organizations tracked by the registry:
+Text listings escape whitespace and control characters within model identifiers.
+Use `--json` to get the original strings.
 
-The full CLI registry currently contains **8,762 model rows across 259 provider
+The full CLI registry contains **8,797 model rows across 261 provider
 namespaces**. The table below and generated inventory describe a **90-namespace
-curated subset**, rather than the full CLI registry. The curated count is source-backed: 69 organizations were in the
-original curated Core list, Cursor was added from the platform's API-discovered
-Composer model row, and 20 additional author namespaces come from the
-release-pinned OpenRouter text-model snapshot. A listing is a catalog identity,
-not a claim that Core has a direct adapter or that a deployed account can call
-the provider. See [the generated registry inventory](https://github.com/ElectronicSlams/eSlams/blob/main/docs/REGISTRY_AVAILABLE_MODELS.md)
+curated subset**. It includes the original 69 organizations, Cursor from the
+platform's API-discovered Composer row and 20 author namespaces from the
+release-pinned OpenRouter text-model snapshot. Check direct adapter support
+and account access separately. See [the generated registry inventory](https://github.com/ElectronicSlams/eSlams/blob/main/docs/REGISTRY_AVAILABLE_MODELS.md)
 for the per-model snapshot and verification boundary.
 
 | Provider Key | Organization |
