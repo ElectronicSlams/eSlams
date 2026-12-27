@@ -10,16 +10,18 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
-
-from eslams.artifacts import ArtifactValidator
-from eslams.contracts.json_schema import export_schemas
-from eslams.hashing import canonical_json, sha256_file
-from eslams.publication_export import export_publication_bundle
-from eslams.runner import RunConfig, Runner
 
 
 def generate() -> dict[str, object]:
+    # The comparison job only needs the standard library.
+    from unittest.mock import patch
+
+    from eslams.artifacts import ArtifactValidator
+    from eslams.contracts.json_schema import export_schemas
+    from eslams.hashing import sha256_file
+    from eslams.publication_export import export_publication_bundle
+    from eslams.runner import RunConfig, Runner
+
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         with patch("eslams.artifacts.utc_now_iso", return_value="1970-01-01T00:00:00Z"):
@@ -71,6 +73,8 @@ def main() -> None:
                 )
         print("Five native environments produced identical artifact/schema/publication hashes")
     elif args.output is not None:
+        from eslams.hashing import canonical_json
+
         payload = generate()
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(canonical_json(payload) + "\n", encoding="utf-8", newline="\n")
