@@ -3,7 +3,10 @@
 import errno
 import json
 import os
+import shutil
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,8 +66,43 @@ def test_schema_write_failure_is_retryable(tmp_path, monkeypatch, error):
     assert calls == 4
     assert not target.exists()
     assert not list(tmp_path.glob(".eslams-schemas-*"))
+    assert not list(tmp_path.glob(".eslams-stage-*"))
     assert main(_command(target)) == 0
     _complete(target)
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not shutil.rmtree.avoids_symlink_attacks,
+    reason="automatic cleanup requires POSIX advisory locks and fd-based removal",
+)
+def test_schema_retry_recovers_interrupted_render_without_touching_other_files(tmp_path):
+    target = tmp_path / "release"
+    legacy = tmp_path / ".eslams-schemas-abcdefgh"
+    legacy.mkdir()
+    note = legacy / "note"
+    note.write_text("manual review")
+    script = """
+import os, sys
+import eslams.contracts.json_schema as schemas
+from eslams.cli import main
+
+def stop(files):
+    assert files and all(file.stat().st_size for file in files)
+    os._exit(71)
+
+schemas.schema_bundle_manifest = stop
+sys.exit(main(["schemas", "export", "--out", sys.argv[1]]))
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(target)], timeout=30)
+    assert result.returncode == 71
+    assert not target.exists()
+    guard = tmp_path / ".release.eslams-output.lock"
+    identity = guard.stat()
+    assert main(_command(target)) == 0
+    _complete(target)
+    assert os.path.samestat(identity, guard.stat())
+    assert note.read_text() == "manual review"
+    assert set(tmp_path.iterdir()) == {target, guard, legacy}
 
 
 def test_schema_manifest_interrupt_does_not_expose_partial_bundle(tmp_path, monkeypatch):

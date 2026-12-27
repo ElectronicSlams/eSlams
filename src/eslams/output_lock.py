@@ -83,7 +83,11 @@ def _acquire(path: Path) -> tuple[int, Path | None]:
             descriptor = -1
             temporary.unlink(missing_ok=True)
             return _open_existing(path), None
-        # Windows may retain the open setup name until its descriptor closes.
+        # Keep the canonical lock. On POSIX the setup name can go before
+        # the caller starts writing, even while the descriptor stays open.
+        if sys.platform != "win32":
+            temporary.unlink()
+            return descriptor, None
         return descriptor, temporary
     except BaseException:
         if descriptor >= 0:

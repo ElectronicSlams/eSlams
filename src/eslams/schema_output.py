@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import Callable
 
 from eslams.output_lock import output_lock
+from eslams.private_stage import private_stage
 
 
 def _require_empty(path: Path) -> None:
@@ -58,11 +58,10 @@ def install_schema_bundle(
     for ancestor in reversed(missing):
         ancestor.mkdir(mode=0o700, exist_ok=True)
     guard = destination.with_name(f".{destination.name}.eslams-output.lock")
-    with output_lock(guard), tempfile.TemporaryDirectory(
-        prefix=".eslams-schemas-", dir=destination.parent
-    ) as directory:
+    # Keep the ownership record beside the payload so an interrupted
+    # render can be recovered without including the lease in the bundle.
+    with output_lock(guard), private_stage(destination.parent) as staged:
         _require_empty(destination)
-        staged = Path(directory)
         files = render(staged)
         # Confirm the final paths fit even when the stage name is shorter.
         for file in files:
