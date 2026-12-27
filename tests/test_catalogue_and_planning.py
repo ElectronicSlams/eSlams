@@ -124,7 +124,8 @@ def test_official_plan_is_deterministic_and_conservative():
     ]
     assert len(first["selected_models"]) < len(openai_game_agents)
     shard_cases = [case_id for shard in first["shards"] for case_id in shard["case_ids"]]
-    assert sorted(shard_cases) == plan_case_ids(first)
+    expected = [f"public-smoke:{model}:tic-tac-toe" for model in first["selected_models"]]
+    assert expected == shard_cases == plan_case_ids(first)
     assert len(shard_cases) == len(set(shard_cases))
 
 

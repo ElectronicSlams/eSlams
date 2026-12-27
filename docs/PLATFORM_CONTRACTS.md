@@ -452,6 +452,10 @@ Moonshot route, and reports default credential names without querying them.
 Plans are limited to 10,000 cases and 1,024 shards. Equivalent provider
 aliases, ordering and repeated selections produce a single canonical suite.
 The official suite fingerprint includes provider and model selection.
+Compare providers first, then model names and arena IDs, by Unicode code
+point. Split model references at the first colon only. Assign this ordered
+sequence to shards round-robin, then interleave shards for the original
+order. Serialized case labels are opaque identifiers.
 When loading a plan, Core reconstructs the work with its current registry,
 checks every field and validates the plan digest. Regenerate older plans
 before resuming or publishing if their identity no longer matches.

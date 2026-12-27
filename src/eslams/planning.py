@@ -23,6 +23,12 @@ MAX_PLAN_SHARDS = 1024
 MAX_PLAN_CASES = 10_000
 
 
+def _model_order(reference: str) -> tuple[str, str]:
+    """Match the registry's Unicode code point order, preserving route suffixes."""
+    provider, _, model = reference.partition(":")
+    return provider, model
+
+
 def official_plan(
     *,
     suite: str,
@@ -42,9 +48,12 @@ def official_plan(
     if not providers or unknown:
         raise ValueError("official plan requires known provider namespaces")
     selected_models = sorted(
-        f"{record.provider}:{record.model}"
-        for record in provider_registry.list_models()
-        if record.provider in providers and record.capability_enabled("official_eval")
+        (
+            f"{record.provider}:{record.model}"
+            for record in provider_registry.list_models()
+            if record.provider in providers and record.capability_enabled("official_eval")
+        ),
+        key=_model_order,
     )
     selected_arenas = _selected_arenas(arenas)
     _check_case_count(len(selected_models), len(selected_arenas))
@@ -122,7 +131,7 @@ def _public_plan(arena_id: str, models: list[str], shard_count: int) -> dict[str
     models = _models(models)
     _check_case_count(len(models), 1)
     request = {"arena_id": arena_id, "models": models}
-    case_ids = [f"public-match:{arena_id}:{model}" for model in sorted(models)] or [
+    case_ids = [f"public-match:{arena_id}:{model}" for model in models] or [
         f"public-match:{arena_id}:local"
     ]
     providers = sorted({model.split(":", 1)[0] for model in models if ":" in model})
@@ -134,7 +143,7 @@ def _public_plan(arena_id: str, models: list[str], shard_count: int) -> dict[str
         runner_version=RUNNER_VERSION,
         registry_hash=_registry_hash(),
         selected_providers=providers,
-        selected_models=sorted(models),
+        selected_models=models,
         selected_arenas=_selected_arenas([arena_id]),
         case_count_expected=len(case_ids),
         shards=_shards(case_ids, shard_count),
@@ -185,7 +194,8 @@ def _models(values: list[str]) -> list[str]:
         model = unicodedata.normalize("NFC", model)
         selected.add(f"{provider}:{model}")
         _check_case_count(len(selected), 1)
-    for spec in sorted(selected):
+    ordered = sorted(selected, key=_model_order)
+    for spec in ordered:
         provider, _, model = spec.partition(":")
         if provider == "mock":
             continue
@@ -201,7 +211,7 @@ def _models(values: list[str]) -> list[str]:
         # Construction applies the same native model checks as run. Do not
         # call act(), read a credential, perform discovery or require live access.
         ModelProviderAgent(provider, model, key)
-    return sorted(selected)
+    return ordered
 
 
 def validate_plan(value: Any) -> None:
@@ -279,10 +289,11 @@ def _shards(case_ids: list[str], shard_count: int) -> list[dict[str, Any]]:
         or not 1 <= shard_count <= maximum
     ):
         raise ValueError(f"shard_count must be an integer between 1 and {maximum}")
-    ordered_cases = sorted(case_ids)
+    # The caller already enumerated component tuples. Sorting joined labels here
+    # would move model suffixes ahead of their shorter prefix before sharding.
     shards = []
     for shard_index in range(shard_count):
-        shard_cases = ordered_cases[shard_index::shard_count]
+        shard_cases = case_ids[shard_index::shard_count]
         shards.append(
             {
                 "shard_index": shard_index,

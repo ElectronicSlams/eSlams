@@ -11,6 +11,7 @@ from eslams.eval_runtime import (
     ResumeCheckpointRecord,
     ResumeInvariant,
     load_resume_checkpoint,
+    plan_case_ids,
     should_skip_case,
     write_resume_checkpoint,
 )
@@ -197,3 +198,36 @@ def test_model_identity_uses_nfc_in_both_plans_and_checkpoint_keys(tmp_path):
     assert should_skip_case(restored, invariant("café"))
     assert not should_skip_case(restored, invariant("CAFÉ"))
     assert not should_skip_case(restored, invariant("café", digest="another"))
+
+
+def test_tuple_order_matches_packaged_registry():
+    rows = planning.load_provider_registry().list_models()
+    references = [f"{record.provider}:{record.model}" for record in rows]
+    assert references == sorted(references, key=planning._model_order)
+
+
+@pytest.mark.parametrize("shards", [1, 3, 5])
+def test_model_prefixes_and_route_suffixes_keep_tuple_shard_order(shards):
+    models = ["mock:a", "mock:a-1", "mock:a:free", "mock:\ufffd", "mock:\U00010000"]
+    arenas = ["connect-four", ARENA]
+    expected = [f"battlefield:{model}:{arena}" for model in models for arena in arenas]
+    plan = battlefield_plan(pairs=models[::-1], arenas=arenas[::-1], shard_count=shards)
+    assert plan["selected_models"] == models
+    assert plan_case_ids(plan) == expected
+    for index, shard in enumerate(plan["shards"]):
+        assert shard["case_ids"] == expected[index::shards]
+    assert plan == battlefield_plan(pairs=models, arenas=arenas, shard_count=shards)
+    validate_plan(plan)
+
+
+def test_public_match_orders_the_provider_before_the_model(tmp_path):
+    # A colon sorts after a hyphen, so joined-string sort would reverse this pair.
+    refs = ["mock:model", "mock-region:model"]
+    assert sorted(refs, key=planning._model_order) == refs
+    req = tmp_path / "request.json"
+    req.write_text(json.dumps({"arena_id": ARENA, "models": ["mock:x:free", "mock:x"]}))
+    plan = public_match_plan(request_path=req, shard_count=2)
+    assert plan["selected_models"] == ["mock:x", "mock:x:free"]
+    assert plan_case_ids(plan) == [
+        f"public-match:{ARENA}:{model}" for model in plan["selected_models"]
+    ]
