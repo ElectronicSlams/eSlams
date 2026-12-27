@@ -28,14 +28,11 @@ def render() -> str:
     provider_names = dict(REQUESTED_PROVIDER_ORGANIZATIONS)
     rows = [
         record
-        for record in registry.list_models()
+        for record in all_rows
         if record.provider in provider_names and record.available_from_api is not False
     ]
     api_verified = sum(record.available_from_api is True for record in rows)
-    models_by_provider = {
-        provider: [record for record in rows if record.provider == provider]
-        for provider in provider_names
-    }
+    listed_providers = {record.provider for record in rows}
     original_count = (
         len(provider_names)
         - len(FROZEN_OPENROUTER_DISCOVERED_PROVIDER_KEYS)
@@ -83,7 +80,7 @@ def render() -> str:
     missing = [
         (provider, name)
         for provider, name in REQUESTED_PROVIDER_ORGANIZATIONS
-        if not models_by_provider[provider]
+        if provider not in listed_providers
     ]
     lines.extend(
         [
