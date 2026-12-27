@@ -13,8 +13,8 @@ import stat
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Generator, Iterable, Iterator
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +43,7 @@ from eslams.contracts.versions import (
 )
 from eslams.events import ReplayEvent, ScoreSummary, TraceEvent
 from eslams.hashing import canonical_json, sha256_file, sha256_json
+from eslams.json_input import iter_jsonl
 from eslams.output_lock import output_lock
 from eslams.policy import artifact_profile_label as policy_artifact_profile_label
 from eslams.policy import policy_key, policy_label
@@ -778,27 +779,34 @@ def extract_validation_summary(path: Path) -> dict[str, Any] | None:
     return _extract_json_member(path, "validation/validation_summary.json")
 
 
-def extract_provider_receipts(path: Path) -> list[dict[str, Any]]:
-    try:
-        text = read_member(path, "receipts/provider_receipts.jsonl").decode("utf-8")
-    except (FileNotFoundError, KeyError):
-        return []
-    rows: list[dict[str, Any]] = []
-    for number, line in enumerate(text.split("\n"), start=1):
-        if not line.strip():
-            continue
+def _provider_receipts(path: Path) -> Generator[dict[str, Any], None, None]:
+    with open_artifact(path) as root:
+        member, error = _confine_artifact_member(root, "receipts/provider_receipts.jsonl")
+        if member is None:
+            raise ValueError(error)
         try:
-            value = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"invalid provider receipt on line {number}") from exc
-        if not isinstance(value, dict):
-            raise ValueError(f"provider receipt on line {number} must be an object")
-        rows.append(value)
-    return rows
+            member.stat()
+        except FileNotFoundError:
+            return  # Artifacts without optional receipts contain no calls.
+        yield from iter_jsonl(member)
+
+
+@contextmanager
+def open_provider_receipts(path: Path) -> Iterator[Iterator[dict[str, Any]]]:
+    """Keep the artifact open only while consuming bounded, physical receipt rows."""
+    with closing(_provider_receipts(path)) as rows:
+        yield rows
+
+
+def extract_provider_receipts(path: Path) -> list[dict[str, Any]]:
+    """Materialize rows only when the caller explicitly requests the full list."""
+    with open_provider_receipts(path) as rows:
+        return list(rows)
 
 
 def extract_provider_usage(path: Path) -> dict[str, Any]:
-    return project_receipt_usage(extract_provider_receipts(path))
+    with open_provider_receipts(path) as rows:
+        return project_receipt_usage(rows)
 
 
 def extract_public_manifest(path: Path) -> dict[str, Any] | None:

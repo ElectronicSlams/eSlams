@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from eslams.artifact_inputs import artifact_inputs
-from eslams.artifacts import ArtifactValidator, extract_provider_receipts, read_member
+from eslams.artifacts import ArtifactValidator, open_provider_receipts, read_member
 from eslams.contracts.usage import ReceiptUsage
 from eslams.contracts.versions import OFFICIAL_RESULT_SCHEMA_VERSION
 from eslams.hashing import canonical_json
@@ -28,8 +28,9 @@ def merge_official_results(run_dir: Path, output_path: Path) -> Path:
         signature_status_counts[validation.signature.status] = (
             signature_status_counts.get(validation.signature.status, 0) + 1
         )
-        for receipt in extract_provider_receipts(artifact):
-            usage.add(receipt)
+        with open_provider_receipts(artifact) as source_rows:
+            for receipt in source_rows:
+                usage.add(receipt)
         rows.append(
             {
                 "artifact": str(artifact),

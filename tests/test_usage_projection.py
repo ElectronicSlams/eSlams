@@ -139,6 +139,89 @@ def test_partial_receipt_row_never_silently_undercounts(tmp_path):
         extract_provider_usage(tmp_path)
 
 
+def test_usage_projects_each_receipt_before_reading_the_next(tmp_path, monkeypatch):
+    import eslams.artifacts as artifacts
+    from eslams.contracts.usage import ReceiptUsage
+
+    path = tmp_path / "receipts/provider_receipts.jsonl"
+    path.parent.mkdir()
+    rows = [{**receipt(), "fixture": label} for label in ["one\u2028row", "second"]]
+    path.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
+                    encoding="utf-8")
+    decoded = []
+    projected = []
+    read = artifacts.iter_jsonl
+    add = ReceiptUsage.add
+
+    def observe(source):
+        for row in read(source):
+            assert decoded == projected
+            decoded.append(row["fixture"])
+            yield row
+
+    def accumulate(self, row):
+        projected.append(row["fixture"])
+        add(self, row)
+
+    monkeypatch.setattr(artifacts, "iter_jsonl", observe)
+    monkeypatch.setattr(ReceiptUsage, "add", accumulate)
+    result = extract_provider_usage(tmp_path)
+    assert result["receipt_count"] == 2 and result["usage"]["total_tokens"] == 30
+    assert decoded == projected == ["one\u2028row", "second"]
+
+
+@pytest.mark.parametrize("limit", ["MAX_JSONL_ROWS", "MAX_JSONL_RECORD_BYTES"])
+def test_usage_reports_reader_limits_without_returning_partial_counts(tmp_path, monkeypatch, limit):
+    from eslams import json_input
+
+    path = tmp_path / "receipts/provider_receipts.jsonl"
+    path.parent.mkdir()
+    path.write_text((json.dumps(receipt()) + "\n") * 2, encoding="utf-8")
+    monkeypatch.setattr(json_input, limit, 1)
+    with pytest.raises(json_input.InputTooLarge, match="provider_receipts.jsonl"):
+        extract_provider_usage(tmp_path)
+
+
+def test_early_consumer_exit_closes_the_provider_receipt_stream(tmp_path, monkeypatch):
+    import eslams.artifacts as artifacts
+
+    path = tmp_path / "receipts/provider_receipts.jsonl"
+    path.parent.mkdir()
+    path.write_text((json.dumps(receipt()) + "\n") * 2, encoding="utf-8")
+    active = []
+    read = artifacts.iter_jsonl
+
+    def observe(source):
+        active.append(source)
+        try:
+            yield from read(source)
+        finally:
+            active.pop()
+
+    monkeypatch.setattr(artifacts, "iter_jsonl", observe)
+    with artifacts.open_provider_receipts(tmp_path) as stream:
+        assert next(stream) == receipt()
+        assert len(active) == 1
+    assert not active
+    assert artifacts.extract_provider_receipts(tmp_path) == [receipt(), receipt()]
+
+
+def test_partial_read_error_is_not_an_absent_member(tmp_path, monkeypatch):
+    import eslams.artifacts as artifacts
+
+    path = tmp_path / "receipts/provider_receipts.jsonl"
+    path.parent.mkdir()
+    path.touch()
+
+    def interrupted(source):
+        yield receipt()
+        raise FileNotFoundError("fixture stream interrupted")
+
+    monkeypatch.setattr(artifacts, "iter_jsonl", interrupted)
+    with pytest.raises(FileNotFoundError, match="interrupted"):
+        extract_provider_usage(tmp_path)
+
+
 def test_legacy_local_projection_requires_explicit_absence_of_calls():
     usage = dict.fromkeys(project_receipt_usage([])["usage"], 0)
     legacy = {"usage": usage, "pricing": _receipt_pricing([])}

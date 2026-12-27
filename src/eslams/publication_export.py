@@ -11,8 +11,8 @@ from typing import Any
 from eslams.artifact_inputs import artifact_inputs
 from eslams.artifacts import (
     ArtifactValidator,
-    extract_provider_receipts,
     extract_public_manifest,
+    open_provider_receipts,
     read_member,
 )
 from eslams.contracts.usage import PROJECTION_COUNTERS, ReceiptUsage, project_receipt_usage
@@ -109,8 +109,9 @@ def _export_publication_bundle(
                     "proof_row": False,
                 }
             )
-        for receipt in extract_provider_receipts(artifact_path):
-            receipts.add(receipt)
+        with open_provider_receipts(artifact_path) as source_rows:
+            for receipt in source_rows:
+                receipts.add(receipt)
         proof_rows.append(
             {
                 "artifact": validation.artifact_id,

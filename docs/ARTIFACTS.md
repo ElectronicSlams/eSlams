@@ -512,7 +512,12 @@ termination or external-side-effect isolation in a separately managed process.
 Do not share one mutable agent instance across concurrent runs. POSIX main-thread
 calls retain signal interruption; the timeout contract also applies without it.
 
-Publication and official merge fold receipts from one artifact at a time.
-The publication accumulator retains totals per provider, requested model,
-resolved model and distinct cost source, plus the output rows. It releases
-each artifact's full receipts before processing the next batch.
+Publication and official merge accumulate receipt usage one record at a time.
+The reader accepts up to 100,000 physical lines and 8 MiB per line, including
+the newline. Malformed records and read failures stop the projection. The
+publication accumulator retains totals per provider, requested model,
+resolved model and distinct cost source, plus the output rows.
+
+Use `with open_provider_receipts(path) as rows` to iterate over a receipt
+member without retaining the full list. `extract_provider_receipts(path)`
+materializes the records for callers that need the complete list.
