@@ -1297,6 +1297,8 @@ def _plan_command(args: argparse.Namespace) -> int:
     elif args.plan_command == "public-match":
         payload = public_match_plan(request_path=args.request, shard_count=args.shard_count)
     elif args.plan_command == "progress":
+        if Path(args.out).resolve() == Path(args.plan).resolve():
+            raise ValueError("--out must be a different file from --plan")
         plan_payload = _read_json_file(args.plan)
         from eslams.planning import validate_plan
 
